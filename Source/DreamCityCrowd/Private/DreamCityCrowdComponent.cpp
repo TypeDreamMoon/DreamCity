@@ -1,7 +1,9 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamCityCrowdComponent.h"
+#include "DreamCityCrowdTrails.h"
 #include "DreamCityLeaves.h"
+#include "DreamCityAgentsSettings.h"
 #include "DreamCityAgentsStats.h"
 #include "DreamCityCast.h"
 
@@ -10,12 +12,21 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
+#include "DreamCityLife.h"
+#include "DreamCityRooms.h"
+#include "DreamCityInteractionSubsystem.h"
+#include "DrawDebugHelpers.h"
+#include "DreamCityCity.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLaneGraph.h"
+#include "DreamCityNavigation.h"
+#include "DreamCityNavigationRuntime.h"
+#include "DreamCityReachSubsystem.h"
 #include "DreamCityPerson.h"
 #include "DreamCityPersonBehaviour.h"
 #include "DreamCityPopulation.h"
 #include "DreamCityRandom.h"
+#include "DreamCitySpotComponent.h"
 #include "DreamCityTrafficComponent.h"
 #include "DreamCityTransit.h"
 #include "DreamCityTrainsComponent.h"
@@ -24,6 +35,7 @@
 #include "Engine/DataAsset.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInterface.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
 #include "VisualLogger/VisualLogger.h"
@@ -34,11 +46,66 @@
 
 namespace DreamCityCrowdComponentPrivate
 {
+	/** DreamCity.Life.Debug 1: each person within DebugReach of a player with their routine and what it has them do over their
+	 *  head (Life.md, Routines), and a letter for what they do about a stimulus (Life.md, Reactions); and each stimulus a ring
+	 *  as far as it is felt, by how strong it is at its middle: a pale grey noticed, a dark amber scaring, a dark red panicking. */
+	TAutoConsoleVariable<int32> CVarLifeDebug(TEXT("DreamCity.Life.Debug"), 0,
+		TEXT("1: each person near a player shows their routine, what it has them do and how they react over their head; each stimulus a ring as far as it is felt."), ECVF_Cheat);
+	constexpr double DebugReach = 3000.0;
+
+	/** The letter a reaction is shown by over someone's head. */
+	const TCHAR* ReactionLetter(const EDreamCityStimulusReaction Reaction)
+	{
+		switch (Reaction)
+		{
+		case EDreamCityStimulusReaction::Look:
+			return TEXT(" [L]");
+		case EDreamCityStimulusReaction::Avoid:
+			return TEXT(" [A]");
+		case EDreamCityStimulusReaction::Run:
+			return TEXT(" [R]");
+		case EDreamCityStimulusReaction::Cower:
+			return TEXT(" [C]");
+		case EDreamCityStimulusReaction::Gawk:
+			return TEXT(" [G]");
+		case EDreamCityStimulusReaction::Call:
+			return TEXT(" [P]");
+		case EDreamCityStimulusReaction::Hurry:
+			return TEXT(" [H]");
+		default:
+			return TEXT("");
+		}
+	}
+
+	/** What stands in the way is stepped round as high as this over the ground, cm -- a lamp's arm higher is walked under --
+	 *  in discs about BlockStep across. */
+	constexpr double PersonHeight = 210.0;
+	constexpr double BlockStep = 60.0;
+
+	/** A mesh's box as it was built: its bounds less what they are stretched by to be drawn wherever its vertices go -- a baked
+	 *  walk's, its poses reaching beyond it -- which is what its person stands on and takes room by. */
+	FBox BuiltBox(const UStaticMesh& Mesh)
+	{
+		const FBox Box = Mesh.GetBoundingBox();
+		return FBox(Box.Min + Mesh.GetNegativeBoundsExtension(), Box.Max - Mesh.GetPositiveBoundsExtension());
+	}
+
 	/** What the crowd's own part of a save is: as it is written changes, so does this. */
-	constexpr int32 MovingVersion = 1;
+	constexpr int32 MovingVersion = 3;
+
+	/** What its people carry in the rain unless it says otherwise: the library's, the street kit's (DreamCityKitMeshes). */
+	const TCHAR* const UmbrellaMesh = TEXT("/DreamCity/Kits/Street/SM_Umbrella.SM_Umbrella");
+
+	/** Where an umbrella is held from someone's feet, facing the way they do: before them and a little to the right, as high as
+	 *  this of how tall they are -- its canopy over their head. */
+	const FVector UmbrellaHeld(14.0, 16.0, 0.0);
+	constexpr double UmbrellaHeight = 0.6;
 
 	/** What a person is drawn with when the crowd names none: the engine's cylinder, made a figure. */
 	const TCHAR* const FigureMesh = TEXT("/Engine/BasicShapes/Cylinder.Cylinder");
+
+	/** The tag of a seat under a shelter, where someone waiting for a bus or tram sits. */
+	const FName Sheltered(TEXT("sheltered"));
 	const FVector FigureSize(50.0, 50.0, 175.0);
 
 	/** Where an instance drawing nothing waits: far below, too small to see. */
@@ -46,6 +113,16 @@ namespace DreamCityCrowdComponentPrivate
 
 	/** How far someone walked, as drawn: kept to this, so a float holds it to the millimetre, cm. */
 	constexpr double WalkedWraps = 100000.0;
+
+	/** What someone under an umbrella has added to their pose, the instance's third custom data float (FDreamCityPersonType::Mesh). */
+	constexpr uint8 UmbrellaPoseCode = 8;
+
+	/** The custom data floats of each instance: how far they have walked, how fast, and how they are (FDreamCityPersonType::Mesh). */
+	constexpr int32 CustomFloats = 3;
+
+	/** The scalar of a far mesh's material that says how many poses it has frames for: as a baked walk's master names it
+	 *  (DreamCity::Crowd::WalkParameters::Poses). */
+	const FName PosesParameter(TEXT("Poses"));
 
 	/** Someone walking back this near the walkways takes them up again; further off than FindWayWithin, with no way back to
 	 *  be found, they do not try, cm. */
@@ -135,6 +212,16 @@ public:
 		return Fallback().Dodge(Choice);
 	}
 
+	virtual EDreamCityStimulusReaction ChooseReaction(const FDreamCityReactionChoice& Choice) override
+	{
+		EDreamCityStimulusReaction Reaction = EDreamCityStimulusReaction::None;
+		if (UDreamCityCrowdComponent* Component = Owner.Get(); Component && Component->ChooseReactionByBehaviour(Choice, Reaction))
+		{
+			return Reaction;
+		}
+		return Fallback().ChooseReaction(Choice);
+	}
+
 private:
 	IDreamCityCrowdPolicy& Fallback()
 	{
@@ -151,27 +238,7 @@ UDreamCityCrowdComponent::UDreamCityCrowdComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = true;
 	bTickInEditor = false;
-
-	// Off to work in the morning, to the shops and the parks by day, home in the evening and at night.
-	struct FWeight
-	{
-		const TCHAR* Goal;
-		float Weight;
-	};
-	const auto Hours = [this](const float From, const float To, std::initializer_list<FWeight> Goals)
-	{
-		FDreamCityTripHours& Each = Trips.AddDefaulted_GetRef();
-		Each.FromHour = From;
-		Each.ToHour = To;
-		for (const FWeight& Goal : Goals)
-		{
-			Each.Goals.Add(Goal.Goal, Goal.Weight);
-		}
-	};
-	Hours(6.0f, 10.0f, { { TEXT("Office"), 3.0f }, { TEXT("Station"), 2.0f }, { TEXT("Shop"), 1.0f }, { TEXT("Industry"), 1.0f } });
-	Hours(10.0f, 17.0f, { { TEXT("Shop"), 3.0f }, { TEXT("Park"), 2.0f }, { TEXT("Office"), 1.0f }, { TEXT("seat"), 1.0f }, { TEXT("Home"), 1.0f }, { TEXT("Station"), 1.0f } });
-	Hours(17.0f, 22.0f, { { TEXT("Home"), 3.0f }, { TEXT("Shop"), 2.0f }, { TEXT("Park"), 1.0f }, { TEXT("Station"), 1.0f } });
-	Hours(22.0f, 6.0f, { { TEXT("Home"), 4.0f }, { TEXT("Shop"), 0.5f } });
+	Umbrella = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(DreamCityCrowdComponentPrivate::UmbrellaMesh));
 
 	// Fewer about at night. More by the shops and offices by day, fewer among the homes, and fewer by works at any hour.
 	{
@@ -322,8 +389,16 @@ void UDreamCityCrowdComponent::SetTraffic(UDreamCityTrafficComponent* InTraffic)
 
 void UDreamCityCrowdComponent::Discard()
 {
-	// The behaviours end first: their people are still there as they do.
+	// The behaviours end first: their people are still there as they do. Then what they held of the world's points.
 	Brains.End();
+	if (UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this))
+	{
+		for (const TPair<uint32, FHeldSpot>& Each : Holding)
+		{
+			Interaction->Release(Each.Value.Spot, Each.Value.User);
+		}
+	}
+	Holding.Reset();
 	SlotsByNumber.Reset();
 	Unstarted.Reset();
 	KindTypes.Reset();
@@ -349,7 +424,26 @@ void UDreamCityCrowdComponent::Discard()
 		}
 	}
 	Meshes.Reset();
+	for (UInstancedStaticMeshComponent* Mesh : UmbrellaMeshes)
+	{
+		if (IsValid(Mesh))
+		{
+			Mesh->DestroyComponent();
+		}
+	}
+	UmbrellaMeshes.Reset();
+	UmbrellaPlaced.Reset();
+	UmbrellaSent.Reset();
+	UmbrellaSpare.Reset();
+	KindUmbrellas.Reset();
+	KindUmbrellaSockets.Reset();
+	KindUmbrellaPoses.Reset();
+	bRaining = false;
+	Rain = 0.0f;
+	RainPacedFrom = 0;
 	MeshPlacements.Reset();
+	MeshHeights.Reset();
+	MeshPoses.Reset();
 	Placed.Reset();
 	PlacedData.Reset();
 	Drawn.Reset();
@@ -358,12 +452,41 @@ void UDreamCityCrowdComponent::Discard()
 	Lanes.Reset();
 	Places.Reset();
 	TripsByNumber.Reset();
-	HeldPlaces.Reset();
+	DaysByNumber.Reset();
+	Reactions.Reset();
+	LookedAt.Reset();
+	BehaviourOrders.Reset();
+	TurnsKept.Reset();
+	FacingToward.Reset();
+	GatheringSaid.Reset();
+	StaffAt.Reset();
+	Fetches.Reset();
+	FetchCalls.Reset();
+	ShopsByTag.Reset();
+	CategoryPlaces.Reset();
+	LotPlaces.Reset();
+	RoomDoorPlaces.Reset();
+	LifeMean = -1.0f;
+	Seated.Reset();
+	SaidNoPose.Reset();
+	ShelterSeats.Reset();
+	StandPoints.Reset();
+	SpotPlaces.Reset();
+	SpotPlacesByTag.Reset();
+	SpotPlacesRevision = INDEX_NONE;
+	BlocksRevision = INDEX_NONE;
 	NextToSend = 0;
 	CastStates.Reset();
 	CastNumbers.Reset();
 	DensityHeld.Reset();
 	bDensityMade = false;
+	// A density worked out ahead for the crowd as it was is for none now.
+	if (bDensityTask)
+	{
+		DensityTask.Wait();
+		bDensityTask = false;
+	}
+	DensityHour = -1.0;
 	ResidentsByNumber.Reset();
 	ResidentsOut.Reset();
 	TripSteps = 0;
@@ -384,8 +507,18 @@ bool UDreamCityCrowdComponent::Prepare()
 	const FDreamCityAgentGraphs Graphs = DreamCity::Agents::GraphsOf(*Data);
 	Lanes = Graphs.Lanes;
 	Places = Graphs.Places;
+	// Where someone waiting at a stop may sit or stand.
+	for (const int32 Place : Places->WithTag(DreamCity::Interaction::Seat))
+	{
+		if (Places->GetPlaces()[Place].Tags.Contains(DreamCityCrowdComponentPrivate::Sheltered))
+		{
+			ShelterSeats.Add(Place);
+		}
+	}
+	StandPoints = TArray<int32>(Places->WithTag(DreamCity::Interaction::Stand));
 
-	// The kinds, each stood on its feet by its mesh's bounds, as wide as it is the room it takes; a figure when none is named.
+	// The kinds, each stood on its feet by its mesh's bounds as built, as wide as it is the room it takes; a figure when none is
+	// named.
 	TArray<FDreamCityPersonKind> Kinds;
 	Types = PersonTypes();
 	for (int32 TypeIndex = 0; TypeIndex < Types.Num(); ++TypeIndex)
@@ -396,11 +529,12 @@ bool UDreamCityCrowdComponent::Prepare()
 			continue;
 		}
 		KindTypes.Add(TypeIndex);
-		const FBox Box = Type.Mesh->GetBoundingBox();
+		const FBox Box = BuiltBox(*Type.Mesh);
 		FDreamCityPersonKind& Kind = Kinds.AddDefaulted_GetRef();
 		Kind.Radius = FMath::Clamp(FMath::Max(Box.GetSize().X, Box.GetSize().Y) * 0.5, 15.0, 60.0);
 		Kind.Weight = Type.Weight;
 		KindMeshes.Add(Type.Mesh);
+		MeshHeights.Add(FMath::Max(Box.GetSize().Z, 1.0));
 		KindClasses.Add(Type.Actor && Type.Actor->ImplementsInterface(UDreamCityCrowdPerson::StaticClass()) ? Type.Actor : TSubclassOf<AActor>(ADreamCityPerson::StaticClass()));
 		MeshPlacements.Add(FTransform(FQuat::Identity, FVector(-Box.GetCenter().X, -Box.GetCenter().Y, -Box.Min.Z)));
 	}
@@ -415,13 +549,21 @@ bool UDreamCityCrowdComponent::Prepare()
 		Kind.Radius = FigureSize.X * 0.5;
 		KindTypes.Add(INDEX_NONE);
 		KindMeshes.Add(Figure);
+		MeshHeights.Add(FigureSize.Z);
 		KindClasses.Add(ADreamCityPerson::StaticClass());
 		// The cylinder is a metre each way about its middle.
 		MeshPlacements.Add(FTransform(FQuat::Identity, FVector(0.0, 0.0, FigureSize.Z * 0.5), FigureSize / 100.0));
 	}
 	Pool.SetNum(Kinds.Num());
 
+	// How many of the ways of being at a point each kind's material has frames for.
 	for (UStaticMesh* KindMesh : KindMeshes)
+	{
+		float PoseFrames = 0.0f;
+		const UMaterialInterface* Material = KindMesh ? KindMesh->GetMaterial(0) : nullptr;
+		MeshPoses.Add(Material && Material->GetScalarParameterValue(FHashedMaterialParameterInfo(PosesParameter), PoseFrames) ? FMath::RoundToInt32(PoseFrames) : 0);
+	}
+	const auto MakeInstances = [this](UStaticMesh* Of, const int32 Floats)
 	{
 		UInstancedStaticMeshComponent* Mesh = NewObject<UInstancedStaticMeshComponent>(GetOwner() ? static_cast<UObject*>(GetOwner()) : this, NAME_None, RF_Transient);
 		Mesh->SetupAttachment(this);
@@ -432,12 +574,38 @@ bool UDreamCityCrowdComponent::Prepare()
 		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Mesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 		Mesh->SetCanEverAffectNavigation(false);
-		Mesh->SetStaticMesh(KindMesh);
-		// How far each has walked and how fast it walks: for a material that animates them.
-		Mesh->SetNumCustomDataFloats(2);
+		Mesh->SetStaticMesh(Of);
+		Mesh->SetNumCustomDataFloats(Floats);
 		Mesh->RegisterComponent();
-		Meshes.Add(Mesh);
+		return Mesh;
+	};
+	for (UStaticMesh* KindMesh : KindMeshes)
+	{
+		// How far each has walked and how fast it walks: for a material that animates them.
+		Meshes.Add(MakeInstances(KindMesh, CustomFloats));
 	}
+	// What each kind carries in the rain (Life.md, Rain): its type's umbrella, else the crowd's -- one instanced mesh for each.
+	UStaticMesh* CrowdUmbrella = Umbrella.LoadSynchronous();
+	if (!Umbrella.IsNull() && !CrowdUmbrella)
+	{
+		UE_LOG(LogDreamCityAgents, Warning, TEXT("DCL1015: %s's umbrella %s does not load: its people carry none of their own in the rain"), *GetPathName(), *Umbrella.ToString());
+	}
+	for (int32 Kind = 0; Kind < KindMeshes.Num(); ++Kind)
+	{
+		const FDreamCityPersonType* Type = Types.IsValidIndex(KindTypes[Kind]) ? &Types[KindTypes[Kind]] : nullptr;
+		UStaticMesh* Carried = Type && Type->Umbrella ? Type->Umbrella.Get() : CrowdUmbrella;
+		KindUmbrellaSockets.Add(Type && !Type->UmbrellaSocket.IsNone() ? Type->UmbrellaSocket : UmbrellaSocket);
+		KindUmbrellaPoses.Add(Type && Type->UmbrellaPose ? Type->UmbrellaPose.Get() : UmbrellaPose.Get());
+		int32 Index = !Carried ? INDEX_NONE : UmbrellaMeshes.IndexOfByPredicate([Carried](const UInstancedStaticMeshComponent* Each) { return Each->GetStaticMesh() == Carried; });
+		if (Carried && Index == INDEX_NONE)
+		{
+			Index = UmbrellaMeshes.Add(MakeInstances(Carried, 0));
+		}
+		KindUmbrellas.Add(Index);
+	}
+	UmbrellaPlaced.SetNum(UmbrellaMeshes.Num());
+	UmbrellaSent.SetNum(UmbrellaMeshes.Num());
+	UmbrellaSpare.SetNum(UmbrellaMeshes.Num());
 	Placed.SetNum(Meshes.Num());
 	PlacedData.SetNum(Meshes.Num());
 	Sent.Reset();
@@ -452,6 +620,7 @@ bool UDreamCityCrowdComponent::Prepare()
 	{
 		Sim->SetTime(Agents->GetTime());
 		PreparedRound = Agents->GetRound();
+		SeenJump = Agents->GetTimeJump().Serial;
 	}
 	if (HasBehaviours())
 	{
@@ -496,6 +665,7 @@ FDreamCityCrowdSettings UDreamCityCrowdComponent::MakeSettings(const UDreamCityD
 	Settings.OpenWeight = OpenWeight;
 	Settings.CrossingMargin = CrossingMargin;
 	Settings.CrossingHurry = CrossingHurry;
+	Settings.SirenLead = SirenLead;
 	Settings.JaywalkShare = JaywalkShare;
 	Settings.JaywalkGap = JaywalkGap;
 	Settings.JaywalkMaxLanes = JaywalkMaxLanes;
@@ -534,6 +704,20 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 		Sim->Populate(Viewers);
 		bPopulated = true;
 	}
+	// The time jumped far, or the city is dealt again: the people no player sees dealt again for the hour it is now.
+	if (Agents && Agents->GetTimeJump().Serial != SeenJump)
+	{
+		const FDreamCityTimeJump& Jump = Agents->GetTimeJump();
+		SeenJump = Jump.Serial;
+		if (bPopulated && (Jump.bRedeal || Jump.Hours >= GetDefault<UDreamCityAgentsSettings>()->CatchUpHours))
+		{
+			Sim->Redeal(Viewers, Jump.bEvenSeen);
+		}
+	}
+	if (Sim->GetRedealSteps() == 300)
+	{
+		UE_LOG(LogDreamCityAgents, Log, TEXT("DCL1010: %s still deals its walkways again 300 steps after the time jumped"), *GetPathName());
+	}
 
 	// The traffic, where it runs on the same lanes the crowd's crossings know.
 	UDreamCityTrafficComponent* Traffic = FindTraffic();
@@ -564,9 +748,16 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 			DREAMCITY_SCOPE(STAT_DreamCityCrowdSteps);
 			Sim->Step(Clock.Step, Viewers, Vehicles);
 		}
+		TendSpotPlaces();
+		TendBlocks();
 		Think(Viewers);
+		TendReactions();
+		TendRain();
 		TendTrips();
+		TendStaff();
+		TendFetches(Viewers);
 		TendCast();
+		TendSeated();
 		// Those near the players on the same steps, so that what they do is the same whatever the frame rate.
 		if (bActors)
 		{
@@ -588,6 +779,29 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 		Traffic->SetOtherObstacles(GatherObstacles());
 	}
 	Draw(Clock.Alpha());
+	// Their days over their heads, those near a player, and how they react; the stimuli as far as they are felt.
+	if (DreamCityCrowdComponentPrivate::CVarLifeDebug.GetValueOnGameThread() > 0 && World)
+	{
+		Sim->GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+		{
+			const FVector At = Sim->TransformOf(Slot, Clock.Alpha()).GetLocation();
+			if (DreamCity::Agents::NearestViewer(At, Viewers) < DreamCityCrowdComponentPrivate::DebugReach)
+			{
+				const FString Said = FString::Printf(TEXT("%s: %s%s"), *GetRoutine(int32(Person.Number)).ToString(), *UEnum::GetDisplayValueAsText(GetActivity(int32(Person.Number))).ToString(),
+					DreamCityCrowdComponentPrivate::ReactionLetter(GetReaction(int32(Person.Number))));
+				DrawDebugString(World, At + FVector(0.0, 0.0, 210.0), Said, nullptr, FColor::White, 0.0f, true, 1.0f);
+			}
+		});
+		if (Agents)
+		{
+			for (const FDreamCityStimulus& Stimulus : Agents->GetStimuli())
+			{
+				const EDreamCityReactionTier Tier = DreamCity::Stimuli::TierOf(Stimulus.Strength);
+				const FColor Colour = Tier == EDreamCityReactionTier::Panic ? FColor(140, 45, 40) : Tier == EDreamCityReactionTier::Scare ? FColor(160, 115, 45) : FColor(175, 175, 170);
+				DrawDebugCircle(World, Stimulus.Location + FVector(0.0, 0.0, 30.0), Stimulus.Radius, 48, Colour, false, -1.0f, 0, 4.0f, FVector::XAxisVector, FVector::YAxisVector, false);
+			}
+		}
+	}
 	// The next step begun now, on other threads, while the rest of the frame goes on.
 	if (bStepAhead)
 	{
@@ -747,6 +961,8 @@ void UDreamCityCrowdComponent::Store(AActor* Actor, const int32 Kind)
 {
 	if (IDreamCityCrowdPerson* Person = DreamCityCrowdComponentPrivate::AsPerson(Actor))
 	{
+		Person->SetCrowdPose(nullptr, false);
+		Person->SetCrowdUmbrella(nullptr, NAME_None, nullptr);
 		Person->SetCrowdMode(EDreamCityPersonMode::Stored);
 		Pool[Kind].Add(Actor);
 	}
@@ -826,7 +1042,7 @@ void UDreamCityCrowdComponent::UpdateTiers(const TConstArrayView<FDreamCityViewe
 		Entry.Kind = Person.Kind;
 		Entry.State = ENearState::Walking;
 		AsCrowd->SetCrowdMode(EDreamCityPersonMode::Walking);
-		AsCrowd->SetCrowdWalk(Sim->TransformOf(Slot, 1.0), float(Sim->WalkingSpeedOf(Person)), Person.bWaiting);
+		PlaceWalking(Slot, *AsCrowd, 1.0);
 	});
 }
 
@@ -1046,7 +1262,7 @@ void UDreamCityCrowdComponent::TendNear(const TConstArrayView<FDreamCityViewer> 
 					Entry.WayStep = 0;
 					Entry.WayAge = 0.0;
 					Entry.WayTo = Target;
-					if (!FindWay(Here, Target, Entry.WayBack))
+					if (!FindWay(Here, Target, Entry.WayBack, IsKeyholder(Person.Number)))
 					{
 						Entry.WayBack.Reset();
 					}
@@ -1102,12 +1318,55 @@ void UDreamCityCrowdComponent::PlaceNear(const double Alpha)
 		}
 		if (Entry.State == ENearState::Walking)
 		{
-			const FDreamCityPerson& Person = Crowd[Slot];
-			AsCrowd->SetCrowdWalk(Sim->TransformOf(Slot, Alpha), float(Sim->WalkingSpeedOf(Person)), Person.bWaiting);
+			PlaceWalking(Slot, *AsCrowd, Alpha);
 			continue;
 		}
 		AsCrowd->SetCrowdWalk(FTransform(Entry.Facing, FMath::Lerp(Entry.Was, Entry.At, Alpha)), Entry.Pace, false);
 	}
+}
+
+void UDreamCityCrowdComponent::PlaceWalking(const int32 Slot, IDreamCityCrowdPerson& AsCrowd, const double Alpha)
+{
+	const FDreamCityPerson& Person = Sim->GetPeople()[Slot];
+	const EDreamCityAtSpot Stage = Person.AtSpot.Stage;
+	const FSeat* At = Stage == EDreamCityAtSpot::Settling || Stage == EDreamCityAtSpot::There || Stage == EDreamCityAtSpot::Rising ? Seated.Find(Person.Number) : nullptr;
+	const FDreamCityPersonPose* Pose = At ? PoseOf(Person.Kind, At->Kind) : nullptr;
+	const uint8 ReactionPose = ReactionPoseOf(Person.Number);
+	// In the rain, their umbrella open in their hand where they carry one (Life.md, Rain).
+	const int32 Carried = KindUmbrellas.IsValidIndex(Person.Kind) ? KindUmbrellas[Person.Kind] : INDEX_NONE;
+	UStaticMesh* Held = Carried != INDEX_NONE && IsValid(UmbrellaMeshes[Carried]) && CarriesUmbrella(Person, At ? 0 : ReactionPose) ? UmbrellaMeshes[Carried]->GetStaticMesh() : nullptr;
+	AsCrowd.SetCrowdUmbrella(Held, KindUmbrellaSockets.IsValidIndex(Person.Kind) ? KindUmbrellaSockets[Person.Kind] : NAME_None,
+		KindUmbrellaPoses.IsValidIndex(Person.Kind) ? KindUmbrellaPoses[Person.Kind].Get() : nullptr);
+	// Standing, facing what their behaviour has them look at, or what they look on at or call in.
+	const double Speed = Sim->WalkingSpeedOf(Person);
+	FTransform Feet = Sim->TransformOf(Slot, Alpha);
+	const FVector* Toward = FacingToward.Find(Person.Number);
+	Toward = Toward ? Toward : ReactionLookedAt(Person.Number);
+	if (Toward && Speed < 1.0)
+	{
+		const FVector Way = (*Toward - Feet.GetLocation()).GetSafeNormal2D();
+		Feet.SetRotation(Way.IsNearlyZero() ? Feet.GetRotation() : Way.ToOrientationQuat());
+	}
+	// At no point, reacting to a stimulus: their kind's pose for it, running, cowering or a phone up (Life.md, Reactions).
+	const FName Reacting = At ? NAME_None : ReactionPoseKind(ReactionPose);
+	if (!Reacting.IsNone())
+	{
+		const FDreamCityPersonPose* As = PoseOf(Person.Kind, Reacting);
+		AsCrowd.SetCrowdPose(As ? As->Loop.Get() : nullptr, true);
+		const bool bRuns = Reacting == TEXT("run");
+		AsCrowd.SetCrowdWalk(Feet, bRuns ? float(Speed) : 0.0f, !bRuns);
+		return;
+	}
+	UAnimSequenceBase* Play = !Pose ? nullptr : Stage == EDreamCityAtSpot::Settling && Pose->Enter ? Pose->Enter.Get()
+		: Stage == EDreamCityAtSpot::Rising && Pose->Leave ? Pose->Leave.Get() : Pose->Loop.Get();
+	AsCrowd.SetCrowdPose(Play, Play && Play == Pose->Loop.Get());
+	if (At && !Play)
+	{
+		// No way to be there: stood by it, where they step onto it, facing as it does.
+		AsCrowd.SetCrowdWalk(FTransform(Person.AtSpot.Point.GetRotation(), Person.AtSpot.Way), 0.0f, false);
+		return;
+	}
+	AsCrowd.SetCrowdWalk(Feet, float(Speed), Person.bWaiting);
 }
 
 bool UDreamCityCrowdComponent::CanFindWays() const
@@ -1120,7 +1379,7 @@ bool UDreamCityCrowdComponent::CanFindWays() const
 	return Navigation && Navigation->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) != nullptr;
 }
 
-bool UDreamCityCrowdComponent::FindWay(const FVector& From, const FVector& To, TArray<FVector>& OutWay) const
+bool UDreamCityCrowdComponent::FindWay(const FVector& From, const FVector& To, TArray<FVector>& OutWay, const bool bKeyholder) const
 {
 	if (FindWayBack)
 	{
@@ -1128,9 +1387,36 @@ bool UDreamCityCrowdComponent::FindWay(const FVector& From, const FVector& To, T
 	}
 	UWorld* World = GetWorld();
 	UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
-	const UNavigationPath* Path = Navigation ? Navigation->FindPathToLocationSynchronously(World, From, To) : nullptr;
+	if (!Navigation || !World)
+	{
+		return false;
+	}
+	// No way found from about here to about there a moment ago, and the navigation round it as it was: none still.
+	if (!MarksFrom.IsValid())
+	{
+		if (UDreamCityNavigationSubsystem* Marking = UDreamCityNavigationSubsystem::Get(this))
+		{
+			MarksFrom = Marking;
+			MarksHearing = Marking->OnMarksChanged.AddWeakLambda(this, [this](const FBox& Where) { NoWays.Forget(Where, WayBackReach); });
+		}
+	}
+	const double Now = World->GetTimeSeconds();
+	if (NoWays.Knows(From, To, Now))
+	{
+		return false;
+	}
+	// Of pieces of the mesh no way joins: none, nothing searched (Navigation.md, What reaches what).
+	if (const UDreamCityReachSubsystem* Reach = UDreamCityReachSubsystem::Get(this); Reach && !Reach->MayReach(From, To))
+	{
+		NoWays.Remember(From, To, Now);
+		return false;
+	}
+	// As the public walks: through no locked door (Navigation.md, Doors), but a keyholder's -- a shop's staff at work; a short
+	// search, of the crowd's own budget.
+	const UNavigationPath* Path = Navigation->FindPathToLocationSynchronously(World, From, To, nullptr, DreamCity::Navigation::FilterFor(bKeyholder, /*bCrowd*/ true));
 	if (!Path || !Path->IsValid() || Path->IsPartial() || Path->PathPoints.Num() < 2)
 	{
+		NoWays.Remember(From, To, Now);
 		return false;
 	}
 	OutWay = Path->PathPoints;
@@ -1155,6 +1441,7 @@ void UDreamCityCrowdComponent::Draw(const double Alpha)
 		{
 			Placed[Instance.Kind][Instance.Instance] = Hidden;
 			Spare[Instance.Kind].Add(Instance.Instance);
+			PutUmbrellaAway(Instance);
 			Instance = FDrawn();
 		}
 	}
@@ -1172,17 +1459,57 @@ void UDreamCityCrowdComponent::Draw(const double Alpha)
 			if (Spare[Person.Kind].IsEmpty())
 			{
 				Instance.Instance = Placed[Person.Kind].Add(Hidden);
-				PlacedData[Person.Kind].AddZeroed(2);
+				PlacedData[Person.Kind].AddZeroed(CustomFloats);
 			}
 			else
 			{
 				Instance.Instance = Spare[Person.Kind].Pop(EAllowShrinking::No);
 			}
 		}
-		Placed[Instance.Kind][Instance.Instance] = MeshPlacements[Instance.Kind] * Sim->TransformOf(Slot, Alpha);
-		PlacedData[Instance.Kind][Instance.Instance * 2] = float(FMath::Fmod(Person.Walked, WalkedWraps));
-		PlacedData[Instance.Kind][Instance.Instance * 2 + 1] = float(Sim->WalkingSpeedOf(Person));
+		// At a point, sitting, leaning or lying: at it, as its material's frame for that has the body, else made to look so.
+		// Reacting to a stimulus and at no point: as they react -- running, cowering, a phone up (Life.md, Reactions).
+		const uint8 AtPose = FDreamCityCrowdSim::PoseOf(Person);
+		const uint8 Pose = AtPose > 0 ? AtPose : ReactionPoseOf(Person.Number);
+		const bool bMoving = Pose == 0 || ReactionPoseKind(Pose) == TEXT("run");
+		const FTransform At = Sim->TransformOf(Slot, Alpha);
+		Placed[Instance.Kind][Instance.Instance] = Pose > MeshPoses[Instance.Kind] ? PlaceholderPose(Instance.Kind, Pose, At, Person) : MeshPlacements[Instance.Kind] * At;
+		// In the rain, their umbrella held up with them, and their pose said to be under it (Life.md, Rain).
+		const bool bUmbrella = CarriesUmbrella(Person, Pose);
+		float* Data = PlacedData[Instance.Kind].GetData() + Instance.Instance * CustomFloats;
+		Data[0] = float(FMath::Fmod(Person.Walked, WalkedWraps));
+		Data[1] = bMoving ? float(Sim->WalkingSpeedOf(Person)) : 0.0f;
+		Data[2] = float(Pose + (bUmbrella ? UmbrellaPoseCode : 0));
+		if (!bUmbrella)
+		{
+			PutUmbrellaAway(Instance);
+			return;
+		}
+		const int32 Carried = KindUmbrellas[Instance.Kind];
+		if (Instance.Umbrella == INDEX_NONE)
+		{
+			Instance.Umbrella = UmbrellaSpare[Carried].IsEmpty() ? UmbrellaPlaced[Carried].Add(Hidden) : UmbrellaSpare[Carried].Pop(EAllowShrinking::No);
+		}
+		UmbrellaPlaced[Carried][Instance.Umbrella] = FTransform(UmbrellaHeld + FVector(0.0, 0.0, MeshHeights[Instance.Kind] * UmbrellaHeight)) * At;
 	});
+	for (int32 Carried = 0; Carried < UmbrellaMeshes.Num(); ++Carried)
+	{
+		UInstancedStaticMeshComponent* Mesh = UmbrellaMeshes[Carried];
+		if (!IsValid(Mesh))
+		{
+			continue;
+		}
+		while (Mesh->GetInstanceCount() < UmbrellaPlaced[Carried].Num())
+		{
+			Mesh->AddInstance(Hidden, /*bWorldSpace*/ true);
+		}
+		int32 First = INDEX_NONE;
+		int32 Last = INDEX_NONE;
+		if (DreamCity::Agents::ChangedRange(UmbrellaPlaced[Carried], UmbrellaSent[Carried], First, Last))
+		{
+			Mesh->BatchUpdateInstancesTransforms(First, TArrayView<const FTransform>(UmbrellaPlaced[Carried].GetData() + First, Last - First + 1), /*bWorldSpace*/ true,
+				/*bMarkRenderStateDirty*/ true, /*bTeleport*/ false);
+		}
+	}
 	for (int32 Kind = 0; Kind < Meshes.Num(); ++Kind)
 	{
 		UInstancedStaticMeshComponent* Mesh = Meshes[Kind];
@@ -1206,14 +1533,61 @@ void UDreamCityCrowdComponent::Draw(const double Alpha)
 		}
 		int32 DataFirst = INDEX_NONE;
 		int32 DataLast = INDEX_NONE;
-		if (DreamCity::Agents::ChangedRange(PlacedData[Kind], SentData[Kind], 2, DataFirst, DataLast))
+		if (DreamCity::Agents::ChangedRange(PlacedData[Kind], SentData[Kind], CustomFloats, DataFirst, DataLast))
 		{
-			Mesh->SetCustomData(DataFirst, DataLast, TConstArrayView<float>(PlacedData[Kind].GetData() + DataFirst * 2, (DataLast - DataFirst + 1) * 2), /*bMarkRenderStateDirty*/ true);
+			Mesh->SetCustomData(DataFirst, DataLast, TConstArrayView<float>(PlacedData[Kind].GetData() + DataFirst * CustomFloats, (DataLast - DataFirst + 1) * CustomFloats),
+				/*bMarkRenderStateDirty*/ true);
 		}
 		else if (bMoved)
 		{
 			Mesh->MarkRenderStateDirty();
 		}
+	}
+}
+
+const FDreamCityPersonPose* UDreamCityCrowdComponent::PoseOf(const int32 Kind, const FName SpotKind) const
+{
+	const int32 Type = KindTypes.IsValidIndex(Kind) ? KindTypes[Kind] : INDEX_NONE;
+	const auto Of = [SpotKind](const TArray<FDreamCityPersonPose>& Given)
+	{
+		return Given.FindByPredicate([SpotKind](const FDreamCityPersonPose& Each) { return Each.Kind == SpotKind && Each.Loop; });
+	};
+	// The type's own, else the crowd's.
+	const FDreamCityPersonPose* Pose = Types.IsValidIndex(Type) ? Of(Types[Type].Poses) : nullptr;
+	Pose = Pose ? Pose : Of(Poses);
+	if (!Pose && !SaidNoPose.Contains(TPair<int32, FName>(Kind, SpotKind)))
+	{
+		SaidNoPose.Add(TPair<int32, FName>(Kind, SpotKind));
+		UE_LOG(LogDreamCityAgents, Display, TEXT("DCI1007: %s's people of %s have no pose for a %s near the players: they stand by it"), *GetPathName(),
+			Types.IsValidIndex(Type) ? (Types[Type].Name.IsNone() ? *FString::Printf(TEXT("type %d"), Type) : *Types[Type].Name.ToString()) : TEXT("the plain figure"),
+			*SpotKind.ToString());
+	}
+	return Pose;
+}
+
+FTransform UDreamCityCrowdComponent::PlaceholderPose(const int32 Kind, const uint8 Pose, const FTransform& At, const FDreamCityPerson& Person) const
+{
+	const double Height = MeshHeights.IsValidIndex(Kind) ? MeshHeights[Kind] * MeshPlacements[Kind].GetScale3D().Z : 175.0;
+	const double Radius = Sim && Sim->GetKinds().IsValidIndex(Kind) ? Sim->GetKinds()[Kind].Radius : 25.0;
+	switch (Pose)
+	{
+	case 1:
+		// Sat: a little lower, on the seat.
+		return MeshPlacements[Kind] * FTransform(FQuat::Identity, FVector::ZeroVector, FVector(1.0, 1.0, 0.6)) * At;
+	case 2:
+	{
+		// Leant: stood on the ground before what they lean on, their back to it.
+		const double Down = At.GetLocation().Z - Person.AtSpot.Way.Z;
+		return MeshPlacements[Kind] * FTransform(FVector(Radius, 0.0, -Down)) * At;
+	}
+	case 3:
+		// Lying: laid flat along the way their head is, their middle at the point, on it.
+		return MeshPlacements[Kind] * FTransform(FQuat(FVector::YAxisVector, UE_DOUBLE_HALF_PI)) * FTransform(FVector(-Height * 0.5, 0.0, Radius)) * At;
+	case 5:
+		// Cowering: down low where they stand.
+		return MeshPlacements[Kind] * FTransform(FQuat::Identity, FVector::ZeroVector, FVector(1.1, 1.1, 0.55)) * At;
+	default:
+		return MeshPlacements[Kind] * At;
 	}
 }
 
@@ -1259,18 +1633,34 @@ void UDreamCityCrowdComponent::OnRegister()
 				Stir.Key = Of | static_cast<uint32>(Slot);
 			});
 		});
+		// And tread on the ground round the player (DreamCity::Trails), by the same name.
+		DreamCity::CrowdTrails::Add(*this, StirName);
 	}
 }
 
 void UDreamCityCrowdComponent::OnUnregister()
 {
 	DreamCity::Leaves::RemoveStirSource(GetWorld(), StirName);
+	DreamCity::CrowdTrails::Remove(GetWorld(), StirName);
 	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
 	{
 		Agents->RemoveAgents(this);
 		Agents->OnAgentEvent.Remove(Hearing);
 	}
 	Hearing.Reset();
+	if (UDreamCityInteractionSubsystem* Interaction = SpotLostFrom.Get())
+	{
+		Interaction->OnSpotLost.Remove(SpotLostHearing);
+	}
+	SpotLostHearing.Reset();
+	SpotLostFrom.Reset();
+	if (UDreamCityNavigationSubsystem* Marking = MarksFrom.Get())
+	{
+		Marking->OnMarksChanged.Remove(MarksHearing);
+	}
+	MarksHearing.Reset();
+	MarksFrom.Reset();
+	NoWays = FDreamCityNoWays();
 	Discard();
 	Super::OnUnregister();
 }
@@ -1407,6 +1797,11 @@ FDreamCityBrain* UDreamCityCrowdComponent::BrainFor(const FDreamCityPerson& Pers
 
 bool UDreamCityCrowdComponent::ChooseWayByBehaviour(const FDreamCityCrowdSim& Crowd, const FDreamCityWayChoice& Choice, FDreamCityRandom& Random, int32& OutWay)
 {
+	// Running from a stimulus, or keeping out of its way: away from it, whatever else would have them go.
+	if (ReactionWayAway(Choice, OutWay))
+	{
+		return true;
+	}
 	FDreamCityBrain* Brain = Choice.Person ? BrainFor(*Choice.Person) : nullptr;
 	if (!Brain)
 	{
@@ -1503,6 +1898,51 @@ bool UDreamCityCrowdComponent::DodgeByBehaviour(const FDreamCityDodgeChoice& Cho
 	return true;
 }
 
+bool UDreamCityCrowdComponent::ChooseReactionByBehaviour(const FDreamCityReactionChoice& Choice, EDreamCityStimulusReaction& OutReaction)
+{
+	FDreamCityBrain* Brain = Choice.Person ? Brains.Find(int32(Choice.Person->Number)) : nullptr;
+	const FDreamCityReactRule* Rule = Brain ? Brain->Mind.FindRule<FDreamCityReactRule>() : nullptr;
+	if (!Rule || Rule->Response != EDreamCityStimulusResponse::Ask || !Choice.Stimulus)
+	{
+		return false;
+	}
+	FDreamCityReactQuestion Question;
+	Question.Stimulus = Choice.Stimulus->Tag;
+	Question.Incident = Choice.Stimulus->Incident;
+	Question.Origin = Choice.Stimulus->Origin;
+	Question.Tier = Choice.Tier;
+	Question.Felt = Choice.Felt;
+	Question.Distance = float(Choice.Distance);
+	Question.Reaction = Choice.Reaction;
+	const FInstancedStruct Answer = Brains.Ask(*Brain, DreamCity::Tags::DecideReact, FConstStructView::Make(Question), Sim ? Sim->GetTime() : 0.0);
+	const FDreamCityReactAnswer* Given = Answer.GetPtr<FDreamCityReactAnswer>();
+	if (!Given)
+	{
+		return false;
+	}
+	OutReaction = Given->Reaction;
+	return true;
+}
+
+UAnimSequenceBase* UDreamCityCrowdComponent::ReactionPoseAnimation(const int32 Number, const FName Kind) const
+{
+	const FDreamCityPerson* Person = FindPerson(Number);
+	const FDreamCityPersonPose* Pose = Person ? PoseOf(Person->Kind, Kind) : nullptr;
+	return Pose ? Pose->Loop.Get() : nullptr;
+}
+
+void UDreamCityCrowdComponent::FaceToward(const int32 Number, const TOptional<FVector>& Where)
+{
+	if (Where.IsSet())
+	{
+		FacingToward.Add(uint32(Number), Where.GetValue());
+	}
+	else
+	{
+		FacingToward.Remove(uint32(Number));
+	}
+}
+
 bool UDreamCityCrowdComponent::ReactsOfTheirOwn(const FDreamCityPerson& Person)
 {
 	const FDreamCityBrain* Brain = Brains.Find(int32(Person.Number));
@@ -1576,24 +2016,37 @@ void UDreamCityCrowdComponent::Think(const TConstArrayView<FDreamCityViewer> Vie
 		}
 		Brain.Mind.Once.Reset();
 		Orders.Emplace(Crowd.HandleOf(*Slot), Told);
-		const FDreamCityGoalRule* Goal = Brain.Mind.FindRule<FDreamCityGoalRule>();
+		// Following their routine, any goal of their behaviour's set aside: their day sends them (TendTrips).
+		const FDreamCityGoalRule* Goal = Brain.Mind.FindRule<FDreamCityFollowRoutineRule>() ? nullptr : Brain.Mind.FindRule<FDreamCityGoalRule>();
 		Goals.Add({ Crowd.HandleOf(*Slot), uint32(Brain.Agent.Number), Goal ? Goal->Place : INDEX_NONE, Goal && Goal->bEnter });
 	});
 	for (const TPair<FDreamCityAgentHandle, FDreamCityPersonOrders>& Each : Orders)
 	{
-		Sim->SetOrders(Each.Key, Each.Value);
+		// What their behaviour orders, a reaction's laid over it (Life.md, Reactions).
+		const FDreamCityPerson* Ordered = Sim->GetPeople().Find(Each.Key);
+		if (!Ordered)
+		{
+			continue;
+		}
+		if (const FDreamCityPersonOrders* Was = BehaviourOrders.Find(Ordered->Number); Was && Was->TurnBack != Each.Value.TurnBack)
+		{
+			TurnsKept.Remove(Ordered->Number);
+		}
+		BehaviourOrders.Add(Ordered->Number, Each.Value);
+		Sim->SetOrders(Each.Key, OrdersWith(Ordered->Number, Each.Value));
 	}
 	// Where their rules send them: on their way there as the rule is set, and back to walking on, or to the crowd's own trips,
 	// as it is taken away.
 	for (const FGoal& Each : Goals)
 	{
 		FTrip* Trip = TripsByNumber.Find(Each.Number);
-		if (Each.Place == INDEX_NONE || !Places || !Places->GetPlaces().IsValidIndex(Each.Place))
+		if (!FindPlace(Each.Place))
 		{
 			if (Trip && Trip->bByBehaviour)
 			{
 				Sim->ClearGoal(Each.Handle);
 				TripsByNumber.Remove(Each.Number);
+				LetGoOf(Each.Number);
 			}
 			continue;
 		}
@@ -1601,7 +2054,11 @@ void UDreamCityCrowdComponent::Think(const TConstArrayView<FDreamCityViewer> Vie
 		{
 			continue;
 		}
-		const FDreamCityPlace& Place = Places->GetPlaces()[Each.Place];
+		const FDreamCityPlace& Place = PlaceAt(Each.Place);
+		if (const FHeldSpot* Held = Holding.Find(Each.Number); Held && Held->Place != Each.Place)
+		{
+			LetGoOf(Each.Number);
+		}
 		FTrip& Made = TripsByNumber.Add(Each.Number);
 		Made.Place = Each.Place;
 		Made.bByBehaviour = true;
@@ -1628,7 +2085,151 @@ int32 UDreamCityCrowdComponent::ChoosePlace(const FName Goal, const FName Story,
 	{
 		return Places->Choose(Places->OfStory(Story), From, Random, false, 0.0, TNumericLimits<double>::Max(), 1);
 	}
-	return Places->Choose(Places->OfGoal(Goal), From, Random, false, 0.0, MaxDistance);
+	TArray<int32> Candidates;
+	PlacesForGoal(Goal, Candidates);
+	return ChooseAmong(Candidates, From, Random, 0.0, MaxDistance, 8);
+}
+
+const FDreamCityPlace* UDreamCityCrowdComponent::FindPlace(const int32 Place) const
+{
+	if (!Places || Place < 0)
+	{
+		return nullptr;
+	}
+	const int32 Base = Places->GetPlaces().Num();
+	if (Place < Base)
+	{
+		return &Places->GetPlaces()[Place];
+	}
+	return SpotPlaces.IsValidIndex(Place - Base) ? &SpotPlaces[Place - Base].Place : nullptr;
+}
+
+bool UDreamCityCrowdComponent::IsSpotPlace(const int32 Place) const
+{
+	return Places && Place >= Places->GetPlaces().Num() && SpotPlaces.IsValidIndex(Place - Places->GetPlaces().Num());
+}
+
+void UDreamCityCrowdComponent::PlacesForGoal(const FName Goal, TArray<int32>& Out) const
+{
+	Out.Reset();
+	if (!Places)
+	{
+		return;
+	}
+	Out.Append(Places->OfGoal(Goal));
+	// A lot's use is the lots' alone: a component's points are on none.
+	if (const TArray<int32>* Theirs = SpotPlacesByTag.Find(Goal); Theirs && Places->OfUse(Goal).IsEmpty())
+	{
+		Out.Append(*Theirs);
+	}
+}
+
+int32 UDreamCityCrowdComponent::ChooseAmong(const TConstArrayView<int32> Candidates, const FVector& From, FDreamCityRandom& Random, const double MinDistance,
+	const double MaxDistance, const int32 Nearest) const
+{
+	return FDreamCityPlaces::ChooseAmong(Candidates, [this](const int32 Place) { return FindPlace(Place); }, From, Random, false, MinDistance, MaxDistance, Nearest);
+}
+
+void UDreamCityCrowdComponent::TendBlocks()
+{
+	const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	if (!Sim || !Agents || Agents->GetBlockersRevision() == BlocksRevision)
+	{
+		return;
+	}
+	BlocksRevision = Agents->GetBlockersRevision();
+	TArray<FDreamCityBlocker> Blockers;
+	Agents->GetBlockers(Blockers);
+	TArray<FDreamCityWalkBlock> Blocks;
+	// Discs over what of each takes the ground under a person's height -- a standing lamp's post, not its arm over the walk.
+	TArray<FDreamCityBlockedGround> Ground;
+	for (const FDreamCityBlocker& Blocker : Blockers)
+	{
+		Ground.Reset();
+		DreamCity::Agents::BlockedGround(Blocker, DreamCityCrowdComponentPrivate::PersonHeight, DreamCityCrowdComponentPrivate::BlockStep, Ground);
+		for (const FDreamCityBlockedGround& Each : Ground)
+		{
+			Blocks.Add({ Each.At, FMath::Max(Each.Radius, 10.0) });
+		}
+	}
+	Sim->SetBlocks(MoveTemp(Blocks));
+}
+
+void UDreamCityCrowdComponent::TendSpotPlaces()
+{
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	if (!Places || !Sim || !Interaction || Interaction->GetComponentsRevision() == SpotPlacesRevision)
+	{
+		return;
+	}
+	SpotPlacesRevision = Interaction->GetComponentsRevision();
+	const int32 Base = Places->GetPlaces().Num();
+	// Each point where it was numbered before, by its component and which of its points.
+	TMap<TPair<const UDreamCitySpotComponent*, int32>, int32> Numbered;
+	for (int32 Index = 0; Index < SpotPlaces.Num(); ++Index)
+	{
+		FSpotPlace& Each = SpotPlaces[Index];
+		if (const UDreamCitySpotComponent* Component = Each.Component.Get())
+		{
+			Numbered.Add({ Component, Each.Spot.Point }, Index);
+		}
+		// Reached by none, unless still there.
+		Each.Place.WalkEdge = INDEX_NONE;
+		Each.Place.WalkDistance = 0.0;
+	}
+	TSet<int32> Live;
+	TArray<UDreamCitySpotComponent*> Components;
+	Interaction->GetComponents(Components);
+	TArray<FDreamCitySpot> Spots;
+	for (UDreamCitySpotComponent* Component : Components)
+	{
+		Spots.Reset();
+		Component->LaySpots(Spots);
+		for (const FDreamCitySpot& Spot : Spots)
+		{
+			const FVector Location = Spot.Transform.GetLocation();
+			int32 Edge = INDEX_NONE;
+			double Along = 0.0;
+			const bool bStaff = Spot.Point && Spot.Point->Tags.Contains(TEXT("staff"));
+			if (Spot.Users == EDreamCityPointUsers::Players || !FDreamCityPlaces::FindWalk(Sim->GetWalks(), Location, bStaff ? StaffReach : SpotReach, Edge, Along))
+			{
+				continue;
+			}
+			const int32* Was = Numbered.Find({ Component, Spot.Index });
+			const int32 Index = Was ? *Was : SpotPlaces.AddDefaulted();
+			FSpotPlace& Each = SpotPlaces[Index];
+			Each.Component = Component;
+			// A component's points are all of one item of its own (UDreamCityInteractionSubsystem::FindSpots).
+			Each.Spot = FDreamCitySpotRef(Component->GetSource(), 0, Spot.Index);
+			FDreamCityPlace& Place = Each.Place;
+			Place.Item = 0;
+			Place.Spot = Spot.Index;
+			Place.Location = Location;
+			Place.Forward = Spot.Transform.GetUnitAxis(EAxis::X);
+			Place.Tags = { Spot.Kind };
+			if (Spot.Point)
+			{
+				for (const FString& Tag : Spot.Point->Tags)
+				{
+					Place.Tags.AddUnique(FName(Tag));
+				}
+			}
+			Place.WalkEdge = Edge;
+			Place.WalkDistance = Along;
+			Live.Add(Index);
+		}
+	}
+	SpotPlacesByTag.Reset();
+	for (int32 Index = 0; Index < SpotPlaces.Num(); ++Index)
+	{
+		if (Live.Contains(Index))
+		{
+			for (const FName Tag : SpotPlaces[Index].Place.Tags)
+			{
+				SpotPlacesByTag.FindOrAdd(Tag).Add(Base + Index);
+			}
+		}
+	}
 }
 
 void UDreamCityCrowdComponent::TendDensity()
@@ -1647,18 +2248,68 @@ void UDreamCityCrowdComponent::TendDensity()
 			Held.Add(Index);
 		}
 	}
-	if (bDensityMade && Held == DensityHeld)
-	{
-		return;
-	}
-	DensityHeld = MoveTemp(Held);
-	bDensityMade = true;
 	TArray<double> Weights;
 	for (const FDreamCityPersonKind& Kind : Sim->GetKinds())
 	{
 		Weights.Add(Kind.Weight);
 	}
-	Sim->SetDensity(Places->Density(DensityRules, Hour, false, Weights, KindTypes, DreamCity::CityId(Data->City)));
+	// Worked out ahead as the shops open and shut, ten minutes of the day at a time, off the game thread: taken as it is done.
+	if (bDensityTask && DensityTask.IsCompleted())
+	{
+		bDensityTask = false;
+		if (Held == DensityHeld)
+		{
+			Sim->SetDensity(DensityTask.GetResult());
+		}
+	}
+	double Since = Hour - DensityHour;
+	Since = Since < 0.0 ? Since + 24.0 : Since;
+	if (bDensityMade && Held == DensityHeld)
+	{
+		if (!bDensityTask && Since >= 1.0 / 6.0)
+		{
+			DensityHour = Hour;
+			bDensityTask = true;
+			DensityTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+				[Places = Places, Rules = DensityRules, Hour, Weights, Types = KindTypes, City = DreamCity::CityId(Data->City), Out = LifeDensityAt(Hour) * RainDensityAt(Hour)]
+				{
+					FDreamCityDensity Density = Places->Density(Rules, Hour, false, Weights, Types, City);
+					for (float& Scale : Density.Scale)
+					{
+						Scale *= Out;
+					}
+					return Density;
+				});
+		}
+		return;
+	}
+	// Another set of rules holds: at once.
+	DensityHeld = MoveTemp(Held);
+	bDensityMade = true;
+	DensityHour = Hour;
+	FDreamCityDensity Made = Places->Density(DensityRules, Hour, false, Weights, KindTypes, DreamCity::CityId(Data->City));
+	const float Out = LifeDensityAt(Hour) * RainDensityAt(Hour);
+	for (float& Scale : Made.Scale)
+	{
+		Scale *= Out;
+	}
+	Sim->SetDensity(MoveTemp(Made));
+}
+
+float UDreamCityCrowdComponent::LifeDensityAt(const double Hour) const
+{
+	const UDreamCityData* Data = SourceCity();
+	if (!bLifeDensity || !Data)
+	{
+		return 1.0f;
+	}
+	const FDreamCityLife& Life = DreamCity::Life::LifeOf(*Data);
+	if (LifeMean < 0.0f)
+	{
+		LifeMean = DreamCity::Life::StreetShareMean(Life, NAME_None);
+	}
+	// As many out as their routines have, to the day's mean: a few still at the emptiest hour, twice at most at the busiest.
+	return LifeMean > 0.0f ? FMath::Clamp(DreamCity::Life::StreetShare(Life, NAME_None, Hour) / LifeMean, 0.1f, 2.0f) : 1.0f;
 }
 
 int32 UDreamCityCrowdComponent::KindOfType(const int32 Type) const
@@ -1671,6 +2322,7 @@ void UDreamCityCrowdComponent::MakeResident(const FDreamCityAgentHandle& Handle,
 {
 	const UDreamCityData* Data = SourceCity();
 	const int32 Lot = Places && Data ? Places->LotAlongWalk(Person.Place.Edge) : INDEX_NONE;
+	IndexLifePlaces();
 	if (Lot == INDEX_NONE || !Data->Lots.IsValidIndex(Lot) || Data->Lots[Lot].Use != TEXT("Home"))
 	{
 		return;
@@ -1694,9 +2346,26 @@ void UDreamCityCrowdComponent::MakeResident(const FDreamCityAgentHandle& Handle,
 		FDreamCityRandom Who(DreamCity::SeedFor(Of, *FString::Printf(TEXT("%d"), Resident)));
 		const int32 Kind = FMath::Max(Who.Weighted(Sim->KindWeightsAt(Person.Place.Edge)), 0);
 		const FDreamCityCrowdSettings& Settings = Sim->GetSettings();
-		Sim->Restyle(Handle, Kind, Settings.WalkSpeed * (1.0 + Who.Range(-Settings.SpeedSpread, Settings.SpeedSpread)));
+			Sim->Restyle(Handle, Kind, Settings.WalkSpeed * (1.0 + Who.Range(-Settings.SpeedSpread, Settings.SpeedSpread)));
 		ResidentsOut.Add(TPair<int32, int32>(Lot, Resident));
 		ResidentsByNumber.Add(Person.Number, TPair<int32, int32>(Lot, Resident));
+		// Out of their own door as their day takes them out of it, half of them, out of sight there as anywhere: the rest
+		// come along the walkway as anyone does.
+		const FDay& Day = DayOf(Person);
+		const FDreamCityLife& Life = DreamCity::Life::LifeOf(*Data);
+		const TArray<int32>* Doors = LotPlaces.Find(Lot);
+		if (Doors && !Doors->IsEmpty() && Life.Routines.IsValidIndex(Day.Routine) && Who.Fraction() < 0.5f)
+		{
+			const FDreamCityRoutineStep* Step = DreamCity::Life::ActivityAt(Life.Routines[Day.Routine], HourNow() + Day.Jitter, Day.Share);
+			const FDreamCityPlace& Door = PlaceAt((*Doors)[0]);
+			if (Step && Step->Activity == EDreamCityActivity::Commute && Door.WalkEdge != INDEX_NONE)
+			{
+				FDreamCityPersonPlace AtDoor;
+				AtDoor.Edge = Door.WalkEdge;
+				AtDoor.Distance = Door.WalkDistance;
+				Sim->SetPlace(Handle, AtDoor);
+			}
+		}
 		return;
 	}
 }
@@ -1712,6 +2381,402 @@ bool UDreamCityCrowdComponent::GetResident(const int32 Number, FDreamCityId& Out
 	OutLot = Data->Lots[Found->Key].Id;
 	OutResident = Found->Value;
 	return true;
+}
+
+bool UDreamCityCrowdComponent::LivesIn(const int32 Number, const FDreamCityId& Lot) const
+{
+	FDreamCityId Home;
+	int32 Resident = INDEX_NONE;
+	if (Lot.IsValid() && GetResident(Number, Home, Resident) && Home == Lot)
+	{
+		return true;
+	}
+	// A passer-by going home to a home of their day's.
+	const FDay* Day = DaysByNumber.Find(uint32(Number));
+	const UDreamCityData* Data = SourceCity();
+	return Lot.IsValid() && Day && Data && Data->Lots.IsValidIndex(Day->Home) && Data->Lots[Day->Home].Id == Lot;
+}
+
+const UDreamCityCrowdComponent::FDay& UDreamCityCrowdComponent::DayOf(const FDreamCityPerson& Person)
+{
+	if (const FDay* Known = DaysByNumber.Find(Person.Number))
+	{
+		return *Known;
+	}
+	FDay& Day = DaysByNumber.Add(Person.Number);
+	const UDreamCityData* Data = SourceCity();
+	if (!Data)
+	{
+		return Day;
+	}
+	const FDreamCityLife& Life = DreamCity::Life::LifeOf(*Data);
+	// A resident by who they are, the same each time they come out; a passer-by by the hour and where they are.
+	const TPair<int32, int32>* Resident = ResidentsByNumber.Find(Person.Number);
+	const int32 Edge = Person.Place.Edge;
+	const int32 Lot = Resident ? Resident->Key : Places ? Places->LotAlongWalk(Edge) : INDEX_NONE;
+	// Of the districts the city's life gives shares of, the one the lot is in.
+	FName District;
+	if (Data->Lots.IsValidIndex(Lot))
+	{
+		const FDreamCityId Its = DreamCity::CityId(Data->City);
+		for (const FDreamCityLifeDistrict& Each : Life.Districts)
+		{
+			District = DreamCity::DistrictId(Its, Each.District) == Data->Lots[Lot].District ? Each.District : District;
+		}
+	}
+	const uint64 DaySeed = Resident ? DreamCity::SeedFor(DreamCity::SeedFor(TripSeed, TEXT("days")), *FString::Printf(TEXT("%d/%d"), Resident->Key, Resident->Value))
+		: DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("day/%u"), Person.Number));
+	FDreamCityRandom Random(DaySeed);
+	Day.Routine = Resident ? DreamCity::Life::RoutineOf(Life, District, Random.Fraction()) : DreamCity::Life::PasserByOf(Life, District, HourNow(), Random.Fraction());
+	Day.Share = Random.Fraction();
+	const float Jitter = Life.Routines.IsValidIndex(Day.Routine) ? Life.Routines[Day.Routine].Jitter / 60.0f : 0.0f;
+	Day.Jitter = Random.Range(-Jitter, Jitter);
+	Day.Home = Resident ? Resident->Key : INDEX_NONE;
+	// A shop's staff: at a shop of the city's, drawn.
+	const TConstArrayView<FDreamCityShop> Shops = DreamCity::Life::ShopsOf(*Data);
+	if (Life.Routines.IsValidIndex(Day.Routine) && Life.Routines[Day.Routine].bStaff && !Shops.IsEmpty())
+	{
+		Day.Shop = FMath::Min(int32(Random.Fraction() * Shops.Num()), Shops.Num() - 1);
+	}
+	return Day;
+}
+
+FName UDreamCityCrowdComponent::GetRoutine(const int32 Number) const
+{
+	const FDay* Day = DaysByNumber.Find(uint32(Number));
+	const UDreamCityData* Data = SourceCity();
+	const FDreamCityLife* Life = Data ? &DreamCity::Life::LifeOf(*Data) : nullptr;
+	return Day && Life && Life->Routines.IsValidIndex(Day->Routine) ? Life->Routines[Day->Routine].Name : NAME_None;
+}
+
+EDreamCityActivity UDreamCityCrowdComponent::GetActivity(const int32 Number) const
+{
+	const FDay* Day = DaysByNumber.Find(uint32(Number));
+	const UDreamCityData* Data = SourceCity();
+	if (!Day || !Data)
+	{
+		return EDreamCityActivity::Home;
+	}
+	const FDreamCityLife& Life = DreamCity::Life::LifeOf(*Data);
+	if (!Life.Routines.IsValidIndex(Day->Routine))
+	{
+		return EDreamCityActivity::Home;
+	}
+	const FDreamCityRoutine& Routine = Life.Routines[Day->Routine];
+	if (Routine.bStaff)
+	{
+		const TConstArrayView<FDreamCityShop> Shops = DreamCity::Life::ShopsOf(*Data);
+		return Shops.IsValidIndex(Day->Shop) && IsOnShift(Number, Shops[Day->Shop].Shop, HourNow()) ? EDreamCityActivity::Work : EDreamCityActivity::Home;
+	}
+	const FDreamCityRoutineStep* Step = DreamCity::Life::ActivityAt(Routine, HourNow() + Day->Jitter, Day->Share);
+	return Step ? Step->Activity : EDreamCityActivity::Home;
+}
+
+bool UDreamCityCrowdComponent::AreShopsOpen(const FName Category) const
+{
+	const UDreamCityData* Data = SourceCity();
+	const FDreamCityOpenHours* Hours = Data ? DreamCity::Life::HoursOf(DreamCity::Life::LifeOf(*Data), Category) : nullptr;
+	return Hours && DreamCity::Life::IsOpenAt(DreamCity::Life::HoursCode(Hours->Spans), HourNow());
+}
+
+bool UDreamCityCrowdComponent::IsOnShift(const int32 Number, const FDreamCityShopId& Shop, const double Hour) const
+{
+	const FDay* Day = DaysByNumber.Find(uint32(Number));
+	const UDreamCityData* Data = SourceCity();
+	if (!Day || !Data)
+	{
+		return false;
+	}
+	const FDreamCityLife& Life = DreamCity::Life::LifeOf(*Data);
+	const TConstArrayView<FDreamCityShop> Shops = DreamCity::Life::ShopsOf(*Data);
+	return Life.Routines.IsValidIndex(Day->Routine) && Shops.IsValidIndex(Day->Shop) && Shops[Day->Shop].Shop == Shop
+		&& DreamCity::Life::IsOnShiftAt(Life.Routines[Day->Routine], Shops[Day->Shop].Hours, Hour + Day->Jitter);
+}
+
+TArray<int32> UDreamCityCrowdComponent::GetStaffAtCounters() const
+{
+	TArray<int32> Numbers;
+	for (const TPair<int32, uint32>& Each : StaffAt)
+	{
+		Numbers.Add(int32(Each.Value));
+	}
+	return Numbers;
+}
+
+void UDreamCityCrowdComponent::TendStaff()
+{
+	const UDreamCityData* Data = SourceCity();
+	const TArray<int32>* Places_ = SpotPlacesByTag.Find(TEXT("staff"));
+	if (!Data || !Sim || (TripSteps % 30) != 0 || ((!Places_ || Places_->IsEmpty()) && StaffAt.IsEmpty()))
+	{
+		return;
+	}
+	const FDreamCityLife& Life = DreamCity::Life::LifeOf(*Data);
+	const int32 Staff = Life.Routines.IndexOfByPredicate([](const FDreamCityRoutine& Each) { return Each.bStaff; });
+	const TConstArrayView<FDreamCityShop> Shops = DreamCity::Life::ShopsOf(*Data);
+	if (ShopsByTag.IsEmpty())
+	{
+		for (int32 Index = 0; Index < Shops.Num(); ++Index)
+		{
+			ShopsByTag.Add(FName(*DreamCity::Rooms::PointTagOf(Shops[Index].Shop)), Index);
+		}
+	}
+	const double Hour = HourNow();
+	TMap<uint32, FDreamCityAgentHandle> Handles;
+	Sim->GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Person) { Handles.Add(Person.Number, Sim->GetPeople().HandleOf(Slot)); });
+	const auto ShopOfPlace = [&](const int32 Place)
+	{
+		if (!Places->GetPlaces().IsValidIndex(Place) && !IsSpotPlace(Place))
+		{
+			return int32(INDEX_NONE);
+		}
+		for (const FName& Tag : PlaceAt(Place).Tags)
+		{
+			if (const int32* Shop = ShopsByTag.Find(Tag))
+			{
+				return *Shop;
+			}
+		}
+		return int32(INDEX_NONE);
+	};
+	// Those standing there: gone, or their place gone with its room, forgotten; their shift over, home.
+	for (auto It = StaffAt.CreateIterator(); It; ++It)
+	{
+		const FDreamCityAgentHandle* Handle = Handles.Find(It.Value());
+		const FDreamCityPerson* Person = Handle ? Sim->GetPeople().Find(*Handle) : nullptr;
+		const int32 Shop = ShopOfPlace(It.Key());
+		if (!Person || !StillHolds(It.Key(), int32(It.Value())) || Shop == INDEX_NONE)
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+		if (Life.Routines.IsValidIndex(Staff) && !DreamCity::Life::IsOnShiftAt(Life.Routines[Staff], Shops[Shop].Hours, Hour))
+		{
+			FTrip& Trip = TripsByNumber.FindOrAdd(It.Value());
+			Sim->GetUp(*Handle);
+			Seated.Remove(It.Value());
+			LetGoOf(It.Value());
+			if (!SendSomewhere(*Handle, *Person, Trip))
+			{
+				TripsByNumber.Remove(It.Value());
+			}
+			It.RemoveCurrent();
+		}
+	}
+	if (!Places_ || !Life.Routines.IsValidIndex(Staff))
+	{
+		return;
+	}
+	// A free place behind the counter of a shop at work now: someone of its staff stood there, as though there all along.
+	for (const int32 Place : *Places_)
+	{
+		const int32 Shop = ShopOfPlace(Place);
+		if (Shop == INDEX_NONE || StaffAt.Contains(Place) || !DreamCity::Life::IsOnShiftAt(Life.Routines[Staff], Shops[Shop].Hours, Hour))
+		{
+			continue;
+		}
+		const FDreamCityPlace& At = PlaceAt(Place);
+		if (At.WalkEdge == INDEX_NONE)
+		{
+			continue;
+		}
+		FDreamCityPersonPlace Out;
+		Out.Edge = At.WalkEdge;
+		Out.Distance = At.WalkDistance;
+		const FDreamCityAgentHandle Handle = Sim->Add(Out, 0);
+		const FDreamCityPerson* Person = Sim->GetPeople().Find(Handle);
+		if (!Person)
+		{
+			continue;
+		}
+		const uint32 Number = Person->Number;
+		if (!HoldPlace(Place, Number, 0.0, false))
+		{
+			Sim->Remove(Handle);
+			continue;
+		}
+		// Theirs a shop's staff's day, at this shop; seen as one already, nobody else's to send or make a resident of.
+		FDay& Day = DaysByNumber.Add(Number);
+		Day.Routine = Staff;
+		Day.Shop = Shop;
+		NextToSend = FMath::Max(NextToSend, Number + 1);
+		FTrip& Trip = TripsByNumber.Add(Number);
+		Trip.Place = Place;
+		Trip.StayUntil = TNumericLimits<double>::Max();
+		StaffAt.Add(Place, Number);
+		// Come where they were going -- their place -- and stood at it.
+		Sim->SetGoal(Handle, At.WalkEdge, At.WalkDistance);
+		const FDreamCitySpotRef Spot = SpotOfPlace(Place);
+		FDreamCityFoundSpot Found;
+		UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+		if (Interaction && Interaction->Resolve(Spot, Found))
+		{
+			const FTransform Point(Found.Spot.Transform.GetRotation(), Found.Spot.Transform.GetLocation());
+			if (Sim->SitDown(Handle, Point, Point.GetLocation(), /*Pose*/ 0, /*bThere*/ true))
+			{
+				Seated.Add(Number, FSeat{ Spot, Found.Spot.Kind });
+			}
+		}
+	}
+}
+
+void UDreamCityCrowdComponent::TendFetches(const TConstArrayView<FDreamCityViewer> Viewers)
+{
+	const UDreamCityData* Data = SourceCity();
+	if (!Sim || !Data || (FetchCalls.IsEmpty() && Fetches.IsEmpty()))
+	{
+		return;
+	}
+	const FDreamCityWalkGraph& Walks = Sim->GetWalks();
+	// Out of the shop's door, near the players, to the van: on the walkway at the door, to the walkway by the van.
+	for (const TPair<FVector, FDreamCityId>& Call : FetchCalls)
+	{
+		const FDreamCityShop* Shop = DreamCity::Life::ShopOf(*Data, Call.Value);
+		if (!Shop || Shop->Doors.IsEmpty() || Viewers.IsEmpty() || DreamCity::Agents::NearestViewer(Call.Key, Viewers) > FetchReach || !Data->Connections.IsValidIndex(Shop->Doors[0]))
+		{
+			continue;
+		}
+		const FDreamCityConnection& Door = Data->Connections[Shop->Doors[0]];
+		const FDreamCityPoint* Way = Data->Points.FindByPredicate([&Door](const FDreamCityPoint& Each) { return Each.Id == Door.Source; });
+		FFetch Fetch;
+		if (!Way || !FDreamCityPlaces::FindWalk(Walks, Way->Location, 1000.0, Fetch.DoorEdge, Fetch.DoorDistance)
+			|| !FDreamCityPlaces::FindWalk(Walks, Call.Key, 1500.0, Fetch.VanEdge, Fetch.VanDistance))
+		{
+			continue;
+		}
+		FDreamCityPersonPlace Out;
+		Out.Edge = Fetch.DoorEdge;
+		Out.Distance = Fetch.DoorDistance;
+		const FDreamCityAgentHandle Handle = Sim->Add(Out, 0);
+		const FDreamCityPerson* Person = Sim->GetPeople().Find(Handle);
+		if (!Person)
+		{
+			continue;
+		}
+		// Theirs is no day of their own: nobody else's to send, nor a resident.
+		Fetch.Number = Person->Number;
+		NextToSend = FMath::Max(NextToSend, Fetch.Number + 1);
+		Sim->SetGoal(Handle, Fetch.VanEdge, Fetch.VanDistance);
+		Fetches.Add(Fetch);
+	}
+	FetchCalls.Reset();
+	TMap<uint32, FDreamCityAgentHandle> Handles;
+	Sim->GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Person) { Handles.Add(Person.Number, Sim->GetPeople().HandleOf(Slot)); });
+	const double Now = Sim->GetTime();
+	for (int32 Index = Fetches.Num() - 1; Index >= 0; --Index)
+	{
+		FFetch& Fetch = Fetches[Index];
+		const FDreamCityAgentHandle* Handle = Handles.Find(Fetch.Number);
+		const FDreamCityPerson* Person = Handle ? Sim->GetPeople().Find(*Handle) : nullptr;
+		if (!Person)
+		{
+			Fetches.RemoveAt(Index);
+			continue;
+		}
+		if (Fetch.Stage == 0 && Person->bArrived)
+		{
+			Fetch.Stage = 1;
+			Fetch.Until = Now + FetchStand;
+		}
+		else if (Fetch.Stage == 1 && Now >= Fetch.Until)
+		{
+			Fetch.Stage = 2;
+			Sim->SetGoal(*Handle, Fetch.DoorEdge, Fetch.DoorDistance);
+		}
+		else if (Fetch.Stage == 2 && Person->bArrived)
+		{
+			// Back at the door: in.
+			Sim->Remove(*Handle);
+			Fetches.RemoveAt(Index);
+		}
+	}
+}
+
+bool UDreamCityCrowdComponent::FollowsRoutine(const uint32 Number) const
+{
+	const FDreamCityBrain* Brain = Brains.Find(int32(Number));
+	return Brain && Brain->Mind.FindRule<FDreamCityFollowRoutineRule>() != nullptr;
+}
+
+bool UDreamCityCrowdComponent::IsKeyholder(const uint32 Number) const
+{
+	const FDay* Day = DaysByNumber.Find(Number);
+	const UDreamCityData* Data = SourceCity();
+	if (!Day || !Data || Day->Shop == INDEX_NONE)
+	{
+		return false;
+	}
+	const TConstArrayView<FDreamCityShop> Shops = DreamCity::Life::ShopsOf(*Data);
+	return Shops.IsValidIndex(Day->Shop) && IsOnShift(int32(Number), Shops[Day->Shop].Shop, HourNow());
+}
+
+void UDreamCityCrowdComponent::IndexLifePlaces()
+{
+	const UDreamCityData* Data = SourceCity();
+	if (!Places || !Data || !LotPlaces.IsEmpty() || !CategoryPlaces.IsEmpty())
+	{
+		return;
+	}
+	const TArray<FDreamCityPlace>& All = Places->GetPlaces();
+	for (int32 Index = 0; Index < All.Num(); ++Index)
+	{
+		const FDreamCityPlace& Place = All[Index];
+		if (!Data->Lots.IsValidIndex(Place.Lot) || !Place.Tags.Contains(DreamCity::PointTags::Door))
+		{
+			continue;
+		}
+		LotPlaces.FindOrAdd(Place.Lot).Add(Index);
+		if (const FDreamCityShop* Shop = DreamCity::Life::ShopOf(*Data, Data->Lots[Place.Lot].Id))
+		{
+			CategoryPlaces.FindOrAdd(Shop->Category).Add(Index);
+		}
+	}
+	// The ways into the shops' rooms, by the points they are marked at.
+	TMap<FDreamCityId, int32> ConnectionOfPoint;
+	for (int32 Index = 0; Index < Data->Connections.Num(); ++Index)
+	{
+		ConnectionOfPoint.Add(Data->Connections[Index].Source, Index);
+	}
+	TMap<int32, FDreamCityShopId> RoomOfConnection;
+	for (const FDreamCityRoom& Room : Data->Rooms)
+	{
+		for (const int32 Door : Room.Doors)
+		{
+			RoomOfConnection.Add(Door, Room.Shop);
+		}
+	}
+	for (const TPair<int32, TArray<int32>>& Lot : LotPlaces)
+	{
+		for (const int32 Index : Lot.Value)
+		{
+			const FDreamCityPlace& Place = All[Index];
+			const int32* Connection = Data->Points.IsValidIndex(Place.Point) ? ConnectionOfPoint.Find(Data->Points[Place.Point].Id) : nullptr;
+			if (const FDreamCityShopId* Shop = Connection ? RoomOfConnection.Find(*Connection) : nullptr)
+			{
+				RoomDoorPlaces.Add(Index, *Shop);
+			}
+		}
+	}
+}
+
+void UDreamCityCrowdComponent::ShopPlacesOf(const FName Category, const double Hour, TArray<int32>& Out) const
+{
+	Out.Reset();
+	const UDreamCityData* Data = SourceCity();
+	const TArray<int32>* Of = CategoryPlaces.Find(Category);
+	if (!Data || !Of)
+	{
+		return;
+	}
+	for (const int32 Place : *Of)
+	{
+		const FDreamCityShop* Shop = DreamCity::Life::ShopOf(*Data, Data->Lots[PlaceAt(Place).Lot].Id);
+		// Open, and not shutting within a quarter of an hour: none sent who would come to a shut door.
+		if (Shop && DreamCity::Life::IsOpen(GetWorld(), *Data, Shop->Shop, Hour) && DreamCity::Life::IsOpen(GetWorld(), *Data, Shop->Shop, Hour + 0.25))
+		{
+			Out.Add(Place);
+		}
+	}
 }
 
 bool UDreamCityCrowdComponent::PutOut(FCastState& State, const FVector& Location)
@@ -1840,7 +2905,13 @@ void UDreamCityCrowdComponent::TendCast()
 			const FName Goal = Stop == INDEX_NONE ? NAME_None : Who.Day[Stop].Goal;
 			State.bEnter = Stop == INDEX_NONE || Who.Day[Stop].bEnter;
 			FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("cast/%s/%d"), *Who.Name.ToString(), Stop)));
-			State.Target = ChoosePlace(Goal, Story, Here, Random, TNumericLimits<double>::Max());
+			if (State.Number != MAX_uint32)
+			{
+				LetGoOf(State.Number);
+			}
+			State.Target = Story.IsNone() && !Goal.IsNone()
+				? ChooseFree(Places->OfGoal(Goal), FDreamCitySpotUser::OfCast(Who.Name), Here, Random, 0.0, TNumericLimits<double>::Max(), 8)
+				: ChoosePlace(Goal, Story, Here, Random, TNumericLimits<double>::Max());
 			if (State.Target == INDEX_NONE && Stop != INDEX_NONE)
 			{
 				const TConstArrayView<int32> Home = Places->OfStory(Who.Home);
@@ -1850,6 +2921,7 @@ void UDreamCityCrowdComponent::TendCast()
 			if (Person && State.Target != INDEX_NONE)
 			{
 				Sim->SetGoal(Handle, Places->GetPlaces()[State.Target].WalkEdge, Places->GetPlaces()[State.Target].WalkDistance);
+				HoldPlace(State.Target, State.Number, FVector::Dist(Here, Places->GetPlaces()[State.Target].Location) / FMath::Max(Person->Pace, 50.0), false);
 			}
 		}
 		if (State.Target == INDEX_NONE)
@@ -1861,9 +2933,10 @@ void UDreamCityCrowdComponent::TendCast()
 			// Out of where they are, for where the hour sends them.
 			if (State.Place != State.Target && PutOut(State, Here))
 			{
-				if (ByNumber(State.Number, Handle))
+				if (const FDreamCityPerson* Out = ByNumber(State.Number, Handle))
 				{
 					Sim->SetGoal(Handle, Places->GetPlaces()[State.Target].WalkEdge, Places->GetPlaces()[State.Target].WalkDistance);
+					HoldPlace(State.Target, State.Number, FVector::Dist(Here, Places->GetPlaces()[State.Target].Location) / FMath::Max(Out->Pace, 50.0), false);
 				}
 			}
 			continue;
@@ -1881,10 +2954,19 @@ void UDreamCityCrowdComponent::TendCast()
 		}
 		else if (Person->bArrived && State.bEnter)
 		{
+			LetGoOf(State.Number);
 			State.bInside = true;
 			State.Place = State.Target;
 			CastNumbers.Remove(State.Number);
 			Sim->Remove(Handle);
+		}
+		else if (Person->bArrived && !Seated.Contains(State.Number) && SpotOfPlace(State.Target).IsValid())
+		{
+			// Come to the point of their day: in use, theirs -- where nobody sits on it -- and on it.
+			if (HoldPlace(State.Target, State.Number, 0.0, true))
+			{
+				SitAt(Handle, *Person, State.Target);
+			}
 		}
 	}
 }
@@ -1955,9 +3037,9 @@ bool UDreamCityCrowdComponent::DescribeAgent(const AActor& Actor, TArray<FString
 		OutLines.Add(FString::Printf(TEXT("{white}Lives at {yellow}%s{white}, resident %d"), *Lot.ToString(), Resident));
 	}
 	const FTrip* Trip = TripsByNumber.Find(Person->Number);
-	if (Trip && Places && Places->GetPlaces().IsValidIndex(Trip->Place))
+	if (Trip && FindPlace(Trip->Place))
 	{
-		const FDreamCityPlace& Place = Places->GetPlaces()[Trip->Place];
+		const FDreamCityPlace& Place = PlaceAt(Trip->Place);
 		const FString What = Place.Use.IsNone() ? FString::JoinBy(Place.Tags, TEXT(", "), [](const FName Tag) { return Tag.ToString(); }) : Place.Use.ToString();
 		OutLines.Add(FString::Printf(TEXT("{white}Going to {yellow}%s{white}%s%s"), *What, Trip->bByBehaviour ? TEXT(", as their behaviour says") : TEXT(""),
 			Person->bArrived ? TEXT(", {green}come there") : TEXT("")));
@@ -2055,8 +3137,12 @@ bool UDreamCityCrowdComponent::SerializeMoving(FArchive& Ar, TMap<FName, FCastSt
 	{
 		uint32 Number = bLoading ? 0 : Numbers[Index];
 		FTrip Trip = bLoading ? FTrip() : TripsByNumber[Number];
+		if (!bLoading && IsSpotPlace(Trip.Place))
+		{
+			Trip.Place = SpotPlaceSaved;
+		}
 		Ar << Number << Trip.Place << Trip.bByBehaviour << Trip.bEnter << Trip.bTold << Trip.StayUntil << Trip.bForLine << Trip.Leg;
-		if (bLoading && !IsPlace(Trip.Place))
+		if (bLoading && !IsPlace(Trip.Place) && Trip.Place != SpotPlaceSaved)
 		{
 			Ar.SetError();
 		}
@@ -2106,6 +3192,57 @@ bool UDreamCityCrowdComponent::SerializeMoving(FArchive& Ar, TMap<FName, FCastSt
 		Residents.Add(Number, Who);
 	}
 
+	// Their days, by Number: the routine each keeps, their home, a staff's shop.
+	TArray<uint32> WithDays;
+	DaysByNumber.GetKeys(WithDays);
+	WithDays.Sort();
+	int32 NumDays = WithDays.Num();
+	Ar << NumDays;
+	TMap<uint32, FDay> DaysRead;
+	for (int32 Index = 0; Index < NumDays && !Ar.IsError(); ++Index)
+	{
+		uint32 Number = bLoading ? 0 : WithDays[Index];
+		FDay Day = bLoading ? FDay() : DaysByNumber[Number];
+		Ar << Number << Day.Routine << Day.Home << Day.Shop << Day.Share << Day.Jitter;
+		DaysRead.Add(Number, Day);
+	}
+
+	// Their reactions, by Number (Life.md, Reactions): the stimuli are over a load, what each was doing about one is not.
+	TArray<uint32> Reacting;
+	Reactions.GetKeys(Reacting);
+	Reacting.Sort();
+	int32 NumReactions = Reacting.Num();
+	Ar << NumReactions;
+	TMap<uint32, FReaction> ReactionsRead;
+	for (int32 Index = 0; Index < NumReactions && !Ar.IsError(); ++Index)
+	{
+		uint32 Number = bLoading ? 0 : Reacting[Index];
+		FReaction Reaction = bLoading ? FReaction() : Reactions[Number];
+		uint8 Tier = uint8(Reaction.Tier);
+		uint8 Kind = uint8(Reaction.Kind);
+		uint8 Spread = uint8(Reaction.Spread);
+		Ar << Number << Reaction.Incident << Tier << Kind << Reaction.Stage << Reaction.Until << Reaction.CoolUntil << Reaction.SpreadAt << Reaction.Origin
+			<< Reaction.Away << Reaction.Felt << Reaction.Hop << Spread << Reaction.TurnBack;
+		Reaction.Tier = EDreamCityReactionTier(FMath::Min<uint8>(Tier, uint8(EDreamCityReactionTier::Panic)));
+		Reaction.Kind = EDreamCityStimulusReaction(FMath::Min<uint8>(Kind, uint8(EDreamCityStimulusReaction::Hurry)));
+		Reaction.Spread = EDreamCityStimulusSpread(FMath::Min<uint8>(Spread, uint8(EDreamCityStimulusSpread::Full)));
+		ReactionsRead.Add(Number, Reaction);
+	}
+	// What their behaviours order, under a reaction's.
+	TArray<uint32> Ordered;
+	BehaviourOrders.GetKeys(Ordered);
+	Ordered.Sort();
+	int32 NumOrdered = Ordered.Num();
+	Ar << NumOrdered;
+	TMap<uint32, FDreamCityPersonOrders> OrdersRead;
+	for (int32 Index = 0; Index < NumOrdered && !Ar.IsError(); ++Index)
+	{
+		uint32 Number = bLoading ? 0 : Ordered[Index];
+		FDreamCityPersonOrders Orders = bLoading ? FDreamCityPersonOrders() : BehaviourOrders[Number];
+		Ar << Number << Orders.PaceFactor << Orders.bStand << Orders.TurnBack << Orders.JaywalkShare << Orders.JaywalkGap << Orders.JaywalkMaxLanes;
+		OrdersRead.Add(Number, Orders);
+	}
+
 	// The people themselves.
 	if (!bLoading)
 	{
@@ -2123,6 +3260,11 @@ bool UDreamCityCrowdComponent::SerializeMoving(FArchive& Ar, TMap<FName, FCastSt
 	ThinkSteps = StepsThought;
 	TurnBacks = Turns;
 	ResidentsByNumber = MoveTemp(Residents);
+	DaysByNumber = MoveTemp(DaysRead);
+	Reactions = MoveTemp(ReactionsRead);
+	BehaviourOrders = MoveTemp(OrdersRead);
+	TurnsKept.Reset();
+	GatheringSaid.Reset();
 	ResidentsOut.Reset();
 	for (const TPair<uint32, TPair<int32, int32>>& Each : ResidentsByNumber)
 	{
@@ -2141,6 +3283,34 @@ bool UDreamCityCrowdComponent::SerializeMoving(FArchive& Ar, TMap<FName, FCastSt
 	for (const FDreamCityAgentHandle& Person : Held)
 	{
 		Sim->SetExternal(Person, false);
+	}
+	// Those going to a point of a point component's: its points numbered afresh, on their way no more, walking on.
+	TSet<uint32> ToNowhere;
+	for (const TPair<uint32, FTrip>& Each : TripsByNumber)
+	{
+		if (Each.Value.Place == SpotPlaceSaved)
+		{
+			ToNowhere.Add(Each.Key);
+		}
+	}
+	if (!ToNowhere.IsEmpty())
+	{
+		TArray<FDreamCityAgentHandle> Going;
+		Sim->GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+		{
+			if (ToNowhere.Contains(Person.Number))
+			{
+				Going.Add(Sim->GetPeople().HandleOf(Slot));
+			}
+		});
+		for (const FDreamCityAgentHandle& Person : Going)
+		{
+			Sim->ClearGoal(Person);
+		}
+		for (const uint32 Number : ToNowhere)
+		{
+			TripsByNumber.Remove(Number);
+		}
 	}
 	return true;
 }
@@ -2161,35 +3331,397 @@ UDreamCityTrainsComponent* UDreamCityCrowdComponent::FindTrains() const
 	return Agents && Data ? Agents->FindAgents<UDreamCityTrainsComponent>([Data](const UDreamCityTrainsComponent& Trains) { return Trains.GetAgentsCity() == Data; }) : nullptr;
 }
 
-int32 UDreamCityCrowdComponent::TakePlace(const FName Goal, const FVector& From, FDreamCityRandom& Random, const double MaxDistance, const int32 Number)
+FDreamCitySpotRef UDreamCityCrowdComponent::SpotOfPlace(const int32 Place) const
+{
+	if (IsSpotPlace(Place))
+	{
+		return SpotPlaces[Place - Places->GetPlaces().Num()].Spot;
+	}
+	const UDreamCityData* Data = SourceCity();
+	if (!Places || !Data || !Places->GetPlaces().IsValidIndex(Place) || Places->GetPlaces()[Place].Item == INDEX_NONE)
+	{
+		return FDreamCitySpotRef();
+	}
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	const FDreamCityPlace& At = Places->GetPlaces()[Place];
+	return Interaction ? Interaction->RefOf(*Data, At.Item, At.Spot) : FDreamCitySpotRef();
+}
+
+FDreamCitySpotUser UDreamCityCrowdComponent::UserOf(const uint32 Number) const
+{
+	if (Characters && CastNumbers.Contains(Number))
+	{
+		if (const FCastState* State = CastStates.FindByPredicate([Number](const FCastState& Each) { return Each.Number == Number; });
+			State && Characters->Members.IsValidIndex(State->Member))
+		{
+			return FDreamCitySpotUser::OfCast(Characters->Members[State->Member].Name);
+		}
+	}
+	return FDreamCitySpotUser::OfPerson(this, int32(Number));
+}
+
+int32 UDreamCityCrowdComponent::ChooseFree(const TConstArrayView<int32> Candidates, const FDreamCitySpotUser& User, const FVector& From, FDreamCityRandom& Random,
+	const double MinDistance, const double MaxDistance, const int32 Nearest) const
 {
 	if (!Places)
 	{
 		return INDEX_NONE;
 	}
-	TArray<int32> Free;
-	for (const int32 Candidate : Places->OfGoal(Goal))
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	TArray<int32> Left(Candidates);
+	// Drawn as Choose draws, those someone else has put aside: the same draws again for the same table.
+	for (int32 Tries = 0; Tries < 16; ++Tries)
 	{
-		const int32* Holder = HeldPlaces.Find(Candidate);
-		if (!Holder || *Holder == Number)
+		const int32 Place = ChooseAmong(Left, From, Random, MinDistance, MaxDistance, Nearest);
+		if (Place == INDEX_NONE)
 		{
-			Free.Add(Candidate);
+			return INDEX_NONE;
+		}
+		const FDreamCitySpotRef Spot = SpotOfPlace(Place);
+		if (!Spot.IsValid() || !Interaction || Interaction->CanTake(Spot, User))
+		{
+			return Place;
+		}
+		Left.RemoveSingle(Place);
+	}
+	return INDEX_NONE;
+}
+
+bool UDreamCityCrowdComponent::HoldPlace(const int32 Place, const uint32 Number, const double WalkSeconds, const bool bUse)
+{
+	const FDreamCitySpotRef Spot = SpotOfPlace(Place);
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	if (!Spot.IsValid() || !Interaction)
+	{
+		// Everyone's: what they held before let go.
+		LetGoOf(Number);
+		return true;
+	}
+	const FDreamCitySpotUser User = UserOf(Number);
+	if (const FHeldSpot* Held = Holding.Find(Number); Held && !(Held->User == User))
+	{
+		LetGoOf(Number);
+	}
+	if (!(bUse ? Interaction->Occupy(Spot, User) : Interaction->Reserve(Spot, User, WalkSeconds)))
+	{
+		return false;
+	}
+	FHeldSpot& Held = Holding.FindOrAdd(Number);
+	Held.Spot = Spot;
+	Held.User = User;
+	Held.Place = Place;
+	return true;
+}
+
+void UDreamCityCrowdComponent::LetGoOf(const uint32 Number)
+{
+	FHeldSpot Held;
+	if (!Holding.RemoveAndCopyValue(Number, Held))
+	{
+		return;
+	}
+	if (UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this))
+	{
+		Interaction->Release(Held.Spot, Held.User);
+	}
+}
+
+void UDreamCityCrowdComponent::TendHolding(TSet<uint32>& OutLost)
+{
+	if (Holding.IsEmpty() || !Sim)
+	{
+		return;
+	}
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	TMap<uint32, int32> Here;
+	const TDreamCityAgentPool<FDreamCityPerson>& Crowd = Sim->GetPeople();
+	Crowd.ForEach([this, &Here](const int32 Slot, const FDreamCityPerson& Person)
+	{
+		if (Holding.Contains(Person.Number))
+		{
+			Here.Add(Person.Number, Slot);
+		}
+	});
+	TArray<uint32> Numbers;
+	Holding.GetKeys(Numbers);
+	Numbers.Sort();
+	const bool bRenew = TripSteps % 30 == 0;
+	for (const uint32 Number : Numbers)
+	{
+		const FHeldSpot Held = Holding[Number];
+		const int32* Slot = Here.Find(Number);
+		if (!Slot)
+		{
+			// Gone from the walkways: what they held let go.
+			LetGoOf(Number);
+			continue;
+		}
+		const FDreamCityOccupant* Holder = Interaction ? Interaction->FindHolder(Held.Spot) : nullptr;
+		if (!Holder || !(Holder->User == Held.User))
+		{
+			// Put off it, or it lost, or their reservation run out.
+			Holding.Remove(Number);
+			OutLost.Add(Number);
+			continue;
+		}
+		if (bRenew && Holder->State == EDreamCitySpotState::Reserved && FindPlace(Held.Place))
+		{
+			const FDreamCityPerson& Person = *Crowd.Find(Crowd.HandleOf(*Slot));
+			const double Far = FVector::Dist(Sim->LocationOf(Person.Place), PlaceAt(Held.Place).Location);
+			Interaction->Renew(Held.Spot, Held.User, Far / FMath::Max(Person.Pace, 50.0));
 		}
 	}
-	const int32 Place = Places->Choose(Free, From, Random, false, 0.0, MaxDistance, 1);
-	if (Place != INDEX_NONE)
+}
+
+void UDreamCityCrowdComponent::SitToWait(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, const FDreamCityPlace& Stop, const FTrip& Trip)
+{
+	if (!Places)
 	{
-		HeldPlaces.Add(Place, Number);
+		return;
 	}
-	return Place;
+	// The city's, and the point components' near the stop -- a bench put down by hand under its shelter.
+	TArray<int32> Seats(ShelterSeats);
+	TArray<int32> Stands(StandPoints);
+	if (const TArray<int32>* Theirs = SpotPlacesByTag.Find(DreamCity::Interaction::Seat))
+	{
+		Seats.Append(Theirs->FilterByPredicate([this](const int32 Place) { return PlaceAt(Place).Tags.Contains(DreamCityCrowdComponentPrivate::Sheltered); }));
+	}
+	if (const TArray<int32>* Theirs = SpotPlacesByTag.Find(DreamCity::Interaction::Stand))
+	{
+		Stands.Append(*Theirs);
+	}
+	// In the rain, standing under a shelter only (Life.md, Rain).
+	if (bRaining)
+	{
+		Stands.RemoveAll([this](const int32 Place) { return IsOpenToRain(Place); });
+	}
+	if (Seats.IsEmpty() && Stands.IsEmpty())
+	{
+		return;
+	}
+	FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u/%d/wait"), Person.Number, Trip.Leg)));
+	const FDreamCitySpotUser User = UserOf(Person.Number);
+	for (const TArray<int32>* Candidates : { &Seats, &Stands })
+	{
+		const int32 Place = ChooseFree(*Candidates, User, Stop.Location, Random, 0.0, StopSeatReach, 1);
+		if (Place != INDEX_NONE && HoldPlace(Place, Person.Number, 0.0, true))
+		{
+			SitAt(Handle, Person, Place);
+			return;
+		}
+	}
+}
+
+bool UDreamCityCrowdComponent::SitAt(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, const int32 Place)
+{
+	const FDreamCitySpotRef Spot = SpotOfPlace(Place);
+	UDreamCityInteractionSubsystem* Interaction = Spot.IsValid() ? UDreamCityInteractionSubsystem::Get(this) : nullptr;
+	FDreamCityFoundSpot Found;
+	if (!Interaction || !Sim || !Interaction->Resolve(Spot, Found))
+	{
+		return false;
+	}
+	// Its way in nearest them, on the ground where they stand: out from it by half its room and a step.
+	const FVector Here = Sim->LocationOf(Person.Place);
+	const FDreamCitySpot& At = Found.Spot;
+	const FVector Point = At.Transform.GetLocation();
+	const double Out = (At.Kind == DreamCity::Interaction::Lie ? 25.0 : At.Width * 0.5) + 45.0;
+	FVector Way(Point.X, Point.Y, Here.Z);
+	double Best = TNumericLimits<double>::Max();
+	for (const FVector& Side : At.Enter)
+	{
+		const FVector Each = FVector(Point.X, Point.Y, Here.Z) + Side.GetSafeNormal2D() * Out;
+		if (const double Far = FVector::DistSquared2D(Each, Here); Far < Best)
+		{
+			Best = Far;
+			Way = Each;
+		}
+	}
+	const uint8 Pose = At.Kind == DreamCity::Interaction::Seat ? 1 : At.Kind == DreamCity::Interaction::Lean ? 2 : At.Kind == DreamCity::Interaction::Lie ? 3 : 0;
+	if (!Sim->SitDown(Handle, FTransform(At.Transform.GetRotation(), Point), Way, Pose))
+	{
+		return false;
+	}
+	Seated.Add(Person.Number, FSeat{ Spot, At.Kind });
+	return true;
+}
+
+void UDreamCityCrowdComponent::HearSpotLost(const FDreamCitySpotLost& Lost)
+{
+	if (!Sim || Lost.Why != EDreamCitySpotLoss::Lost || Lost.User.Kind != EDreamCitySpotUserKind::Person || Lost.User.Object.Get() != this)
+	{
+		return;
+	}
+	const uint32 Number = uint32(Lost.User.Number);
+	const FSeat* At = Seated.Find(Number);
+	if (!At || At->Spot != Lost.Spot)
+	{
+		return;
+	}
+	FDreamCityAgentHandle Handle;
+	const TDreamCityAgentPool<FDreamCityPerson>& Crowd = Sim->GetPeople();
+	Crowd.ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+	{
+		Handle = !Handle.IsValid() && Person.Number == Number ? Crowd.HandleOf(Slot) : Handle;
+	});
+	if (!Handle.IsValid())
+	{
+		return;
+	}
+	// What they held let go as the next step's trips find it so; up now.
+	Seated.Remove(Number);
+	Sim->GetUp(Handle, /*bAtOnce*/ true);
+}
+
+void UDreamCityCrowdComponent::TendSeated()
+{
+	// Everyone looked at, whoever is held or not: a save taken back has people at points and nothing of theirs held.
+	if (!Sim)
+	{
+		return;
+	}
+	// Told as a point is lost from under someone, to be on their feet at once.
+	if (!SpotLostHearing.IsValid())
+	{
+		if (UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this))
+		{
+			SpotLostHearing = Interaction->OnSpotLost.AddUObject(this, &UDreamCityCrowdComponent::HearSpotLost);
+			SpotLostFrom = Interaction;
+		}
+	}
+	TArray<FDreamCityAgentHandle> Rising;
+	TSet<uint32> Here;
+	const TDreamCityAgentPool<FDreamCityPerson>& Crowd = Sim->GetPeople();
+	Crowd.ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+	{
+		const EDreamCityAtSpot Stage = Person.AtSpot.Stage;
+		const FSeat* At = Seated.Find(Person.Number);
+		// Walking in through a door, at no point anyone holds.
+		if (Stage == EDreamCityAtSpot::None || GoingIn.Contains(Person.Number))
+		{
+			return;
+		}
+		Here.Add(Person.Number);
+		if (Stage == EDreamCityAtSpot::Rising || Stage == EDreamCityAtSpot::Leaving)
+		{
+			return;
+		}
+		// At a point no longer theirs: up.
+		const FHeldSpot* Held = Holding.Find(Person.Number);
+		if (!At || !Held || Held->Spot != At->Spot || !StillHolds(Held->Place, int32(Person.Number)))
+		{
+			Rising.Add(Crowd.HandleOf(Slot));
+		}
+	});
+	for (const FDreamCityAgentHandle& Handle : Rising)
+	{
+		if (const FDreamCityPerson* Person = Crowd.Find(Handle))
+		{
+			Seated.Remove(Person->Number);
+		}
+		Sim->GetUp(Handle);
+	}
+	// Those back on the walkway, or gone, at none.
+	for (auto It = Seated.CreateIterator(); It; ++It)
+	{
+		if (!Here.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
+int32 UDreamCityCrowdComponent::TakePlace(const FName Goal, const FVector& From, FDreamCityRandom& Random, const double MaxDistance, const int32 Number,
+	const TConstArrayView<FName> Tags)
+{
+	if (!Places)
+	{
+		return INDEX_NONE;
+	}
+	TArray<int32> Candidates;
+	PlacesForGoal(Goal, Candidates);
+	if (!Tags.IsEmpty())
+	{
+		Candidates.RemoveAll([this, &Tags](const int32 Place)
+		{
+			const TArray<FName>& Has = PlaceAt(Place).Tags;
+			return Tags.ContainsByPredicate([&Has](const FName Tag) { return !Has.Contains(Tag); });
+		});
+	}
+	const int32 Place = ChooseFree(Candidates, UserOf(uint32(Number)), From, Random, 0.0, MaxDistance, 1);
+	if (Place == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+	const double Far = FVector::Dist(From, PlaceAt(Place).Location);
+	return HoldPlace(Place, uint32(Number), Far / FMath::Max(double(WalkSpeed), 50.0), false) ? Place : INDEX_NONE;
+}
+
+bool UDreamCityCrowdComponent::DescribeHeldSpot(const int32 Number, FDreamCityHeldSpot& Out) const
+{
+	Out = FDreamCityHeldSpot();
+	const FHeldSpot* Held = Holding.Find(uint32(Number));
+	UDreamCityInteractionSubsystem* Interaction = Held ? UDreamCityInteractionSubsystem::Get(this) : nullptr;
+	FDreamCityFoundSpot Found;
+	if (!Interaction || !Interaction->Resolve(Held->Spot, Found) || !(Found.Holder == Held->User))
+	{
+		return false;
+	}
+	Out.Kind = Found.Spot.Kind;
+	Out.Location = Found.Spot.Transform.GetLocation();
+	Out.bInUse = Found.State == EDreamCitySpotState::Used;
+	// As the behaviours last ran; else looked for, where none run.
+	const FDreamCityPerson* Person = FindPerson(Number);
+	if (!Person && Sim)
+	{
+		Sim->GetPeople().ForEach([&Person, Number](const int32, const FDreamCityPerson& Each)
+		{
+			Person = !Person && int32(Each.Number) == Number ? &Each : Person;
+		});
+	}
+	Out.bThere = Seated.Contains(uint32(Number)) && Person && Person->AtSpot.Stage == EDreamCityAtSpot::There;
+	Out.Tags = Found.Spot.Point ? Found.Spot.Point->Tags : TArray<FString>();
+	return true;
 }
 
 void UDreamCityCrowdComponent::FreePlace(const int32 Place, const int32 Number)
 {
-	if (const int32* Holder = HeldPlaces.Find(Place); Holder && *Holder == Number)
+	if (const FHeldSpot* Held = Holding.Find(uint32(Number)); Held && Held->Place == Place)
 	{
-		HeldPlaces.Remove(Place);
+		LetGoOf(uint32(Number));
 	}
+}
+
+int32 UDreamCityCrowdComponent::HolderOf(const int32 Place) const
+{
+	const FDreamCitySpotRef Spot = SpotOfPlace(Place);
+	const UDreamCityInteractionSubsystem* Interaction = Spot.IsValid() ? UDreamCityInteractionSubsystem::Get(this) : nullptr;
+	const FDreamCityOccupant* Holder = Interaction ? Interaction->FindHolder(Spot) : nullptr;
+	if (!Holder)
+	{
+		return INDEX_NONE;
+	}
+	for (const TPair<uint32, FHeldSpot>& Each : Holding)
+	{
+		if (Each.Value.Spot == Spot && Each.Value.User == Holder->User)
+		{
+			return int32(Each.Key);
+		}
+	}
+	return INDEX_NONE;
+}
+
+bool UDreamCityCrowdComponent::StillHolds(const int32 Place, const int32 Number) const
+{
+	const FDreamCitySpotRef Spot = SpotOfPlace(Place);
+	const UDreamCityInteractionSubsystem* Interaction = Spot.IsValid() ? UDreamCityInteractionSubsystem::Get(this) : nullptr;
+	if (!Interaction)
+	{
+		return true;
+	}
+	const FDreamCityOccupant* Holder = Interaction->FindHolder(Spot);
+	const FHeldSpot* Held = Holding.Find(uint32(Number));
+	return Holder && Held && Held->Spot == Spot && Holder->User == Held->User;
 }
 
 bool UDreamCityCrowdComponent::PlanBoarding(FDreamCityBoardRule& Rule, FDreamCityRandom& Random) const
@@ -2397,7 +3929,7 @@ UStaticMesh* UDreamCityCrowdComponent::RiderMesh(const int32 Kind, FTransform& O
 bool UDreamCityCrowdComponent::LeavesTheWay(const FDreamCityPerson& Person) const
 {
 	const FDreamCityBrain* Brain = Brains.Find(int32(Person.Number));
-	if (!Brain)
+	if (!Brain || Brain->Mind.FindRule<FDreamCityFollowRoutineRule>())
 	{
 		return true;
 	}
@@ -2407,22 +3939,228 @@ bool UDreamCityCrowdComponent::LeavesTheWay(const FDreamCityPerson& Person) cons
 
 bool UDreamCityCrowdComponent::SendSomewhere(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, FTrip& Trip)
 {
-	const FDreamCityTripHours* Hours = FDreamCityPlaces::HoursAt(Trips, HourNow());
-	if (!Hours || !Places || !Sim)
+	const UDreamCityData* Data = SourceCity();
+	if (!Places || !Sim || !Data)
 	{
 		return false;
 	}
+	IndexLifePlaces();
 	FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u/%d"), Person.Number, Trip.Leg++)));
-	const FName Goal = Places->DrawGoal(*Hours, Random);
-	const int32 Place = Goal.IsNone() ? INDEX_NONE
-		: Places->Choose(Places->OfGoal(Goal), Sim->LocationOf(Person.Place), Random, false, MinTripDistance, TripDistance);
-	if (Place == INDEX_NONE || !Sim->SetGoal(Handle, Places->GetPlaces()[Place].WalkEdge, Places->GetPlaces()[Place].WalkDistance))
+	const FDay Day = DayOf(Person);
+	const FDreamCityLife& Life = DreamCity::Life::LifeOf(*Data);
+	const double Hour = HourNow() + Day.Jitter;
+	const FVector From = Sim->LocationOf(Person.Place);
+	// What their day has them do now (Life.md, Routines), and where: a shop's staff to their shop through its hours, home after.
+	TArray<int32> Candidates;
+	bool bHome = false;
+	bool bRainedOff = false;
+	double Least = MinTripDistance;
+	const FDreamCityRoutine* Routine = Life.Routines.IsValidIndex(Day.Routine) ? &Life.Routines[Day.Routine] : nullptr;
+	const TConstArrayView<FDreamCityShop> Shops = DreamCity::Life::ShopsOf(*Data);
+	if (Routine && Routine->bStaff)
 	{
+		if (Shops.IsValidIndex(Day.Shop) && DreamCity::Life::IsOnShiftAt(*Routine, Shops[Day.Shop].Hours, Hour))
+		{
+			const int32 Lot = Data->Lots.IndexOfByPredicate([&](const FDreamCityLot& Each) { return Each.Id == Shops[Day.Shop].Shop.Lot; });
+			if (const TArray<int32>* Doors = LotPlaces.Find(Lot))
+			{
+				Candidates = *Doors;
+				Least = 0.0;
+				// Into their shop's room where it has one: never by a door of its behind the room, into the empty building.
+				const FDreamCityShopId Theirs = Shops[Day.Shop].Shop;
+				TArray<int32> IntoRoom = Candidates.FilterByPredicate([this, &Theirs](const int32 Place)
+				{
+					const FDreamCityShopId* Of = RoomDoorPlaces.Find(Place);
+					return Of && *Of == Theirs;
+				});
+				if (!IntoRoom.IsEmpty())
+				{
+					Candidates = MoveTemp(IntoRoom);
+				}
+			}
+		}
+		else
+		{
+			bHome = true;
+		}
+	}
+	else if (const FDreamCityRoutineStep* Step = Routine ? DreamCity::Life::ActivityAt(*Routine, Hour, Day.Share) : nullptr)
+	{
+		// Walking about, going nowhere in particular.
+		if (Step->Activity == EDreamCityActivity::Wander)
+		{
+			return false;
+		}
+		bHome = Step->Activity == EDreamCityActivity::Home;
+		// Of where it goes, one drawn that there are places for: open shops of a category, lots of a use, places of a tag, seats.
+		TArray<FName> Goals = Step->Goals;
+		for (const FString& Seat : Step->Seats)
+		{
+			Goals.Add(FName(*Seat));
+		}
+		if (Goals.IsEmpty() && Step->Activity == EDreamCityActivity::Work)
+		{
+			Goals.Add(TEXT("Office"));
+		}
+		for (int32 Tries = Goals.Num(); !bHome && Candidates.IsEmpty() && Tries > 0; --Tries)
+		{
+			const int32 Pick = FMath::Min(int32(Random.Fraction() * Goals.Num()), Goals.Num() - 1);
+			const FName Goal = Goals[Pick];
+			Goals.RemoveAt(Pick);
+			if (CategoryPlaces.Contains(Goal))
+			{
+				ShopPlacesOf(Goal, Hour, Candidates);
+			}
+			else
+			{
+				PlacesForGoal(Goal, Candidates);
+			}
+			// In the rain, nowhere out in it (Life.md, Rain).
+			bRainedOff |= bRaining && Candidates.RemoveAll([this](const int32 Place) { return IsOpenToRain(Place); }) > 0;
+		}
+		// Nowhere dry to go: home out of it.
+		bHome = bHome || (bRainedOff && Candidates.IsEmpty());
+	}
+	else
+	{
+		bHome = true;
+	}
+	// Home: a resident to their own door, a passer-by to a home of their day's, theirs from then on.
+	if (bHome)
+	{
+		if (const TArray<int32>* Doors = Data->Lots.IsValidIndex(Day.Home) ? LotPlaces.Find(Day.Home) : nullptr)
+		{
+			Candidates = *Doors;
+			Least = 0.0;
+		}
+		else
+		{
+			PlacesForGoal(TEXT("Home"), Candidates);
+		}
+	}
+	const int32 Place = Candidates.IsEmpty() ? INDEX_NONE : ChooseFree(Candidates, UserOf(Person.Number), From, Random, Least, TripDistance, 8);
+	if (bHome && Place != INDEX_NONE && Day.Home == INDEX_NONE)
+	{
+		DaysByNumber.FindOrAdd(Person.Number).Home = PlaceAt(Place).Lot;
+	}
+	if (Place == INDEX_NONE || !Sim->SetGoal(Handle, PlaceAt(Place).WalkEdge, PlaceAt(Place).WalkDistance))
+	{
+		LetGoOf(Person.Number);
 		return false;
+	}
+	// The point someone uses it is held for them on their way: what they held before let go.
+	if (!HoldPlace(Place, Person.Number, FVector::Dist(From, PlaceAt(Place).Location) / FMath::Max(Person.Pace, 50.0), false))
+	{
+		LetGoOf(Person.Number);
 	}
 	Trip.Place = Place;
 	Trip.StayUntil = -1.0;
+	Trip.Then = INDEX_NONE;
 	return true;
+}
+
+void UDreamCityCrowdComponent::TendPassUse(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, FTrip& Trip)
+{
+	FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u/%d/pass/%d"), Person.Number, Trip.Leg, TripSteps)));
+	if (!Sim || !Places || Random.Fraction() >= PassUseChance)
+	{
+		return;
+	}
+	// A free point of the kind use with one of its tags near them, not the one they go to.
+	TArray<int32> Candidates;
+	for (const FName& Tag : PassUseTags)
+	{
+		TArray<int32> Tagged;
+		PlacesForGoal(Tag, Tagged);
+		for (const int32 Each : Tagged)
+		{
+			if (Each != Trip.Place && PlaceAt(Each).Tags.Contains(DreamCity::Interaction::Use))
+			{
+				Candidates.AddUnique(Each);
+			}
+		}
+	}
+	if (bRaining)
+	{
+		Candidates.RemoveAll([this](const int32 Place) { return IsOpenToRain(Place); });
+	}
+	const FVector From = Sim->LocationOf(Person.Place);
+	const int32 Place = ChooseFree(Candidates, UserOf(Person.Number), From, Random, 0.0, PassUseReach, 4);
+	if (Place == INDEX_NONE || !HoldPlace(Place, Person.Number, FVector::Dist(From, PlaceAt(Place).Location) / FMath::Max(Person.Pace, 50.0), false))
+	{
+		return;
+	}
+	if (!Sim->SetGoal(Handle, PlaceAt(Place).WalkEdge, PlaceAt(Place).WalkDistance))
+	{
+		// Nowhere to walk to it from here: on as they were.
+		LetGoOf(Person.Number);
+		Sim->SetGoal(Handle, PlaceAt(Trip.Place).WalkEdge, PlaceAt(Trip.Place).WalkDistance);
+		return;
+	}
+	Trip.Then = Trip.Place;
+	Trip.Place = Place;
+	Trip.StayUntil = -1.0;
+}
+
+UDreamCityCrowdComponent::EDreamCityThroughDoor UDreamCityCrowdComponent::ThroughDoor(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person,
+	const FDreamCityPlace& Place, const bool bHomeAsTheyWill)
+{
+	const UDreamCityData* Data = SourceCity();
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	const int32 Door = Interaction && Data && Data->Points.IsValidIndex(Place.Point) ? Interaction->DoorOfPoint(*Data, Data->Points[Place.Point].Id) : INDEX_NONE;
+	// A way in with no door to open -- one the bake made, a gap in a wall: in.
+	if (Door == INDEX_NONE)
+	{
+		return EDreamCityThroughDoor::In;
+	}
+	const UWorld* World = GetWorld();
+	const double Now = World ? World->GetTimeSeconds() : 0.0;
+	if (const double* Goes = Entering.Find(Person.Number))
+	{
+		if (Now < *Goes)
+		{
+			return EDreamCityThroughDoor::Opening;
+		}
+		// Open: through it and a little past it, out of sight, then in -- the door shutting behind them of itself.
+		if (!GoingIn.Contains(Person.Number))
+		{
+			FDreamCityDoorWay Way;
+			if (Interaction->DoorWay(*Data, Door, Way) && Sim->SitDown(Handle, FTransform(FRotationMatrix::MakeFromX(Way.In).ToQuat(), Way.Beyond), Way.Beyond, /*Pose*/ 0))
+			{
+				GoingIn.Add(Person.Number);
+				return EDreamCityThroughDoor::Opening;
+			}
+		}
+		else if (Person.AtSpot.Stage == EDreamCityAtSpot::Going)
+		{
+			return EDreamCityThroughDoor::Opening;
+		}
+		Entering.Remove(Person.Number);
+		GoingIn.Remove(Person.Number);
+		return EDreamCityThroughDoor::In;
+	}
+	// A home's door: the crowd's own trips go home as they always have, until the city's life sends its residents each to their
+	// own and has them asked (bAskHomeDoors).
+	FDreamCityDoorQuery Query;
+	if (bHomeAsTheyWill && !bAskHomeDoors && Interaction->QueryDoor(*Data, Door, Query) && Query.Kind == EDreamCityDoorKind::Home)
+	{
+		return EDreamCityThroughDoor::In;
+	}
+	const FDreamCitySpotUser User = UserOf(Person.Number);
+	AActor* Actor = ActorOf(Handle.Index, Person);
+	// Far from the players: in, or kept out, as its lock says, nothing opened.
+	if (!Actor)
+	{
+		return Interaction->IsDoorLocked(*Data, Door, User) == EDreamCityDoorAccess::Open ? EDreamCityThroughDoor::In : EDreamCityThroughDoor::KeptOut;
+	}
+	// Near them: the door opened for real, and in once it is open.
+	if (!Interaction->OpenDoor(*Data, Door, User, EDreamCityDoorSide::Outside, /*bForce*/ false, Actor))
+	{
+		return EDreamCityThroughDoor::KeptOut;
+	}
+	const FDreamCityKitDoor* Block = Interaction->DoorBlockOf(*Data, Door);
+	Entering.Add(Person.Number, Now + (Block && Block->Kind != EDreamCityDoorOpening::Pass ? Block->Time : 0.3));
+	return EDreamCityThroughDoor::Opening;
 }
 
 void UDreamCityCrowdComponent::TendTrips()
@@ -2440,13 +4178,23 @@ void UDreamCityCrowdComponent::TendTrips()
 		Arrive,
 		Reroute,
 		Forget,
+		Resend,
+		PassUse,
 	};
+	const bool bPassUse = PassUseChance > 0.0f && !PassUseTags.IsEmpty();
 	TArray<TTuple<FDreamCityAgentHandle, uint32, EDo>> Doing;
+	TSet<uint32> Lost;
+	TendHolding(Lost);
 	uint32 Newest = NextToSend;
 	Crowd.ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
 	{
 		const FDreamCityAgentHandle Handle = Crowd.HandleOf(Slot);
 		const FTrip* Trip = TripsByNumber.Find(Person.Number);
+		// Reacting to a stimulus: theirs to do until it is done, their day after (Life.md, Reactions).
+		if (const FReaction* Reacting = Reactions.Find(Person.Number); Reacting && Reacting->Kind != EDreamCityStimulusReaction::None)
+		{
+			return;
+		}
 		if (Person.Number >= NextToSend)
 		{
 			Newest = FMath::Max(Newest, Person.Number + 1);
@@ -2458,21 +4206,29 @@ void UDreamCityCrowdComponent::TendTrips()
 			{
 				MakeResident(Handle, Person);
 			}
-			if (!Trip && TripShare > 0.0f && LeavesTheWay(Person))
+			if (!Trip && LeavesTheWay(Person))
 			{
-				FDreamCityRandom Draw(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u"), Person.Number)));
-				if (Draw.Fraction() < TripShare)
-				{
-					Doing.Emplace(Handle, Person.Number, EDo::Send);
-				}
+				Doing.Emplace(Handle, Person.Number, EDo::Send);
 			}
+			return;
+		}
+		// Following their routine as their behaviour has them: sent as their day has them, a trip of their behaviour's given up,
+		// and looked at again now and then while their day has them nowhere to go.
+		if (!Person.bExternal && (!Trip || Trip->bByBehaviour) && (TripSteps + Person.Number) % 20 == 0 && FollowsRoutine(Person.Number))
+		{
+			Doing.Emplace(Handle, Person.Number, EDo::Send);
 			return;
 		}
 		if (!Trip || Person.bExternal)
 		{
 			return;
 		}
-		if (Person.bArrived)
+		if (Lost.Contains(Person.Number) && !Trip->bByBehaviour && SpotOfPlace(Trip->Place).IsValid())
+		{
+			// Put off the point they went to, or it lost: somewhere else. A behaviour's own sees it of itself.
+			Doing.Emplace(Handle, Person.Number, EDo::Resend);
+		}
+		else if (Person.bArrived)
 		{
 			Doing.Emplace(Handle, Person.Number, EDo::Arrive);
 		}
@@ -2483,6 +4239,11 @@ void UDreamCityCrowdComponent::TendTrips()
 		else if (!Person.Route.IsEmpty() && Person.NextEdge != Person.Route[0])
 		{
 			Doing.Emplace(Handle, Person.Number, EDo::Reroute);
+		}
+		else if (bPassUse && !Trip->bByBehaviour && Trip->Then == INDEX_NONE && (TripSteps + Person.Number) % 20 == 0)
+		{
+			// Walking on, looked at now and then: something to use on their way.
+			Doing.Emplace(Handle, Person.Number, EDo::PassUse);
 		}
 	});
 	NextToSend = Newest;
@@ -2510,22 +4271,53 @@ void UDreamCityCrowdComponent::TendTrips()
 		}
 		case EDo::Forget:
 			TripsByNumber.Remove(Number);
+			Entering.Remove(Number);
+			GoingIn.Remove(Number);
+			LetGoOf(Number);
 			break;
-		case EDo::Reroute:
+		case EDo::PassUse:
+			TendPassUse(Handle, *Person, TripsByNumber[Number]);
+			break;
+		case EDo::Resend:
 		{
-			const FTrip& Trip = TripsByNumber[Number];
-			const FDreamCityPlace& Place = Places->GetPlaces()[Trip.Place];
-			if (!Sim->SetGoal(Handle, Place.WalkEdge, Place.WalkDistance))
+			FTrip& Trip = TripsByNumber[Number];
+			if (!SendSomewhere(Handle, *Person, Trip))
 			{
 				Sim->ClearGoal(Handle);
 				TripsByNumber.Remove(Number);
 			}
 			break;
 		}
+		case EDo::Reroute:
+		{
+			const FTrip& Trip = TripsByNumber[Number];
+			const FDreamCityPlace& Place = PlaceAt(Trip.Place);
+			if (!Sim->SetGoal(Handle, Place.WalkEdge, Place.WalkDistance))
+			{
+				Sim->ClearGoal(Handle);
+				TripsByNumber.Remove(Number);
+				LetGoOf(Number);
+			}
+			break;
+		}
 		case EDo::Arrive:
 		{
 			FTrip& Trip = TripsByNumber[Number];
-			const FDreamCityPlace& Place = Places->GetPlaces()[Trip.Place];
+			const FDreamCityPlace& Place = PlaceAt(Trip.Place);
+			// Come to a point someone uses: in use, theirs. Taken from under them meanwhile, the crowd's own trips go elsewhere.
+			if (Trip.StayUntil < 0.0 && !Trip.bTold && SpotOfPlace(Trip.Place).IsValid() && !HoldPlace(Trip.Place, Number, 0.0, true) && !Trip.bByBehaviour)
+			{
+				if (!SendSomewhere(Handle, *Person, Trip))
+				{
+					Sim->ClearGoal(Handle);
+					TripsByNumber.Remove(Number);
+				}
+				break;
+			}
+			if (Person->AtSpot.Stage == EDreamCityAtSpot::None && !Seated.Contains(Number) && StillHolds(Trip.Place, int32(Number)) && SpotOfPlace(Trip.Place).IsValid())
+			{
+				SitAt(Handle, *Person, Trip.Place);
+			}
 			if (Trip.bByBehaviour)
 			{
 				// Their behaviour sees them come, and the city hears it; in, where it said so.
@@ -2554,9 +4346,18 @@ void UDreamCityCrowdComponent::TendTrips()
 						Event.Location = Place.Location;
 						Agents->Tell(MoveTemp(Event));
 					}
-					if (Trip.bEnter)
+				}
+				// In, where it said so: through its door as it opens; kept out by its lock, they stand there as their behaviour has them.
+				if (Trip.bEnter)
+				{
+					const EDreamCityThroughDoor Through = ThroughDoor(Handle, *Person, Place, /*bHomeAsTheyWill*/ false);
+					if (Through == EDreamCityThroughDoor::In)
 					{
 						Gone.Add(Handle);
+					}
+					else if (Through == EDreamCityThroughDoor::KeptOut)
+					{
+						Trip.bEnter = false;
 					}
 				}
 				break;
@@ -2571,6 +4372,15 @@ void UDreamCityCrowdComponent::TendTrips()
 				{
 					Trip.bForLine = true;
 					Trip.StayUntil = Now + LineWait;
+					SitToWait(Handle, *Person, Place, Trip);
+				}
+				else if (Seated.Contains(Number) || Person->AtSpot.Stage != EDreamCityAtSpot::None)
+				{
+					// Sat waiting: up as one comes with room, and on it once back where they wait.
+					if (Lines->HasRoomAt(Stop))
+					{
+						LetGoOf(Number);
+					}
 				}
 				else if (Lines->Board(this, Person->Kind, NAME_None, Stop, DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u/%d/ride"), Number, Trip.Leg))))
 				{
@@ -2592,17 +4402,45 @@ void UDreamCityCrowdComponent::TendTrips()
 			}
 			else if (Place.Tags.Contains(DreamCity::PointTags::Door) && !bOpen)
 			{
-				Gone.Add(Handle);
+				// Through its door as it opens for them; kept out by its lock, somewhere else.
+				const EDreamCityThroughDoor Through = ThroughDoor(Handle, *Person, Place, /*bHomeAsTheyWill*/ true);
+				if (Through == EDreamCityThroughDoor::In)
+				{
+					Gone.Add(Handle);
+				}
+				else if (Through == EDreamCityThroughDoor::KeptOut && !SendSomewhere(Handle, *Person, Trip))
+				{
+					Sim->ClearGoal(Handle);
+					TripsByNumber.Remove(Number);
+					LetGoOf(Number);
+				}
 			}
 			else if (Trip.StayUntil < 0.0)
 			{
+				// A while, or at a point of the kind use -- a machine, a bin -- a moment.
 				FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u/%d/stay"), Number, Trip.Leg)));
-				Trip.StayUntil = Now + Random.Range(FMath::Min(MinStay, MaxStay), FMath::Max(MinStay, MaxStay));
+				const bool bUse = Place.Tags.Contains(DreamCity::Interaction::Use);
+				const float Least = bUse ? MinUseStay : MinStay;
+				const float Most = bUse ? MaxUseStay : MaxStay;
+				Trip.StayUntil = Now + Random.Range(FMath::Min(Least, Most), FMath::Max(Least, Most));
 			}
-			else if (Now >= Trip.StayUntil && !SendSomewhere(Handle, *Person, Trip))
+			else if (Now >= Trip.StayUntil)
 			{
-				Sim->ClearGoal(Handle);
-				TripsByNumber.Remove(Number);
+				// Used on their way: on where they were going. Else somewhere else.
+				const int32 Then = Trip.Then;
+				Trip.Then = INDEX_NONE;
+				if (Then != INDEX_NONE && Places->GetPlaces().IsValidIndex(Then) && Sim->SetGoal(Handle, PlaceAt(Then).WalkEdge, PlaceAt(Then).WalkDistance))
+				{
+					LetGoOf(Number);
+					Trip.Place = Then;
+					Trip.StayUntil = -1.0;
+				}
+				else if (!SendSomewhere(Handle, *Person, Trip))
+				{
+					Sim->ClearGoal(Handle);
+					TripsByNumber.Remove(Number);
+					LetGoOf(Number);
+				}
 			}
 			break;
 		}
@@ -2613,6 +4451,9 @@ void UDreamCityCrowdComponent::TendTrips()
 		if (const FDreamCityPerson* Person = Crowd.Find(Handle))
 		{
 			TripsByNumber.Remove(Person->Number);
+			Entering.Remove(Person->Number);
+			GoingIn.Remove(Person->Number);
+			LetGoOf(Person->Number);
 		}
 		Sim->Remove(Handle);
 	}
@@ -2622,6 +4463,13 @@ void UDreamCityCrowdComponent::TendTrips()
 		TSet<uint32> Here;
 		Crowd.ForEach([&Here](const int32, const FDreamCityPerson& Person) { Here.Add(Person.Number); });
 		for (auto It = TripsByNumber.CreateIterator(); It; ++It)
+		{
+			if (!Here.Contains(It.Key()))
+			{
+				It.RemoveCurrent();
+			}
+		}
+		for (auto It = DaysByNumber.CreateIterator(); It; ++It)
 		{
 			if (!Here.Contains(It.Key()))
 			{
@@ -2641,6 +4489,15 @@ void UDreamCityCrowdComponent::TendTrips()
 
 void UDreamCityCrowdComponent::HearEvent(const FDreamCityAgentEvent& Event)
 {
+	// A delivery van come to stand at a shop's door: someone to come out to it, as the crowd next steps.
+	if (Event.Tag == DreamCity::Tags::VehicleDelivering && FetchReach > 0.0f)
+	{
+		const FDreamCityDutyEvent* Told = Event.Payload.GetPtr<FDreamCityDutyEvent>();
+		if (Told && !Told->bEnd && Told->Lot.IsValid())
+		{
+			FetchCalls.Emplace(Event.Location, Told->Lot);
+		}
+	}
 	if (bFlushing || Brains.Num() == 0)
 	{
 		return;
@@ -2693,6 +4550,7 @@ void UDreamCityCrowdComponent::PostEditChangeProperty(FPropertyChangedEvent& Eve
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, CornerWeight), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, CrossingWeight),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, OpenWeight),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, CrossingMargin), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, CrossingHurry),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, SirenLead),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, JaywalkShare), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, JaywalkGap),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, JaywalkMaxLanes),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, bActors), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, ActorRadius),
@@ -2711,3 +4569,11 @@ void UDreamCityCrowdComponent::PostEditChangeProperty(FPropertyChangedEvent& Eve
 	Discard();
 }
 #endif
+
+namespace DreamCity::Crowd
+{
+	void NameFigureAssets(const TFunctionRef<void(const FString& Path)> Name)
+	{
+		Name(DreamCityCrowdComponentPrivate::FigureMesh);
+	}
+}

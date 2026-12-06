@@ -41,6 +41,32 @@ says (`DreamCity.Collision = None`); else boxes storey by storey, as the library
 (`DreamCity::KitMeshes::CollideAsSolids`). The test `DreamCityHost.ImportedKitPiecesCollideNoWiderThanTheyStand` holds
 every imported piece to it, and below 2 m to no box wider than the piece stands.
 
+`DreamCityHost.CityDay.TheDemosInteractionStepsAndASaveTakenBack` runs the interaction steps of v3's "a city's day" demo
+headless, as every whole check of a host runs its tests: a player sits on an empty seat, a bin kicked over, a lamp knocked down
+-- its light out -- a carton carried 4 m and put down, an open shop's door opened at noon; then saved, a new round begun, and
+loaded, all of it as it was, each said in numbers. On TokyoDay, where its demo route has its pieces; `DREAMCITY_CITYDAY_CITY`
+names another city, of which the first of each kind is taken. Not run where the city is not in the host.
+
+`DreamCityHost.CityDay.TheMorningPeopleGoToTheStationsTheTrafficGrowsTheShopsOpen` runs the demo's morning the same way: a
+crowd and a traffic about the city's stations, the clock held at six and then put on to half past eight (Life.md). It says, at
+each hour, how many people are out, how many go somewhere and how many of those to a station, how many are on their way to
+work or school, the vehicles, the shops open, and the shops' front windows, signs and shutters as their hours have them; and
+holds the morning to three times the people, a fifth of those going somewhere going to a station (hardly any at six), half as
+much traffic again, twice the shops open and half as many front windows lit again. The same city, the same variable.
+
+`DreamCityHost.CityDay.AnNpcWalksRoundALampKnockedDownAndAQuestFindsASeatAndADoor` runs the demo's sixth step so: a lamp of
+its route knocked down, a game's NPC -- a character the engine's AI walks -- goes from one end of it to the other on the
+navigation mesh, round it, and comes there; stood up again, where it lay is clear. A city alone has no mesh, its map has, so the
+test builds one over the ground round the lamp, its tiles and voxels as a map's (`Docs/Navigation.md`), made again as the game
+runs where what is marked on it changes. Then a quest's script asks the city for the nearest empty seat -- the nearest of all
+taken first by someone else -- and for the door of an address by its street's name and its number, and finds its plate and the
+piece of its door there.
+
+`DreamCityHost.CityDay.WindowsAreLitAsTheHourHasThemAndTheFarViewStaysFromFarOff` runs its seventh: the hour the world's clock
+is held at is the hour the materials are told, and of the city's windows, lit as the materials light them by it, far more at
+eight in the evening than at three in the morning -- homes, shops' fronts and offices each said; and from 4 km off, at each
+quality that draws a far view, its outlines and its lights all drawn, none hidden or cut off by distance.
+
 ## Creating or checking it
 
 ```powershell
@@ -142,9 +168,11 @@ Where the packaging can go wrong:
   (`DreamCityCompiler` is UncookedOnly) keeps it inside `#if WITH_EDITOR`, and those modules among the dependencies only
   `if (Target.bBuildEditor)`; otherwise the game target fails as UnrealBuildTool reads its rules ("Unable to instantiate
   UnrealEd module for non-editor targets"), or as it compiles.
-- **Assets named only at run time.** The cook takes what the maps refer to. An asset a test names only on the command
-  line -- a vehicle given to the shot tour -- is cooked by folder: `-cookdir=<host>\Content\<folder>`, as many as needed
-  joined by `+`.
+- **Assets named only at run time.** The cook takes what the maps refer to. What DreamCity's own code loads by path --
+  the far view's masters, the signals' lamps, the shutters, the fallback figure and the rest -- each city's asset names
+  among its `RuntimeAssets` (`DreamCity::RuntimeAssets`, each module naming its own as it starts), so it goes with the
+  city. An asset a test names only on the command line -- a vehicle given to the shot tour -- is cooked by folder:
+  `-cookdir=<host>\Content\<folder>`, as many as needed joined by `+`.
 - **Off drive C.** UAT writes its logs under `%APPDATA%` unless `uebp_LogFolder` names another folder; a packaged game
   keeps its `Saved` -- logs, screenshots, the smoke run's reports -- under `%LOCALAPPDATA%` unless run with
   `-userdir=<folder>`.

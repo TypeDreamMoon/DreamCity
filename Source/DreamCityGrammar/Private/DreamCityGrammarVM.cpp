@@ -6,6 +6,7 @@
 #include "DreamCityRandom.h"
 #include "DreamCityRoof.h"
 #include "DreamCityScatter.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/Optional.h"
 
 // Scopes. A scope is a frame (origin and three unit axes in world space, a proper rotation) plus geometry in that
@@ -17,6 +18,13 @@
 //   - a roof: a set of faces, from the roof operator.
 // Every planar scope has its normal on local Z, so extrude always pushes along Z. A street profile's piece of road is a
 // footprint too: a rectangle, X across the road and Y along it.
+
+/** How narrow a part of a building's footprint may be, cm (Grammar.md, Lot): a part narrower -- an arm of its lot that its
+ *  setbacks did not take -- is cut away before its grammar builds; 0 cuts nothing. With .Cut 0 it is said, not cut. */
+static TAutoConsoleVariable<float> CVarDreamCityGrammarLeastPart(TEXT("DreamCity.Grammar.LeastPart"), 400.0f,
+	TEXT("How narrow a part of a building's footprint may be, cm: narrower parts are cut away before its grammar builds (0: none)."));
+static TAutoConsoleVariable<int32> CVarDreamCityGrammarLeastPartCut(TEXT("DreamCity.Grammar.LeastPart.Cut"), 1,
+	TEXT("1 cuts a footprint's parts narrower than DreamCity.Grammar.LeastPart away; 0 only says where they are (DCG5104)."));
 
 namespace DreamCityGrammarVMPrivate
 {
@@ -157,7 +165,8 @@ namespace DreamCityGrammarVMPrivate
 	 * Fit = Deform), a polygon cut where the edges meet and each part laid on its own edge. Everything under such a
 	 * face is placed in its straightened space first. A piece that fills its box is the wall, and stays on its chord; one
 	 * at its own size is decor in front of it, moved out of the building by as much as the edges stand out of that chord
-	 * over what it fills (Outside), so that a wall bent along them, or a polygon, does not cover it.
+	 * over what it fills (Outside), so that a wall bent along them, or a polygon, does not cover it. A point goes on where
+	 * it stands, whatever the box of its scope: on the chord across its own width, cleared so, or onto the edge under it.
 	 */
 	struct FBend
 	{
@@ -260,6 +269,20 @@ namespace DreamCityGrammarVMPrivate
 			return Most > Flush ? Most : 0.0;
 		}
 
+		/** What lies from U0 to U1 along the straightened face, laid on the chord between where the edges are there and moved
+		 *  out of the building by as much as they stand out of it over A to B (Outside): decor in front of a wall. From U to U,
+		 *  the edge U lies along. */
+		FTransform OntoChordClear(const double U0, const double U1, const double A, const double B) const
+		{
+			FTransform Onto = OntoChord(U0, U1);
+			const double Out = Outside(U0, U1, A, B);
+			if (Out > 0.0)
+			{
+				Onto.AddToTranslation(Onto.GetRotation().RotateVector(Base.Z) * Out);
+			}
+			return Onto;
+		}
+
 		/** A point of the straightened space, laid on the edge it lies along. */
 		FVector Bent(const FVector& World) const
 		{
@@ -321,6 +344,10 @@ namespace DreamCityGrammarVMPrivate
 		int32 Territory = INDEX_NONE;
 		/** On ground a door holds, or in it: what lot.* reads there, the lot the door leads out of (FDreamCitySectionWay). */
 		const TMap<FName, double>* DoorLot = nullptr;
+		/** Under a room's keep: the ground it keeps clear, each a convex polygon in the world -- no piece laid in it stands on any. */
+		TSharedPtr<const TArray<TArray<FVector2D>>> Kept;
+		/** The mass it is, or is built of, by its index in the output's Masses: a roof on its top says what tops it there. */
+		int32 Mass = INDEX_NONE;
 	};
 
 	/** What a lot measures from its footprint, as lot.* reads it where zoning set none. */
@@ -469,6 +496,17 @@ namespace DreamCityGrammarVMPrivate
 		}
 	}
 
+	/** A piece laid under a room's keep, as the keep keeps the next clear of it: its box's corners seen from above, the lines
+	 *  its box's edges run along there, how low and high it reaches and what it covers. */
+	struct FKeptBox
+	{
+		FVector2D Corners[8];
+		TArray<FVector2D, TInlineAllocator<3>> Axes;
+		double Low = 0.0;
+		double High = 0.0;
+		FBox2D Bounds = FBox2D(ForceInit);
+	};
+
 	class FExpander
 	{
 	public:
@@ -477,7 +515,7 @@ namespace DreamCityGrammarVMPrivate
 			, Grammar(InGrammar)
 			, Kit(InKit)
 			, Options(InOptions)
-			, Building(EDreamCityIdKind::Building, InLot.Id.Value)
+			, Building(InOptions.Room && InOptions.Room->Id.IsValid() ? InOptions.Room->Id : FDreamCityId(EDreamCityIdKind::Building, InLot.Id.Value))
 			, Fallback(InLot.Seed)
 		{
 		}
@@ -510,6 +548,14 @@ namespace DreamCityGrammarVMPrivate
 					: FString::Printf(TEXT("%s is a grammar: it builds on lots, not roads"), *Grammar.Name.ToString()));
 				return MoveTemp(Output);
 			}
+			// A room grammar furnishes a room, its floor the lot it is given; any other grammar builds on lots.
+			if (Grammar.bRoom != (Options.Room != nullptr))
+			{
+				Report(Codes::BadLot, EDreamCityDiagnosticSeverity::Error, 0, 0, Grammar.bRoom
+					? FString::Printf(TEXT("%s is a room grammar: it furnishes a shop's room, not a lot"), *Grammar.Name.ToString())
+					: FString::Printf(TEXT("%s is no room grammar: it builds on lots, and furnishes no room"), *Grammar.Name.ToString()));
+				return MoveTemp(Output);
+			}
 			int32 Start = Grammar.Start;
 			if (!Options.Start.IsNone())
 			{
@@ -531,10 +577,14 @@ namespace DreamCityGrammarVMPrivate
 			}
 			MeasureLot();
 			// A district places its buildings on their lots; a yard is the ground they leave, dressed as it is.
-			if (!Section && !Grammar.bYard && !ApplyEnvelope(Root.Geo))
+			if (!Section && !Grammar.bYard && !Grammar.bRoom && !ApplyEnvelope(Root.Geo))
 			{
 				// A lot its district placed a building on too narrow to hold one: left open.
 				return MoveTemp(Output);
+			}
+			if (!Section && !Grammar.bYard && !Grammar.bRoom)
+			{
+				CutNarrowParts(Root.Geo);
 			}
 
 			if (Section && Grammar.MinWidth > 0 && Section->Width < Grammar.MinWidth)
@@ -544,7 +594,7 @@ namespace DreamCityGrammarVMPrivate
 					*Section->Id.ToString(), Section->Width, *Grammar.Name.ToString(), Grammar.MinWidth));
 				return MoveTemp(Output);
 			}
-			if (!Section && !Grammar.bYard && Grammar.MinFrontage > 0 && LotNumber(NameFrontage, nullptr, 0, 0) < Grammar.MinFrontage)
+			if (!Section && !Grammar.bYard && !Grammar.bRoom && Grammar.MinFrontage > 0 && LotNumber(NameFrontage, nullptr, 0, 0) < Grammar.MinFrontage)
 			{
 				Report(Codes::BadLot, EDreamCityDiagnosticSeverity::Warning, 0, 0, FString::Printf(TEXT("lot %s is narrower at the front than the grammar's MinFrontage (%.1f cm): skipped"),
 					*Lot.Id.ToString(), Grammar.MinFrontage));
@@ -563,6 +613,7 @@ namespace DreamCityGrammarVMPrivate
 			Root.Root = Building;
 			Root.RootSeed = Lot.Seed;
 			ExpandScope(Root);
+			Output.KeptOff = KeptOff;
 			if (bAborted)
 			{
 				Output.Instances.Reset();
@@ -578,7 +629,7 @@ namespace DreamCityGrammarVMPrivate
 		const FDreamCityGrammarIR& Grammar;
 		const FDreamCityKit& Kit;
 		const FDreamCityExpandOptions& Options;
-		/** What every scope's identity hangs off: the building, or the road a profile dresses. */
+		/** What every scope's identity hangs off: the building, the road a profile dresses, or the room a room grammar furnishes. */
 		const FDreamCityId Building;
 		/** The piece of road a profile dresses; null for a lot. */
 		const FDreamCityRoadSection* Section = nullptr;
@@ -590,6 +641,9 @@ namespace DreamCityGrammarVMPrivate
 		/** Each palette the building has drawn from, and what it drew: none when the kit has no such palette. */
 		TMap<FName, FName> PaletteChoices;
 		bool bAborted = false;
+		/** How many pieces a room's keep kept off where they would stand; and what it laid, in the order it laid it. */
+		int32 KeptOff = 0;
+		TArray<FKeptBox> KeptLaid;
 
 		/** What a palette gives the building, drawn once from a stream of its own, H(seed, building seed,
 		 *  "palette/<name>"), so a piece's draws never move it and every piece naming it agrees. */
@@ -825,7 +879,7 @@ namespace DreamCityGrammarVMPrivate
 					Section->Class, Section->Layer, Value) ? Value : 0.0;
 			}
 			// A yard grammar's yard.<name>, from the yard it dresses; a profile's road.*, corner.* or gore.*, from its piece.
-			const TMap<FName, double>* Values = Section ? &Section->Values : Grammar.bYard ? Options.Values : nullptr;
+			const TMap<FName, double>* Values = Section ? &Section->Values : Grammar.bYard || Grammar.bRoom ? Options.Values : nullptr;
 			if (const double* Found = Values ? Values->Find(Name) : nullptr)
 			{
 				return *Found;
@@ -843,6 +897,8 @@ namespace DreamCityGrammarVMPrivate
 			}
 			Report(Codes::MissingLotValue, EDreamCityDiagnosticSeverity::Warning, Line, Column, Grammar.bYard
 				? FString::Printf(TEXT("yard.%s is not set on the yard %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString())
+				: Grammar.bRoom
+				? FString::Printf(TEXT("room.%s is not set on the room %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString())
 				: Grammar.bCorner
 				? FString::Printf(TEXT("corner.%s is not set on the corner of %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString())
 				: Grammar.bGore ? FString::Printf(TEXT("gore.%s is not set on the gore %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString())
@@ -1156,6 +1212,83 @@ namespace DreamCityGrammarVMPrivate
 			return true;
 		}
 
+		/** The most of a footprint cutting its narrow parts may take, of its area: more is no arm but a part of the building
+		 *  joined to the rest by a neck -- Offset keeps the largest piece -- and is left as it is. */
+		static constexpr double MostCutAway = 0.25;
+
+		/**
+		 * A building's footprint less its parts narrower than DreamCity.Grammar.LeastPart: an arm its lot's outline left between
+		 * two of its edges -- running almost alongside each other, its setbacks taking less than the arm's width, as on a lot
+		 * too small for all of them -- that the building would fill, a front along each side, back to back. Opened: each edge
+		 * moved in by half that and out again, the edges coming back to their lines, tags and all, and the arm gone; its ground
+		 * is the lot's yard. Kept only where what it leaves lies within the footprint and takes no more than MostCutAway of it;
+		 * a landmark's footprint, drawn by hand, is its own. Said, DCG5104, with how much went.
+		 */
+		void CutNarrowParts(FGeometry& Geo)
+		{
+			const double Least = CVarDreamCityGrammarLeastPart.GetValueOnAnyThread();
+			// A landmark's footprint is drawn by hand, and a plaza's, a park's or a square's is open ground, dressed whole.
+			const bool bOpenGround = Lot.Use == TEXT("Plaza") || Lot.Use == TEXT("Park") || Lot.Use == TEXT("Square");
+			if (Least <= 0.0 || bOpenGround || Lot.Values.Contains(DreamCity::LotValues::Landmark) || Geo.Polygon.Num() < 3)
+			{
+				return;
+			}
+			FDreamCityTrackedPolygon Footprint;
+			Footprint.Points = Geo.Polygon;
+			Footprint.Edges = Geo.Edges;
+			TArray<double> In;
+			In.Init(Least * 0.5, Footprint.Num());
+			FDreamCityTrackedPolygon Core;
+			if (!DreamCity::Polygon::Offset(Footprint, In, Core) || Core.Num() < 3)
+			{
+				return;
+			}
+			TArray<double> Out;
+			Out.Init(-Least * 0.5, Core.Num());
+			FDreamCityTrackedPolygon Opened;
+			if (!DreamCity::Polygon::Offset(Core, Out, Opened) || Opened.Num() < 3)
+			{
+				return;
+			}
+			const double Whole = DreamCity::Polygon::SignedArea(Footprint.Points);
+			const double Cut = Whole - DreamCity::Polygon::SignedArea(Opened.Points);
+			// Less than a square metre: the mitres of a corner, nothing narrow.
+			if (Cut < 1.0e4 || Cut > Whole * MostCutAway)
+			{
+				return;
+			}
+			for (const FVector2D& Point : Opened.Points)
+			{
+				if (!DreamCity::Polygon::Contains(Footprint.Points, Point) && DistanceToRing(Footprint.Points, Point) > 1.0)
+				{
+					return;
+				}
+			}
+			const bool bCut = CVarDreamCityGrammarLeastPartCut.GetValueOnAnyThread() != 0;
+			Report(Codes::NarrowPartCut, EDreamCityDiagnosticSeverity::Info, 0, 0, FString::Printf(
+				TEXT("lot %s: %.0f m2 of its footprint narrower than %.1f m %s"), *Lot.Id.ToString(), Cut * 1.0e-4, Least * 0.01,
+				bCut ? TEXT("cut away before its building grows") : TEXT("found, left (DreamCity.Grammar.LeastPart.Cut 0)")));
+			if (!bCut)
+			{
+				return;
+			}
+			DreamCity::Polygon::Clean(Opened);
+			DreamCity::Polygon::StartAtSmallestTag(Opened);
+			Geo.Polygon = MoveTemp(Opened.Points);
+			Geo.Edges = MoveTemp(Opened.Edges);
+			NormalizeBounds(Geo);
+		}
+
+		static double DistanceToRing(const TArray<FVector2D>& Ring, const FVector2D& Point)
+		{
+			double Nearest = TNumericLimits<double>::Max();
+			for (int32 Index = 0; Index < Ring.Num(); ++Index)
+			{
+				Nearest = FMath::Min(Nearest, FMath::PointDistToSegment(FVector(Point, 0.0), FVector(Ring[Index], 0.0), FVector(Ring[(Index + 1) % Ring.Num()], 0.0)));
+			}
+			return Nearest;
+		}
+
 		EDreamCityFaceCategory CategoryOfLotEdge(const int32 LotEdge) const
 		{
 			return Lot.Edges.IsValidIndex(LotEdge) ? FromLotCategory(Lot.Edges[LotEdge].Category) : EDreamCityFaceCategory::Side;
@@ -1257,6 +1390,8 @@ namespace DreamCityGrammarVMPrivate
 					}
 					case EDreamCityExprOp::ScopeInradius:
 						return Scope ? DreamCity::Polygon::Inradius(Scope->Geo.Polygon) : 0.0;
+					case EDreamCityExprOp::ScopeBendIn:
+						return Scope ? BendIn(*Scope) : 0.0;
 					case EDreamCityExprOp::EdgeTag:
 						return Self.Lot.Edges.IsValidIndex(Edge.LotEdge) && Self.Lot.Edges[Edge.LotEdge].Tags.Contains(Node.Name) ? 1.0 : 0.0;
 					case EDreamCityExprOp::EdgeCategory:
@@ -1331,6 +1466,8 @@ namespace DreamCityGrammarVMPrivate
 			Child.bScattered = Parent.bScattered;
 			Child.Territory = Parent.Territory;
 			Child.DoorLot = Parent.DoorLot;
+			Child.Kept = Parent.Kept;
+			Child.Mass = Parent.Mass;
 			return Child;
 		}
 
@@ -1529,8 +1666,196 @@ namespace DreamCityGrammarVMPrivate
 
 			case EDreamCityOpKind::Fillet:
 				return ApplyFillet(Op, Scope);
+
+			case EDreamCityOpKind::Keep:
+				ApplyKeep(Op, Scope);
+				return true;
 			}
 			return true;
+		}
+
+		/**
+		 * keep(Door, Aisle), in a room grammar: what is laid under the scope keeps off the ground before each door of the room --
+		 * Door deep, the door's hole and KeepBeside to either side of it wide -- and an aisle Aisle wide from its main door to its
+		 * floor's middle, straight in as deep as the middle and then across to it, besides what keep above it kept clear; and
+		 * within the room's walls. Either left out keeps what DreamCity::GrammarIR says.
+		 */
+		void ApplyKeep(const FDreamCityGrammarOp& Op, FScope& Scope)
+		{
+			const FDreamCityGrammarRoomSpace* Room = Options.Room;
+			if (!Room)
+			{
+				return;
+			}
+			using namespace DreamCity::GrammarIR;
+			const FEdgeContext Edge = EdgeOf(Scope);
+			const auto Arg = [&](const int32 Index, const double Default)
+			{
+				const int32 Expression = Op.Args.IsValidIndex(Index) ? Op.Args[Index] : INDEX_NONE;
+				return FMath::Clamp(Expression == INDEX_NONE ? Default : Eval(Expression, &Scope, Edge, Op.Line, Op.Column), 0.0, KeepMost);
+			};
+			const double Door = Arg(0, KeepDoor);
+			const double Aisle = Arg(1, KeepAisle);
+			TSharedRef<TArray<TArray<FVector2D>>> Zones = MakeShared<TArray<TArray<FVector2D>>>(Scope.Kept ? *Scope.Kept : TArray<TArray<FVector2D>>());
+			const int32 Count = Lot.Polygon.Num();
+			for (const FDreamCityGrammarHole& Hole : Room->Holes)
+			{
+				if (Hole.Kind == EDreamCityGrammarHoleKind::Window || !Lot.Polygon.IsValidIndex(Hole.Edge) || Door <= Tiny)
+				{
+					continue;
+				}
+				const FVector2D Start = Lot.Polygon[Hole.Edge];
+				const FVector2D Way = (Lot.Polygon[(Hole.Edge + 1) % Count] - Start).GetSafeNormal();
+				const FVector2D In(-Way.Y, Way.X);
+				const FVector2D From = Start + Way * (Hole.Along.X - KeepBeside);
+				const FVector2D To = Start + Way * (Hole.Along.Y + KeepBeside);
+				Zones->Add({ From, To, To + In * Door, From + In * Door });
+			}
+			// The aisle as someone walks it: straight in from the door as deep as the middle, then across to it.
+			const FVector2D In = Room->Inward.GetSafeNormal();
+			const FVector2D Turn = Room->Door + In * FMath::Max(FVector2D::DotProduct(Room->Middle - Room->Door, In), 0.0);
+			const auto AddAisle = [&Zones, Aisle](const FVector2D& From, const FVector2D& To)
+			{
+				const FVector2D Run = To - From;
+				if (Aisle > Tiny && Run.Size() > Tiny)
+				{
+					// Each leg reaches half the aisle on past where it ends, so where they meet nothing stands in the corner.
+					const FVector2D Way = Run.GetSafeNormal() * (Aisle * 0.5);
+					const FVector2D Side(-Way.Y, Way.X);
+					Zones->Add({ From - Side, To + Way - Side, To + Way + Side, From + Side });
+				}
+			};
+			AddAisle(Room->Door, Turn);
+			AddAisle(Turn, Room->Middle);
+			Scope.Kept = Zones;
+		}
+
+		/** How far two outlines -- points round convex shapes -- reach into each other across the lines Axes run along and theirs;
+		 *  at most 0 where one of them parts them. */
+		static double Reach(TConstArrayView<FVector2D> A, TConstArrayView<FVector2D> AxesA, TConstArrayView<FVector2D> B, TConstArrayView<FVector2D> AxesB)
+		{
+			double Least = TNumericLimits<double>::Max();
+			for (const TConstArrayView<FVector2D> Axes : { AxesA, AxesB })
+			{
+				for (const FVector2D& Axis : Axes)
+				{
+					FVector2D SpanA(TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest());
+					FVector2D SpanB = SpanA;
+					for (const FVector2D& Point : A)
+					{
+						SpanA = FVector2D(FMath::Min(SpanA.X, Point | Axis), FMath::Max(SpanA.Y, Point | Axis));
+					}
+					for (const FVector2D& Point : B)
+					{
+						SpanB = FVector2D(FMath::Min(SpanB.X, Point | Axis), FMath::Max(SpanB.Y, Point | Axis));
+					}
+					Least = FMath::Min(Least, FMath::Min(SpanA.Y, SpanB.Y) - FMath::Max(SpanA.X, SpanB.X));
+				}
+			}
+			return Least;
+		}
+
+		/** The lines a convex outline's edges run along, as the normals across them. */
+		static TArray<FVector2D, TInlineAllocator<8>> AxesOf(TConstArrayView<FVector2D> Outline)
+		{
+			TArray<FVector2D, TInlineAllocator<8>> Axes;
+			for (int32 Index = 0; Index < Outline.Num(); ++Index)
+			{
+				const FVector2D Along = Outline[(Index + 1) % Outline.Num()] - Outline[Index];
+				if (Along.Size() > Tiny)
+				{
+					Axes.Add(FVector2D(-Along.Y, Along.X).GetSafeNormal());
+				}
+			}
+			return Axes;
+		}
+
+		/**
+		 * Whether a piece laid so is kept off where it would stand, under the scope's keep: its box -- its slot's, or else the box
+		 * it was laid in -- reaching more than KeepSlack into one of the kept polygons, a corner of it more than that past the
+		 * room's walls, or more than that into a piece laid under a keep before it, unless it lies wholly below KeepFloor over the
+		 * floor, as a rug does, or wholly above KeepHeight, as a lamp does. A piece not kept off is laid, and what comes after keeps
+		 * clear of it: so what stands against the walls, laid first, keeps what stands on the floor off it.
+		 */
+		bool StandsInKept(const TArray<TArray<FVector2D>>& Zones, const FDreamCityKitSlot* Own, const FTransform& Placed, const FFrame& Frame,
+			const FVector& BoxOrigin, const FVector& BoxSize, const FTransform* Onto)
+		{
+			using namespace DreamCity::GrammarIR;
+			FKeptBox Box;
+			Box.Low = TNumericLimits<double>::Max();
+			Box.High = TNumericLimits<double>::Lowest();
+			FVector Corners[8];
+			for (int32 Corner = 0; Corner < 8; ++Corner)
+			{
+				const FVector Pick(Corner & 1 ? 1.0 : 0.0, Corner & 2 ? 1.0 : 0.0, Corner & 4 ? 1.0 : 0.0);
+				if (Own)
+				{
+					Corners[Corner] = Placed.TransformPosition(Pick * Own->Size - Own->Pivot);
+				}
+				else
+				{
+					const FVector World = Frame.ToWorld(BoxOrigin + Pick * BoxSize);
+					Corners[Corner] = Onto ? Onto->TransformPosition(World) : World;
+				}
+				Box.Corners[Corner] = FVector2D(Corners[Corner]);
+				Box.Bounds += Box.Corners[Corner];
+				Box.Low = FMath::Min(Box.Low, Corners[Corner].Z);
+				Box.High = FMath::Max(Box.High, Corners[Corner].Z);
+			}
+			if (Box.High <= Lot.BaseZ + KeepFloor || Box.Low >= Lot.BaseZ + KeepHeight)
+			{
+				return false;
+			}
+			// The box seen from above is bounded by lines along its own edges.
+			for (const int32 Step : { 1, 2, 4 })
+			{
+				const FVector2D Along = Box.Corners[Step] - Box.Corners[0];
+				if (Along.Size() > Tiny)
+				{
+					Box.Axes.Add(FVector2D(-Along.Y, Along.X).GetSafeNormal());
+				}
+			}
+			const TConstArrayView<FVector2D> Points(Box.Corners, 8);
+
+			// Off the ground before the doors and the aisle.
+			for (const TArray<FVector2D>& Zone : Zones)
+			{
+				if (Reach(Points, Box.Axes, Zone, AxesOf(Zone)) > KeepSlack)
+				{
+					return true;
+				}
+			}
+			// Within the room's walls: a corner more than KeepSlack past them, as a counter's against a wall the next meets at a
+			// sharp corner would be, is kept off.
+			const int32 Sides = Lot.Polygon.Num();
+			for (const FVector2D& Point : Box.Corners)
+			{
+				if (DreamCity::Polygon::Contains(Lot.Polygon, Point))
+				{
+					continue;
+				}
+				double Nearest = TNumericLimits<double>::Max();
+				for (int32 Index = 0; Index < Sides; ++Index)
+				{
+					const FVector Closest = FMath::ClosestPointOnSegment(FVector(Point, 0.0), FVector(Lot.Polygon[Index], 0.0), FVector(Lot.Polygon[(Index + 1) % Sides], 0.0));
+					Nearest = FMath::Min(Nearest, FVector::Dist2D(Closest, FVector(Point, 0.0)));
+				}
+				if (Nearest > KeepSlack)
+				{
+					return true;
+				}
+			}
+			// Clear of what was laid before it.
+			for (const FKeptBox& Before : KeptLaid)
+			{
+				if (FMath::Min(Box.High, Before.High) - FMath::Max(Box.Low, Before.Low) > KeepSlack && Box.Bounds.Intersect(Before.Bounds)
+					&& Reach(Points, Box.Axes, TConstArrayView<FVector2D>(Before.Corners, 8), Before.Axes) > KeepSlack)
+				{
+					return true;
+				}
+			}
+			KeptLaid.Add(MoveTemp(Box));
+			return false;
 		}
 
 		/** fillet(Radius) rounds a corner in steps that turn by no more than this, degrees: less than comp(Faces)'s Bend, so
@@ -1799,6 +2124,14 @@ namespace DreamCityGrammarVMPrivate
 			{
 				Face.Count = Counts[Face.Category == EDreamCityFaceCategory::Side ? 1 : 0];
 			}
+			// The mass it tops, the first roof on it: what the far view draws over it.
+			if (Output.Masses.IsValidIndex(Scope.Mass) && Output.Masses[Scope.Mass].Roof == EDreamCityGrammarRoof::Flat && Output.Masses[Scope.Mass].RoofHeight == 0.0)
+			{
+				FDreamCityGrammarMass& Mass = Output.Masses[Scope.Mass];
+				const double Rise = Bounds.IsValid ? Bounds.Max.Z - Bounds.Min.Z : 0.0;
+				Mass.Roof = !Solved.bFlat && Rise > 1.0 ? EDreamCityGrammarRoof::Pitched : EDreamCityGrammarRoof::Flat;
+				Mass.RoofHeight = Mass.Roof == EDreamCityGrammarRoof::Pitched ? Rise : 0.0;
+			}
 
 			// The ridges, hips and valleys, as lines for comp to hand on: X along each, Y up across it.
 			int32 LineCounts[3] = { 0, 0, 0 };
@@ -1915,6 +2248,7 @@ namespace DreamCityGrammarVMPrivate
 				else if (Scope.Geo.Shape == EShape::Mass)
 				{
 					NoteFootprint(Scope);
+					NoteMass(Scope);
 					CompMass(Rule, Scope);
 				}
 				else if (Scope.Geo.Shape == EShape::Roof)
@@ -1943,8 +2277,186 @@ namespace DreamCityGrammarVMPrivate
 				RunOccupy(Rule, Scope);
 				break;
 
+			case EDreamCityRuleTail::Lining:
+				RunLining(Rule, Scope);
+				break;
+
 			default:
 				break;
+			}
+		}
+
+		// ------------------------------------------------------------------ lining
+
+		/**
+		 * lining() Symbol, in a room grammar: a face of the room less the holes in its wall -- its shop's windows' glass and doors,
+		 * its staff door -- as upright strips side by side, each cut where a hole begins or ends along the wall and the strip
+		 * then cut round the holes in it, strips of the same cuts one, each piece a scope of Symbol's on the face, set back as far
+		 * as the room's lining lies behind the wall (FDreamCityGrammarRoomSpace::Behind): a front wall's meets its facade. Then
+		 * each hole a scope of the symbol lining names for its kind -- Window, Door, Staff -- set back as far, where it names one.
+		 * A face that is no wall of the room, or one without holes, is lined whole. What is laid in the lining or its holes keeps
+		 * off no ground keep keeps clear: it is the wall.
+		 */
+		void RunLining(const FDreamCityGrammarRule& Rule, FScope& Scope)
+		{
+			const int32 Symbol = Rule.Successors.IsEmpty() ? INDEX_NONE : Rule.Successors[0].Symbol;
+			if (!Grammar.Symbols.IsValidIndex(Symbol))
+			{
+				return;
+			}
+			const FGeometry& Face = Scope.Geo;
+			if (Face.Shape != EShape::Face)
+			{
+				NotApplicable(Scope, TEXT("lining"), Rule.TailLine, Rule.TailColumn);
+				return;
+			}
+			const FDreamCityGrammarRoomSpace* Room = Options.Room;
+			const int32 Wall = Face.FaceEdge;
+			const int32 Count = Lot.Polygon.Num();
+			const bool bWall = Room && Lot.Polygon.IsValidIndex(Wall) && !Face.Bend && Face.bHasFaceCategory
+				&& Face.FaceCategory != EDreamCityFaceCategory::Top && Face.FaceCategory != EDreamCityFaceCategory::Bottom;
+			const double Behind = bWall && Room->Behind.IsValidIndex(Wall) ? FMath::Max(Room->Behind[Wall], 0.0) : 0.0;
+
+			// The holes in it, in the face's own axes, clipped to its box, and what each grows.
+			TArray<FBox2D, TInlineAllocator<8>> Holes;
+			TArray<int32, TInlineAllocator<8>> HoleSymbols;
+			if (bWall)
+			{
+				const FVector2D Start = Lot.Polygon[Wall];
+				const FVector2D Way = (Lot.Polygon[(Wall + 1) % Count] - Start).GetSafeNormal();
+				for (const FDreamCityGrammarHole& Hole : Room->Holes)
+				{
+					if (Hole.Edge != Wall)
+					{
+						continue;
+					}
+					FBox2D Box(ForceInit);
+					for (const double Run : { Hole.Along.X, Hole.Along.Y })
+					{
+						for (const double Rise : { Hole.Rise.X, Hole.Rise.Y })
+						{
+							const FVector Relative = FVector(Start + Way * Run, Lot.BaseZ + Rise) - Face.Frame.Origin;
+							Box += FVector2D(FVector::DotProduct(Relative, Face.Frame.X), FVector::DotProduct(Relative, Face.Frame.Y));
+						}
+					}
+					Box.Min = FVector2D(FMath::Max(Box.Min.X, 0.0), FMath::Max(Box.Min.Y, 0.0));
+					Box.Max = FVector2D(FMath::Min(Box.Max.X, Face.Size.X), FMath::Min(Box.Max.Y, Face.Size.Y));
+					if (Box.Max.X - Box.Min.X > Tiny && Box.Max.Y - Box.Min.Y > Tiny)
+					{
+						Holes.Add(Box);
+						const int32 Grows = 1 + static_cast<int32>(Hole.Kind);
+						HoleSymbols.Add(Rule.Successors.IsValidIndex(Grows) ? Rule.Successors[Grows].Symbol : INDEX_NONE);
+					}
+				}
+			}
+
+			// Strips across the face, each the runs up it its holes leave; a strip of the same runs as the one before is one with it.
+			struct FStrip
+			{
+				double From = 0.0;
+				double To = 0.0;
+				TArray<FVector2D, TInlineAllocator<4>> Runs;
+			};
+			TArray<double, TInlineAllocator<16>> Cuts = { 0.0, Face.Size.X };
+			for (const FBox2D& Hole : Holes)
+			{
+				Cuts.Add(Hole.Min.X);
+				Cuts.Add(Hole.Max.X);
+			}
+			Cuts.Sort();
+			TArray<FStrip, TInlineAllocator<8>> Strips;
+			for (int32 Index = 0; Index + 1 < Cuts.Num(); ++Index)
+			{
+				const double From = Cuts[Index];
+				const double To = Cuts[Index + 1];
+				if (To - From <= Tiny)
+				{
+					continue;
+				}
+				const double Middle = (From + To) * 0.5;
+				TArray<FVector2D, TInlineAllocator<4>> Covered;
+				for (const FBox2D& Hole : Holes)
+				{
+					if (Hole.Min.X < Middle && Middle < Hole.Max.X)
+					{
+						Covered.Add(FVector2D(Hole.Min.Y, Hole.Max.Y));
+					}
+				}
+				Covered.Sort([](const FVector2D& A, const FVector2D& B) { return A.X < B.X; });
+				FStrip Strip;
+				Strip.From = From;
+				Strip.To = To;
+				double Up = 0.0;
+				for (const FVector2D& Hole : Covered)
+				{
+					if (Hole.X - Up > Tiny)
+					{
+						Strip.Runs.Add(FVector2D(Up, Hole.X));
+					}
+					Up = FMath::Max(Up, Hole.Y);
+				}
+				if (Face.Size.Y - Up > Tiny)
+				{
+					Strip.Runs.Add(FVector2D(Up, Face.Size.Y));
+				}
+				if (!Strips.IsEmpty() && FMath::IsNearlyEqual(Strips.Last().To, From, Tiny) && Strips.Last().Runs == Strip.Runs)
+				{
+					Strips.Last().To = To;
+					continue;
+				}
+				Strips.Add(MoveTemp(Strip));
+			}
+
+			TArray<FGeometry, TInlineAllocator<16>> Pieces;
+			for (const FStrip& Strip : Strips)
+			{
+				FGeometry Column;
+				if (!CutCell(Face, 0, Strip.From, Strip.To, Column))
+				{
+					continue;
+				}
+				for (const FVector2D& Run : Strip.Runs)
+				{
+					FGeometry Piece;
+					if (CutCell(Column, 1, Run.X, Run.Y, Piece))
+					{
+						Piece.Frame.Origin -= Piece.Frame.Z * Behind;
+						Pieces.Add(MoveTemp(Piece));
+					}
+				}
+			}
+			for (int32 Index = 0; Index < Pieces.Num() && !bAborted; ++Index)
+			{
+				TStringBuilder<32> Selector;
+				Selector << TEXT("[lining.") << Index << TEXT(']');
+				FScope Child = MakeChild(Scope, Symbol, Selector.ToView(), MoveTemp(Pieces[Index]));
+				Child.Index = Index;
+				Child.Count = Pieces.Num();
+				Child.bFirst = Index == 0;
+				Child.bLast = Index == Pieces.Num() - 1;
+				Child.Kept.Reset();
+				ExpandScope(Child);
+			}
+			// What each hole grows, in it, as far back as the lining round it: a staff door's door.
+			for (int32 Index = 0; Index < Holes.Num() && !bAborted; ++Index)
+			{
+				FGeometry Column;
+				FGeometry Opening;
+				if (!Grammar.Symbols.IsValidIndex(HoleSymbols[Index]) || !CutCell(Face, 0, Holes[Index].Min.X, Holes[Index].Max.X, Column)
+					|| !CutCell(Column, 1, Holes[Index].Min.Y, Holes[Index].Max.Y, Opening))
+				{
+					continue;
+				}
+				Opening.Frame.Origin -= Opening.Frame.Z * Behind;
+				TStringBuilder<32> Selector;
+				Selector << TEXT("[hole.") << Index << TEXT(']');
+				FScope Child = MakeChild(Scope, HoleSymbols[Index], Selector.ToView(), MoveTemp(Opening));
+				Child.Index = Index;
+				Child.Count = Holes.Num();
+				Child.bFirst = Index == 0;
+				Child.bLast = Index == Holes.Num() - 1;
+				Child.Kept.Reset();
+				ExpandScope(Child);
 			}
 		}
 
@@ -2388,6 +2900,31 @@ namespace DreamCityGrammarVMPrivate
 			return true;
 		}
 
+		/** A face turned half round to look the other way -- about its X, a top or a bottom, its X kept; else about its Y, a side,
+		 *  its up kept -- the polygon mirrored and reversed to stay counter-clockwise: what a room's faces are, looking into it. */
+		static void TurnFace(FGeometry& Face, const bool bAboutX)
+		{
+			const int32 Count = Face.Polygon.Num();
+			TArray<FVector2D> Points;
+			TArray<int32> Edges;
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				const FVector2D& Point = Face.Polygon[Count - 1 - Index];
+				Points.Add(bAboutX ? FVector2D(Point.X, -Point.Y) : FVector2D(-Point.X, Point.Y));
+				const int32 Old = (2 * Count - 2 - Index) % Count;
+				Edges.Add(Face.Edges.IsValidIndex(Old) ? Face.Edges[Old] : INDEX_NONE);
+			}
+			(bAboutX ? Face.Frame.Y : Face.Frame.X) *= -1.0;
+			Face.Frame.Z *= -1.0;
+			Face.Polygon = MoveTemp(Points);
+			Face.Edges = MoveTemp(Edges);
+			if (!bAboutX)
+			{
+				Swap(Face.StartTurn, Face.EndTurn);
+			}
+			NormalizeBounds(Face);
+		}
+
 		static void MakeBottomFace(const FGeometry& Mass, FGeometry& Out)
 		{
 			// Seen from below: X stays, Y and Z flip, and the polygon is mirrored and reversed to stay
@@ -2436,7 +2973,8 @@ namespace DreamCityGrammarVMPrivate
 			TArray<TPair<int32, int32>> Runs;
 			const bool bUpright = FVector::DotProduct(Mass.Frame.Z, FVector::UpVector) > 1.0 - 1e-6;
 			double Limit = 0.0;
-			if (!Mass.Bend && bUpright && Mass.Taper == 1.0)
+			// A room's walls are each a face of their own.
+			if (!Mass.Bend && bUpright && Mass.Taper == 1.0 && !Grammar.bRoom)
 			{
 				Limit = Rule.Comp.Bend == INDEX_NONE ? DefaultBend : Eval(Rule.Comp.Bend, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
 			}
@@ -2501,6 +3039,35 @@ namespace DreamCityGrammarVMPrivate
 				return KeyA < KeyB;
 			});
 			return Runs;
+		}
+
+		/** How far, in all, the outline under a scope on a face round a bend turns in at the corners within the scope's length,
+		 *  degrees (scope.bend_in): each inside corner's turn, as TurnAt measures it, of those the scope's box reaches past. */
+		static double BendIn(const FScope& Scope)
+		{
+			const FBend* Bend = Scope.Geo.Bend.Get();
+			if (!Bend)
+			{
+				return 0.0;
+			}
+			const FFrame& Frame = Scope.Geo.Frame;
+			const double A = Bend->AlongOf(Frame.ToWorld(FVector::ZeroVector));
+			const double B = Bend->AlongOf(Frame.ToWorld(FVector(Scope.Geo.Size.X, 0.0, 0.0)));
+			const double From = FMath::Min(A, B) + Tiny;
+			const double To = FMath::Max(A, B) - Tiny;
+			double In = 0.0;
+			for (int32 Corner = 1; Corner < Bend->Directions.Num(); ++Corner)
+			{
+				if (Bend->Along[Corner] <= From || Bend->Along[Corner] >= To)
+				{
+					continue;
+				}
+				const FVector2D Before(Bend->Directions[Corner - 1]);
+				const FVector2D After(Bend->Directions[Corner]);
+				const double Turn = FMath::RadiansToDegrees(FMath::Atan2(FVector2D::CrossProduct(Before, After), FVector2D::DotProduct(Before, After)));
+				In += FMath::Max(-Turn, 0.0);
+			}
+			return In;
 		}
 
 		/** How far a counter-clockwise outline turns at its Vertex, degrees: positive where it turns out, at a convex corner. */
@@ -2654,6 +3221,17 @@ namespace DreamCityGrammarVMPrivate
 				Face.Geo.bHasFaceCategory = true;
 				Faces.Add(MoveTemp(Face));
 				Counters[static_cast<int32>(EDreamCityFaceCategory::Bottom)] = 1;
+			}
+			// A room is the inside of its mass: its walls, its floor and its ceiling look into it. A face round a bend stays as it is.
+			if (Grammar.bRoom)
+			{
+				for (FCompFace& Face : Faces)
+				{
+					if (!Face.Geo.Bend)
+					{
+						TurnFace(Face.Geo, Face.Category == EDreamCityFaceCategory::Top || Face.Category == EDreamCityFaceCategory::Bottom);
+					}
+				}
 			}
 
 			for (FCompFace& Face : Faces)
@@ -3204,10 +3782,9 @@ namespace DreamCityGrammarVMPrivate
 				From = FMath::Min(From, Along);
 				To = FMath::Max(To, Along);
 			}
-			FTransform Onto = Bend->OntoChord(From, To);
 			if (!bClears)
 			{
-				return Onto;
+				return Bend->OntoChord(From, To);
 			}
 			double PieceFrom = From;
 			double PieceTo = To;
@@ -3225,12 +3802,7 @@ namespace DreamCityGrammarVMPrivate
 				PieceFrom = FMath::Clamp(Least, From, To);
 				PieceTo = FMath::Clamp(Most, From, To);
 			}
-			const double Out = Bend->Outside(From, To, PieceFrom, PieceTo);
-			if (Out > 0.0)
-			{
-				Onto.AddToTranslation(Onto.GetRotation().RotateVector(Bend->Base.Z) * Out);
-			}
-			return Onto;
+			return Bend->OntoChordClear(From, To, PieceFrom, PieceTo);
 		}
 
 		/**
@@ -3386,11 +3958,61 @@ namespace DreamCityGrammarVMPrivate
 			}
 		}
 
+		/** How large a mass built of another -- a tower on a podium's top -- must be to be kept as one of the building's, m²:
+		 *  what stands on a roof smaller than this is its gear, no mass of the building's. */
+		static constexpr double LeastNestedMass = 20.0;
+
+		/** A mass something is built of, wherever it stands, kept for the far view (FDreamCityGrammarMass): what it is built of
+		 *  knows it by its index, so a roof on its top says what tops it. None round a bend, nor of a street's profile or a room;
+		 *  of one built of another, only as large as LeastNestedMass. */
+		void NoteMass(FScope& Scope)
+		{
+			const FGeometry& Mass = Scope.Geo;
+			if (Section || Grammar.bRoom || Mass.Shape != EShape::Mass || Mass.Bend || Mass.Polygon.Num() < 3
+				|| FVector::DotProduct(Mass.Frame.Z, FVector::UpVector) <= 1.0 - 1e-6)
+			{
+				return;
+			}
+			if (Scope.Mass != INDEX_NONE && FMath::Abs(DreamCity::Polygon::SignedArea(Mass.Polygon)) < LeastNestedMass * 1e4)
+			{
+				return;
+			}
+			FDreamCityGrammarMass Noted;
+			Noted.Points.Reserve(Mass.Polygon.Num());
+			for (const FVector2D& Point : Mass.Polygon)
+			{
+				Noted.Points.Add(FVector2D(Mass.Frame.ToWorld(FVector(Point.X, Point.Y, 0.0))));
+			}
+			Noted.Base = Mass.Frame.Origin.Z;
+			Noted.Height = Mass.Height;
+			Noted.Taper = Mass.Taper;
+			Noted.TaperCenter = FVector2D(Mass.Frame.ToWorld(FVector(Mass.TaperCenter.X, Mass.TaperCenter.Y, 0.0)));
+			// One the building noted already, where it stands as high on the same outline: two rules of one mass -- its storeys,
+			// and its signs laid on its faces -- that each comp it, as one, so the far view draws it once and a roof on either tops it.
+			int32 Same = INDEX_NONE;
+			for (int32 Index = 0; Index < Output.Masses.Num(); ++Index)
+			{
+				const FDreamCityGrammarMass& Was = Output.Masses[Index];
+				if (Was.Base == Noted.Base && Was.Height == Noted.Height && Was.Taper == Noted.Taper && Was.Points == Noted.Points)
+				{
+					Same = Index;
+					break;
+				}
+			}
+			if (Same != INDEX_NONE)
+			{
+				Scope.Mass = Same;
+				return;
+			}
+			Scope.Mass = Output.Masses.Add(MoveTemp(Noted));
+		}
+
 		void RunTerminal(const FDreamCityGrammarRule& Rule, FScope& Scope)
 		{
 			if (Rule.Terminal.Kind == EDreamCityTerminalKind::Mesh || Rule.Terminal.Kind == EDreamCityTerminalKind::Poly)
 			{
 				NoteFootprint(Scope);
+				NoteMass(Scope);
 			}
 			const int32 Polygons = Output.Polygons.Num();
 			LayTerminal(Rule, Scope);
@@ -3550,57 +4172,149 @@ namespace DreamCityGrammarVMPrivate
 				Settle.Territory = Scope.Territory;
 				bSettle = true;
 			}
+			// How someone uses it, where it is used: the sides it is come to from, how much room it takes, where a hand touches.
+			const auto Measure = [&](const int32 Expr)
+			{
+				if (Expr == INDEX_NONE)
+				{
+					return 0.0;
+				}
+				const double Value = Eval(Expr, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				return FMath::IsFinite(Value) ? FMath::Max(Value, 0.0) : 0.0;
+			};
+			TArray<FVector, TInlineAllocator<4>> Enters;
+			for (int32 Index = 0; Index + 2 < Terminal.Enter.Num(); Index += 3)
+			{
+				FVector Way;
+				for (int32 Axis = 0; Axis < 3; ++Axis)
+				{
+					Way[Axis] = Terminal.Enter[Index + Axis] == INDEX_NONE ? 0.0 : Eval(Terminal.Enter[Index + Axis], &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				}
+				if (Way.Normalize())
+				{
+					Enters.Add(Way);
+				}
+			}
+			FVector Touch = FVector::ZeroVector;
+			for (int32 Axis = 0; Axis < 3 && Terminal.Touch.Num() == 3; ++Axis)
+			{
+				Touch[Axis] = Terminal.Touch[Axis] == INDEX_NONE ? 0.0 : Eval(Terminal.Touch[Axis], &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+			}
+			const double Every = Measure(Terminal.Every);
+			const float Width = static_cast<float>(Measure(Terminal.Width));
+			const float Length = static_cast<float>(Measure(Terminal.Length));
 			int32 Ordinal = 0;
 			for (const FTarget& Target : TargetsOf(Scope, false))
 			{
-				const bool bLevel = FMath::Abs(Target.Frame.Z.Z) > 0.7;
-				const FVector Local = FVector(Across * Target.Size.X, bLevel ? 0.5 * Target.Size.Y : 0.0, 0.0) + Offset;
-				const FVector Way = Facing.IsNearlyZero() ? (bLevel ? FVector::YAxisVector : FVector::ZAxisVector) : Facing.GetSafeNormal();
-				FVector Where = Target.Frame.ToWorld(Local);
-				FVector Forward = Target.Frame.Direction(Way);
-				TOptional<FTransform> Onto;
-				if (Scope.Geo.Bend)
+				// Laid again every Every along the box's X, as many as fit, half a step in from each end: none where none fits.
+				TArray<double, TInlineAllocator<8>> Acrosses;
+				if (Every > 0.0)
 				{
-					const FTransform Placed(Target.Frame.Rotation(), Where);
-					Onto = OntoBend(Scope, Target.Frame, FVector::ZeroVector, Target.Size, Placed, nullptr, true);
-					Where = Onto->TransformPosition(Where);
-					Forward = Onto->TransformVectorNoScale(Forward);
+					const int32 Count = FMath::FloorToInt32(Target.Size.X / Every + 1e-6);
+					if (Count <= 0)
+					{
+						Report(Codes::EveryTooShort, EDreamCityDiagnosticSeverity::Warning, Rule.TailLine, Rule.TailColumn,
+							FString::Printf(TEXT("a point laid every %gcm along a box %gcm long: none is laid there (first at %s)"), Every, Target.Size.X, *Scope.Path));
+					}
+					for (int32 Each = 0; Each < Count; ++Each)
+					{
+						Acrosses.Add((Each + 0.5) / Count);
+					}
 				}
-				FVector Level(Forward.X, Forward.Y, 0.0);
-				if (!Level.Normalize())
+				else
 				{
-					Level = FVector(Target.Frame.X.X, Target.Frame.X.Y, 0.0).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector);
+					Acrosses.Add(Across);
 				}
-				// A sign's or an ad's face its Facing leans out of the scope's level -- up or down a level scope's Z, an upright
-				// one's Y -- keeps the lean: X the way it looks, Z the world's up as it lies on the face; one that looks all but
-				// straight up or down has no up on it, and stands level as every other point does.
-				const FVector Looks = Forward.GetSafeNormal();
-				const bool bFace = Terminal.Tags.Contains(DreamCity::Grammar::SignTag) || Terminal.Tags.Contains(DreamCity::Grammar::AdTag);
-				const bool bLeans = bFace && (bLevel ? Way.Z : Way.Y) != 0.0 && FMath::Abs(Looks.Z) < MostLean;
-				FDreamCityGrammarPoint& Point = Output.Points.AddDefaulted_GetRef();
-				Point.Tags = Terminal.Tags;
-				Point.Transform = FTransform(FRotationMatrix::MakeFromXZ(bLeans ? Looks : Level, FVector::UpVector).ToQuat(), Where);
-				Point.bLeans = bLeans;
-				Point.Rule = RuleName;
-				Point.Size = Size;
-				Point.Word = Word;
-				Point.Material = Material;
-				Point.Ad = Terminal.Ad;
-				Point.AdBrand = Terminal.AdBrand;
-				Point.Lit = Terminal.Lit;
-				Point.Light = Light;
-				Point.AdShape = Terminal.AdShape;
-				const FString Path = FString::Printf(TEXT("%s/point[%d]"), *Scope.Path, Ordinal++);
-				Point.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Path);
-				Point.Instance = DreamCity::Grammar::InstanceId(Point.Scope);
-				if (Options.bRecordPaths)
+				for (int32 Row = 0; Row < Acrosses.Num(); ++Row)
 				{
-					Point.Path = Path;
+					const bool bLevel = FMath::Abs(Target.Frame.Z.Z) > 0.7;
+					const FVector Local = FVector(Acrosses[Row] * Target.Size.X, bLevel ? 0.5 * Target.Size.Y : 0.0, 0.0) + Offset;
+					const FVector Way = Facing.IsNearlyZero() ? (bLevel ? FVector::YAxisVector : FVector::ZAxisVector) : Facing.GetSafeNormal();
+					FVector Where = Target.Frame.ToWorld(Local);
+					FVector Forward = Target.Frame.Direction(Way);
+					FVector Hand = Target.Frame.ToWorld(Local + Touch);
+					TArray<FVector, TInlineAllocator<4>> Sides;
+					for (const FVector& Enter : Enters)
+					{
+						Sides.Add(Target.Frame.Direction(Enter));
+					}
+					TOptional<FTransform> Onto;
+					if (const FBend* Bend = Scope.Geo.Bend.Get())
+					{
+						// Onto the bend where it stands, not on the chord of its scope's box, which a long face's bend turns and
+						// moves out from the edges it holds: as wide as its Size -- a sign's, an ad's, a screen's face -- on the chord
+						// between where the edges are at its two ends, moved out by as much as they stand out of it there; of no
+						// width -- a door, a light -- onto the edge under it.
+						const FVector Up = Bend->Base.Y;
+						FVector Sideways = FVector::CrossProduct(Up, Forward - Up * FVector::DotProduct(Forward, Up));
+						const double Half = Sideways.Normalize() ? 0.5 * Size.X : 0.0;
+						const double A = Bend->AlongOf(Where - Sideways * Half);
+						const double B = Bend->AlongOf(Where + Sideways * Half);
+						Onto = Bend->OntoChordClear(FMath::Min(A, B), FMath::Max(A, B), FMath::Min(A, B), FMath::Max(A, B));
+						Where = Onto->TransformPosition(Where);
+						Forward = Onto->TransformVectorNoScale(Forward);
+						Hand = Onto->TransformPosition(Hand);
+						for (FVector& Side : Sides)
+						{
+							Side = Onto->TransformVectorNoScale(Side);
+						}
+					}
+					FVector Level(Forward.X, Forward.Y, 0.0);
+					if (!Level.Normalize())
+					{
+						Level = FVector(Target.Frame.X.X, Target.Frame.X.Y, 0.0).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector);
+					}
+					// A sign's or an ad's face its Facing leans out of the scope's level -- up or down a level scope's Z, an upright
+					// one's Y -- keeps the lean: X the way it looks, Z the world's up as it lies on the face; one that looks all but
+					// straight up or down has no up on it, and stands level as every other point does.
+					const FVector Looks = Forward.GetSafeNormal();
+					const bool bFace = Terminal.Tags.Contains(DreamCity::Grammar::SignTag) || Terminal.Tags.Contains(DreamCity::Grammar::AdTag);
+					const bool bLeans = bFace && (bLevel ? Way.Z : Way.Y) != 0.0 && FMath::Abs(Looks.Z) < MostLean;
+					FDreamCityGrammarPoint& Point = Output.Points.AddDefaulted_GetRef();
+					Point.Tags = Terminal.Tags;
+					Point.Transform = FTransform(FRotationMatrix::MakeFromXZ(bLeans ? Looks : Level, FVector::UpVector).ToQuat(), Where);
+					Point.bLeans = bLeans;
+					Point.Rule = RuleName;
+					Point.Size = Size;
+					Point.Word = Word;
+					Point.Material = Material;
+					Point.Ad = Terminal.Ad;
+					Point.AdBrand = Terminal.AdBrand;
+					Point.Lit = Terminal.Lit;
+					Point.Light = Light;
+					Point.AdShape = Terminal.AdShape;
+					Point.Raised = Terminal.Raised;
+					Point.Bevel = Terminal.Bevel;
+					Point.BevelSteps = Terminal.BevelSteps;
+					for (const FVector& Side : Sides)
+					{
+						FVector Flat(Side.X, Side.Y, 0.0);
+						if (Flat.Normalize())
+						{
+							Point.Enter.AddUnique(Flat);
+						}
+					}
+					Point.Width = Width;
+					Point.Length = Length;
+					Point.bTouch = Terminal.Touch.Num() == 3;
+					Point.Touch = Point.bTouch ? Hand : FVector::ZeroVector;
+					Point.Users = Terminal.Users;
+					Point.Event = Terminal.Event;
+					Point.Anim = Terminal.Anim;
+					// One of a row laid every so far is the row's, by where it stands in it; a point alone is as it always was.
+					const FString Path = Every > 0.0 ? FString::Printf(TEXT("%s/point[%d]/%d"), *Scope.Path, Ordinal, Row) : FString::Printf(TEXT("%s/point[%d]"), *Scope.Path, Ordinal);
+					Point.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Path);
+					Point.Instance = DreamCity::Grammar::InstanceId(Point.Scope);
+					if (Options.bRecordPaths)
+					{
+						Point.Path = Path;
+					}
+					if (bSettle)
+					{
+						AddSettle(Settle, Point.Instance, Scope, Target.Frame, Onto.GetPtrOrNull());
+					}
 				}
-				if (bSettle)
-				{
-					AddSettle(Settle, Point.Instance, Scope, Target.Frame, Onto.GetPtrOrNull());
-				}
+				++Ordinal;
 			}
 		}
 
@@ -3629,6 +4343,68 @@ namespace DreamCityGrammarVMPrivate
 					Walk.To.Add(Target.Frame.ToWorld(FVector(Target.Size.X, Y, 0.0)));
 				}
 			}
+		}
+
+		/** interior(Kind, Height, Wall): the polygon of a level scope -- a footprint, a mass's bottom, a level face -- kept as the
+		 *  floor of a room of Kind, Height high, its walls Wall in from its outline (City.md, Rooms); one room of a kind to a
+		 *  building, the first kept. Nothing is drawn, and a street profile's road holds no room. */
+		void LayInterior(const FDreamCityGrammarRule& Rule, FScope& Scope)
+		{
+			const FDreamCityGrammarTerminal& Terminal = Rule.Terminal;
+			const FGeometry& Geo = Scope.Geo;
+			const bool bLevel = Geo.Shape == EShape::Mass || ((Geo.Shape == EShape::Footprint || Geo.Shape == EShape::Face) && FMath::Abs(Geo.Frame.Z.Z) > 0.7);
+			if (Section || !bLevel || Geo.Polygon.Num() < 3)
+			{
+				Report(Codes::InteriorNotLevel, EDreamCityDiagnosticSeverity::Warning, Rule.TailLine, Rule.TailColumn,
+					FString::Printf(TEXT("interior() keeps a level scope's polygon as a room's floor, and its scope is no level one: no room is kept (first at %s)"), *Scope.Path));
+				return;
+			}
+			if (Terminal.RoomKind.IsNone())
+			{
+				return;
+			}
+			if (Output.Rooms.ContainsByPredicate([&Terminal](const FDreamCityGrammarRoom& Room) { return Room.Kind == Terminal.RoomKind; }))
+			{
+				Report(Codes::InteriorTwice, EDreamCityDiagnosticSeverity::Warning, Rule.TailLine, Rule.TailColumn,
+					FString::Printf(TEXT("a second room of a %s on one building: the first is kept (first at %s)"), *Terminal.RoomKind.ToString(), *Scope.Path));
+				return;
+			}
+			FDreamCityGrammarRoom& Room = Output.Rooms.AddDefaulted_GetRef();
+			Room.Kind = Terminal.RoomKind;
+			Room.Polygon.Reserve(Geo.Polygon.Num());
+			double Base = TNumericLimits<double>::Max();
+			for (const FVector2D& Point : Geo.Polygon)
+			{
+				const FVector Straight = Geo.Frame.ToWorld(FVector(Point.X, Point.Y, 0.0));
+				const FVector World = Geo.Bend ? Geo.Bend->Bent(Straight) : Straight;
+				Room.Polygon.Add(FVector2D(World));
+				Base = FMath::Min(Base, World.Z);
+			}
+			// Seen from above whichever way its scope looks: a mass's bottom looks down.
+			if (DreamCity::Polygon::SignedArea(Room.Polygon) < 0.0)
+			{
+				for (int32 Low = 0, High = Room.Polygon.Num() - 1; Low < High; ++Low, --High)
+				{
+					Swap(Room.Polygon[Low], Room.Polygon[High]);
+				}
+			}
+			// How high and how thick, as written: a value out of what a room can be is made what it can, and said.
+			const auto Length = [&](const int32 Expr, const double Unsaid, const double Low, const double High, const TCHAR* What)
+			{
+				const double Value = Expr == INDEX_NONE ? Unsaid : Eval(Expr, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				if (!(Value >= Low && Value <= High))
+				{
+					Report(Codes::InteriorOutOfRange, EDreamCityDiagnosticSeverity::Warning, Rule.TailLine, Rule.TailColumn,
+						FString::Printf(TEXT("a room's %s runs from %gcm to %gcm, got %g (first at %s): it is clamped"), What, Low, High, Value, *Scope.Path));
+				}
+				return FMath::IsFinite(Value) ? FMath::Clamp(Value, Low, High) : Unsaid;
+			};
+			Room.Base = Base;
+			Room.Height = Length(Terminal.RoomHeight, DreamCity::GrammarIR::RoomHeight, DreamCity::GrammarIR::LowestRoom, DreamCity::GrammarIR::HighestRoom, TEXT("Height"));
+			Room.Wall = Length(Terminal.RoomWall, DreamCity::GrammarIR::RoomWall, 0.0, DreamCity::GrammarIR::ThickestWall, TEXT("Wall"));
+			Room.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Scope.Path);
+			Room.Line = Rule.TailLine;
+			Room.Column = Rule.TailColumn;
 		}
 
 		void LayTerminal(const FDreamCityGrammarRule& Rule, FScope& Scope)
@@ -3676,6 +4452,12 @@ namespace DreamCityGrammarVMPrivate
 			if (Terminal.Kind == EDreamCityTerminalKind::Walk)
 			{
 				LayWalk(Rule, Scope);
+				return;
+			}
+
+			if (Terminal.Kind == EDreamCityTerminalKind::Interior)
+			{
+				LayInterior(Rule, Scope);
 				return;
 			}
 
@@ -3851,10 +4633,17 @@ namespace DreamCityGrammarVMPrivate
 					const FDreamCityKitPackMember* Member = bPack ? &Slot->Members[Piece] : nullptr;
 					const int32 MemberSlot = Member && !Member->Slot.IsNone() ? Kit.FindSlot(Member->Slot) : INDEX_NONE;
 					const FDreamCityKitSlot* Own = Member ? (MemberSlot == INDEX_NONE ? nullptr : &Kit.Slots[MemberSlot]) : Slot;
+					const FTransform PieceTransform = Member ? Member->Transform() * Transform : Transform;
+					// Not laid on ground a room's keep keeps clear; the rest keep their identities.
+					if (Scope.Kept && !Scope.Kept->IsEmpty() && StandsInKept(*Scope.Kept, Own, PieceTransform, Frame, BoxOrigin, BoxSize, Scope.Geo.Bend ? &Onto : nullptr))
+					{
+						++KeptOff;
+						continue;
+					}
 					FDreamCityGrammarInstance& Instance = Output.Instances.AddDefaulted_GetRef();
 					Instance.Slot = Own ? Own->Name : NAME_None;
 					Instance.Asset = Own ? Own->Mesh : Member ? Member->Mesh : Terminal.Asset;
-					Instance.Transform = Member ? Member->Transform() * Transform : Transform;
+					Instance.Transform = PieceTransform;
 					Instance.Shown = Member && Member->Shown != EDreamCityShown::Always ? Member->Shown : Terminal.Shown;
 					Instance.Rule = RuleName;
 					Instance.Material = Terminal.Material;
@@ -3876,9 +4665,15 @@ namespace DreamCityGrammarVMPrivate
 					Instance.Rise = static_cast<float>((Member ? Member->Transform() * Placed : Placed).GetLocation().Z - Ground);
 					// A building's window, lit at night as what it is in is used: its own slot's, a pack's, or its rule's.
 					const FString WindowTag = DreamCity::Windows::Tag.ToString();
-					if (!Section && !Grammar.bYard && ((Own && Own->Tags.Contains(WindowTag)) || (Slot && Slot->Tags.Contains(WindowTag)) || Terminal.Tags.Contains(DreamCity::Windows::Tag)))
+					if (!Section && !Grammar.bYard && !Grammar.bRoom && ((Own && Own->Tags.Contains(WindowTag)) || (Slot && Slot->Tags.Contains(WindowTag)) || Terminal.Tags.Contains(DreamCity::Windows::Tag)))
 					{
-						Instance.Light = DreamCity::Windows::LightOf(Lot, Instance.Instance, Instance.Rise);
+						Instance.Light = DreamCity::Windows::LightOf(Lot, Instance.Instance, Instance.Rise, Instance.Transform.GetLocation());
+					}
+					// A piece shown by its lot's shop's hours, marked so: the hours given it as the bake makes the shop
+					// (DreamCity::Life::StampHours); none, a shutter of no shop stays rolled up.
+					if (Instance.Shown == EDreamCityShown::Closed || Instance.Shown == EDreamCityShown::Open)
+					{
+						Instance.Light = FVector3f(Instance.Shown == EDreamCityShown::Closed ? DreamCity::Windows::WhileShut : DreamCity::Windows::WhileOpen, 0.0f, 0.0f);
 					}
 					if (Options.bRecordPaths)
 					{
@@ -4236,9 +5031,36 @@ namespace DreamCity::Windows
 		return Lot.Use == HomeUse || Lot.Use == ShopUse ? Home : Lot.Use == OfficeUse ? Office : Other;
 	}
 
-	FVector3f LightOf(const FDreamCityLot& Lot, const FDreamCityId& Instance, const double Rise)
+	float HouseholdRandom(const float BuildingRandom, const double Rise, const FVector& Location)
+	{
+		// As the header writes it, for a shader to write the same.
+		const auto Hash = [](const uint32 Value)
+		{
+			const uint32 S = Value * 747796405u + 2891336453u;
+			const uint32 W = ((S >> ((S >> 28u) + 4u)) ^ S) * 277803737u;
+			return (W >> 22u) ^ W;
+		};
+		const uint32 B = static_cast<uint32>(BuildingRandom * 16777216.0f);
+		const uint32 F = static_cast<uint32>(FMath::FloorToDouble(FMath::Max(Rise, 0.0) / HouseholdStorey));
+		const uint32 X = static_cast<uint32>(static_cast<int32>(FMath::FloorToDouble(Location.X / HouseholdWidth)));
+		const uint32 Y = static_cast<uint32>(static_cast<int32>(FMath::FloorToDouble(Location.Y / HouseholdWidth)));
+		uint32 H = Hash(B ^ (F * 2654435769u));
+		H = Hash(H ^ (X * 2246822519u));
+		H = Hash(H ^ (Y * 3266489917u));
+		return static_cast<float>(H >> 8u) / 16777216.0f;
+	}
+
+	float HouseholdOf(const FDreamCityLot& Lot, const double Rise, const FVector& Location)
 	{
 		const FDreamCityId& Building = Lot.Building.IsValid() ? Lot.Building : Lot.Id;
-		return FVector3f(UseOf(Lot, Rise), Unit(DreamCity::SeedFor(Building.Value, TEXT("night/building"))), Unit(DreamCity::SeedFor(Instance.Value, TEXT("night/window"))));
+		return HouseholdRandom(Unit(DreamCity::SeedFor(Building.Value, TEXT("night/building"))), Rise, Location);
+	}
+
+	FVector3f LightOf(const FDreamCityLot& Lot, const FDreamCityId& Instance, const double Rise, const FVector& Location)
+	{
+		const FDreamCityId& Building = Lot.Building.IsValid() ? Lot.Building : Lot.Id;
+		const float Use = UseOf(Lot, Rise);
+		const float Own = Use == Home ? HouseholdOf(Lot, Rise, Location) : Unit(DreamCity::SeedFor(Instance.Value, TEXT("night/window")));
+		return FVector3f(Use, Unit(DreamCity::SeedFor(Building.Value, TEXT("night/building"))), Own);
 	}
 }

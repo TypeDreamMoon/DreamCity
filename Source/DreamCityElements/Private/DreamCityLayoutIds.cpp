@@ -141,6 +141,11 @@ namespace DreamCityIds
 		return Make(FDreamCityIdBuilder(EDreamCityIdKind::Lot, FDreamCityId(), bRecord).Id(Piece).Text(TEXT("over")));
 	}
 
+	FMade Street(const FDreamCityId& Anchor, const bool bRecord)
+	{
+		return Make(FDreamCityIdBuilder(EDreamCityIdKind::Street, FDreamCityId(), bRecord).Id(Anchor));
+	}
+
 	FMade LotSpan(const FDreamCityId& A, const FDreamCityId& B, const bool bRecord)
 	{
 		return Make(FDreamCityIdBuilder(EDreamCityIdKind::Lot, FDreamCityId(), bRecord).Text(TEXT("span")).Id(Smaller(A, B)).Id(Larger(A, B)));

@@ -2,9 +2,16 @@
 
 #include "KitMeshes/DreamCityKitMeshesCommandlet.h"
 
+#include "DreamCityBuildings.h"
+#include "DreamCityFarComponent.h"
 #include "DreamCityKitSolids.h"
 #include "DreamCityLog.h"
+#include "DreamCityFarLights.h"
+#include "DreamCityFarTraffic.h"
 #include "DreamCityNight.h"
+#include "DreamCityRoomEvents.h"
+#include "DreamCityTrails.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "DreamCityVehicleLook.h"
 #include "DreamCityWalkBake.h"
 #include "Engine/StaticMesh.h"
@@ -164,6 +171,23 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	}
 
 	int32 Failed = 0;
+	// -FarOnly: a baked city's far view's master alone, nothing else written (it reads no other).
+	const FString FarMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Far::MasterPath));
+	const FString FarGroundMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Far::GroundMasterPath));
+	const FString FarLightsMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Far::LightsMasterPath));
+	const FString FarTrafficMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Far::TrafficMasterPath));
+	const FString FarLite = FPackageName::ObjectPathToPackageName(FString(DreamCity::Far::LiteInstancePath));
+	if (FParse::Param(*Params, TEXT("FarOnly")))
+	{
+		// It reads the time of day from the collection as it is, its parameters' identities kept.
+		UMaterialParameterCollection* Kept = LoadObject<UMaterialParameterCollection>(nullptr, DreamCity::Night::CollectionPath);
+		UMaterial* Buildings = CreateFarMaster(PackageFor(FarMaster), FName(FPackageName::GetShortName(FarMaster)), Kept);
+		const bool bBuildings = Save(Buildings) && Save(CreateFarLiteInstance(PackageFor(FarLite), FName(FPackageName::GetShortName(FarLite)), Buildings));
+		const bool bGround = Save(CreateFarGroundMaster(PackageFor(FarGroundMaster), FName(FPackageName::GetShortName(FarGroundMaster))));
+		const bool bLights = Save(CreateFarLightsMaster(PackageFor(FarLightsMaster), FName(FPackageName::GetShortName(FarLightsMaster)), Kept));
+		const bool bTraffic = Save(CreateFarTrafficMaster(PackageFor(FarTrafficMaster), FName(FPackageName::GetShortName(FarTrafficMaster)), Kept));
+		return bBuildings && bGround && bLights && bTraffic ? 0 : 1;
+	}
 	// The functions as they are now, read before anything is made again: each made again keeps its inputs' and outputs'
 	// identities, so what calls it -- the masters, a pack's own materials -- still finds them.
 	TMap<FString, FFunctionIds> Ids;
@@ -176,11 +200,29 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	const FString ParametersPath = FPackageName::ObjectPathToPackageName(FString(DreamCity::Night::CollectionPath));
 	UMaterialParameterCollection* Parameters = CreateParameters(PackageFor(ParametersPath), FName(FPackageName::GetShortName(ParametersPath)));
 	Failed += Save(Parameters) ? 0 : 1;
+	// The trodden ground's, before the season reads it.
+	UMaterialFunction* TrailsFunction = nullptr;
+	// The trodden ground's map, its passes' materials and the function a material reads it with, keeping its outputs' identities.
+	{
+		const FString MapPackage = FPackageName::ObjectPathToPackageName(FString(DreamCity::Trails::MapPath));
+		const FString FunctionPackage = FPackageName::ObjectPathToPackageName(FString(DreamCity::Trails::FunctionPath));
+		const FFunctionIds TrailsIds = IdsOnDisk(FunctionPackage);
+		UTextureRenderTarget2D* TrailsMap = CreateTrailsMap(PackageFor(MapPackage), FName(FPackageName::GetShortName(MapPackage)));
+		Failed += Save(TrailsMap) ? 0 : 1;
+		TrailsFunction = CreateTrailsFunction(PackageFor(FunctionPackage), FName(FPackageName::GetShortName(FunctionPackage)), Parameters, TrailsMap);
+		KeepIds(*TrailsFunction, TrailsIds);
+		Failed += Save(TrailsFunction) ? 0 : 1;
+		const FString BendPackage = FPackageName::ObjectPathToPackageName(FString(DreamCity::Trails::BendFunctionPath));
+		const FFunctionIds BendIds = IdsOnDisk(BendPackage);
+		UMaterialFunction* Bend = CreateTrailBendFunction(PackageFor(BendPackage), FName(FPackageName::GetShortName(BendPackage)), TrailsFunction);
+		KeepIds(*Bend, BendIds);
+		Failed += Save(Bend) ? 0 : 1;
+	}
 	// The weather, worked out in one place for the masters and for a pack's own materials alike.
 	UMaterialFunction* Weather = Kept(CreateWeatherFunction(PackageFor(WeatherFunctionPath), FName(FPackageName::GetShortName(WeatherFunctionPath)), Parameters), Ids, WeatherFunctionPath);
 	Failed += Save(Weather) ? 0 : 1;
 	// The season, worked out in one place too, before the weather; its weights for a material's own use; and the two in one.
-	UMaterialFunction* Season = Kept(CreateSeasonFunction(PackageFor(SeasonFunctionPath), FName(FPackageName::GetShortName(SeasonFunctionPath)), Parameters), Ids, SeasonFunctionPath);
+	UMaterialFunction* Season = Kept(CreateSeasonFunction(PackageFor(SeasonFunctionPath), FName(FPackageName::GetShortName(SeasonFunctionPath)), Parameters, TrailsFunction), Ids, SeasonFunctionPath);
 	Failed += Save(Season) ? 0 : 1;
 	Failed += Save(Kept(CreateSeasonWeightsFunction(PackageFor(SeasonWeightsFunctionPath), FName(FPackageName::GetShortName(SeasonWeightsFunctionPath)), Parameters), Ids,
 		SeasonWeightsFunctionPath)) ? 0 : 1;
@@ -197,6 +239,9 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	Failed += Save(Words) ? 0 : 1;
 	UMaterial* WordsMaster = CreateWordsMaster(PackageFor(WordsMasterPath), FName(FPackageName::GetShortName(WordsMasterPath)), Parameters, Weather, Words, NoWords);
 	Failed += Save(WordsMaster) ? 0 : 1;
+	// And the master of a raised sign's letters, lit in their instance's tint and faded out near their cull distance.
+	UMaterial* RaisedMaster = CreateRaisedMaster(PackageFor(RaisedMasterPath), FName(FPackageName::GetShortName(RaisedMasterPath)), Parameters, Weather, Season);
+	Failed += Save(RaisedMaster) ? 0 : 1;
 	// How a vehicle is painted and its lamps lit, for a vehicle's own materials; and the masters of its paint, its lamps and its
 	// glass, near and far.
 	{
@@ -205,7 +250,11 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 		Failed += Save(Vehicle) ? 0 : 1;
 		Failed += Save(CreateVehiclePaintMaster(PackageFor(VehiclePaintMasterPath), FName(FPackageName::GetShortName(VehiclePaintMasterPath)), Vehicle, Weather)) ? 0 : 1;
 		Failed += Save(CreateVehicleLampsMaster(PackageFor(VehicleLampsMasterPath), FName(FPackageName::GetShortName(VehicleLampsMasterPath)), Vehicle, Weather)) ? 0 : 1;
-		Failed += Save(CreateVehicleGlassMaster(PackageFor(VehicleGlassMasterPath), FName(FPackageName::GetShortName(VehicleGlassMasterPath)), Vehicle, Weather)) ? 0 : 1;
+		UMaterial* Glass = CreateVehicleGlassMaster(PackageFor(VehicleGlassMasterPath), FName(FPackageName::GetShortName(VehicleGlassMasterPath)), Vehicle, Weather);
+		Failed += Save(Glass) ? 0 : 1;
+		// A shop's front made clear as its room is shown behind it: the same thin pane, letting nearly all through.
+		const FString ShopGlass = DreamCity::Interiors::ShopGlassMaterial;
+		Failed += Save(CreateShopGlassInstance(PackageFor(ShopGlass), FName(FPackageName::GetShortName(ShopGlass)), Glass)) ? 0 : 1;
 		Failed += Save(CreateVehicleGlassFarMaster(PackageFor(VehicleGlassFarMasterPath), FName(FPackageName::GetShortName(VehicleGlassFarMasterPath)), Vehicle, Weather)) ? 0 : 1;
 	}
 	// The ground's decals: oil, grime, a patch, a puddle and a gutter's grime, oil the Stain surface's.
@@ -224,6 +273,13 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	// The crowd's walks' master, every baked walk an instance of it.
 	const FString WalkMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Crowd::WalkMasterPath));
 	Failed += Save(CreateCrowdWalkMaster(PackageFor(WalkMaster), FName(FPackageName::GetShortName(WalkMaster)))) ? 0 : 1;
+	// A baked city's far view's master (DreamCityFarComponent.h).
+	UMaterial* FarBuildings = CreateFarMaster(PackageFor(FarMaster), FName(FPackageName::GetShortName(FarMaster)), Parameters);
+	Failed += Save(FarBuildings) ? 0 : 1;
+	Failed += Save(CreateFarLiteInstance(PackageFor(FarLite), FName(FPackageName::GetShortName(FarLite)), FarBuildings)) ? 0 : 1;
+	Failed += Save(CreateFarGroundMaster(PackageFor(FarGroundMaster), FName(FPackageName::GetShortName(FarGroundMaster)))) ? 0 : 1;
+	Failed += Save(CreateFarLightsMaster(PackageFor(FarLightsMaster), FName(FPackageName::GetShortName(FarLightsMaster)), Parameters)) ? 0 : 1;
+	Failed += Save(CreateFarTrafficMaster(PackageFor(FarTrafficMaster), FName(FPackageName::GetShortName(FarTrafficMaster)), Parameters)) ? 0 : 1;
 	// The screens' master, and the instance a kit names: as the master is.
 	UMaterial* ScreenMaster = CreateScreenMaster(PackageFor(ScreenMasterPath), FName(FPackageName::GetShortName(ScreenMasterPath)), Parameters);
 	Failed += Save(ScreenMaster) ? 0 : 1;
@@ -286,10 +342,13 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	}
 	// A sign's letters of the letters' master, which reads them from a city's atlas of words; an ad's words written as
 	// triangles, where the atlas has no room for them, of the master.
+	// A raised sign's letters, of their own master.
 	for (const TPair<FString, FSurfaceLook>& Each : SignLooks())
 	{
 		const bool bLetters = !FPackageName::GetShortName(Each.Key).StartsWith(TEXT("MI_AdWords"));
-		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), bLetters ? WordsMaster : Master, Each.Value);
+		const bool bRaised = Each.Key == DreamCity::RaisedLettersMaterial;
+		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)),
+			bRaised ? RaisedMaster : bLetters ? WordsMaster : Master, Each.Value);
 		Failed += Save(Instance) ? 0 : 1;
 	}
 	// The streets' paint, decals of the paint master.
@@ -320,6 +379,7 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	Pieces.Append(KyotoPieces());
 	Pieces.Append(MedievalPieces());
 	Pieces.Append(StreetPieces());
+	Pieces.Append(InteriorPieces());
 	for (const FKitPiece& Piece : Pieces)
 	{
 		int32 Triangles = 0;

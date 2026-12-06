@@ -147,20 +147,19 @@ profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     LeftPath -> nil
     Rest(Size = 7m, Scalable) -> nil
     // A bench where people wait or cross: within 8 m of a stop, or 6 m of a crossing.
-    RightBench(Size = Kit.Bench.Size.y) when near.stop < 8m || near.crossing < 6m -> RightBenchMesh RightSeat
+    RightBench(Size = Kit.Bench.Size.y) when near.stop < 8m || near.crossing < 6m -> RightBenchMesh
     RightBench -> nil
-    LeftBench(Size = Kit.Bench.Size.y) when near.stop < 8m || near.crossing < 6m -> LeftBenchMesh LeftSeat
+    LeftBench(Size = Kit.Bench.Size.y) when near.stop < 8m || near.crossing < 6m -> LeftBenchMesh
     LeftBench -> nil
-    // A bin by each crossing, in the middle of the first 2 m back from it.
+    // A bin by each crossing, in the middle of the first 2 m back from it, its back to the street line -- where the street
+    // kit's Bin is used from -- the left one mirrored to face the road as the right one does.
     RightBin(Size = 2m) when near.crossing < 4m -> mesh(Kit.Bin, Fit = Center)
     RightBin -> nil
-    LeftBin(Size = 2m) when near.crossing < 4m -> mesh(Kit.Bin, Fit = Center)
+    LeftBin(Size = 2m) when near.crossing < 4m -> mesh(Kit.Bin, Fit = Center, Mirror = true)
     LeftBin -> nil
+    // Each sat on as the street kit's Bench says: three seats along it, facing the road, and lain on whole.
     RightBenchMesh -> mesh(Kit.Bench, Fit = None, Place = 1)
     LeftBenchMesh  -> mesh(Kit.Bench, Fit = None, Place = 0, Mirror = true)
-    // Somewhere to sit: the middle of each bench, facing the road.
-    RightSeat -> point("seat", Place = 1, Offset = (-35cm, 0, 0), Facing = (1, 0, 0))
-    LeftSeat  -> point("seat", Place = 0, Offset = (35cm, 0, 0), Facing = (-1, 0, 0))
 
     // A stretch between junctions too short for a row -- whose first lamp asks for 20.4 m -- and 6 m or more: still a lamp in
     // the middle of each verge.
@@ -204,9 +203,11 @@ profile Guarded(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     Spot(Size = 4m, Scalable) when field.Litter > 0 .. 1 -> Rubbish
     Spot -> nil
     Rubbish -> translate(0, 0.5m .. 2.5m, 0) size(1m, 1m, 6cm) mesh(Kit.Litter, Fit = None, Place = 0.5)
+    // A bin by the verge, its back to the walk -- where the street kit's Bin is used from -- the left one mirrored to face
+    // the road as the right one does.
     RightStop(Size = 60cm) when field.Crowd > 0 .. 1 -> mesh(Kit.Bin, Fit = None, Place = 1)
     RightStop -> nil
-    LeftStop(Size = 60cm) when field.Crowd > 0 .. 1 -> mesh(Kit.Bin, Fit = None, Place = 0)
+    LeftStop(Size = 60cm) when field.Crowd > 0 .. 1 -> mesh(Kit.Bin, Fit = None, Place = 0, Mirror = true)
     LeftStop -> nil
 
     // A stretch between junctions too short for a row -- whose first lamp asks for 20.4 m -- and 6 m or more: still a lamp in
@@ -226,10 +227,11 @@ profile Guarded(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     RightGlow -> point("light", Place = 1, Offset = (109cm, 0, 8.3m))
     LeftGlow  -> point("light", Place = 0, Offset = (-109cm, 0, 8.3m))
 
-    // The rail, 30 cm from the kerb's face: posts and spans in turn, a post at each end.
+    // The rail, 30 cm from the kerb's face: posts and spans in turn, a post at each end; each span facing the road -- the
+    // left ones mirrored, as the street's left pieces are -- and so leant on from the walk, as the street kit's Rail says.
     RightRail(Size = 30cm) when road.length > 6m -> split(Y) "[Post, Span]*[Post]"
     RightRail -> nil
-    LeftRail(Size = 30cm) when road.length > 6m -> split(Y) "[Post, Span]*[Post]"
+    LeftRail(Size = 30cm) when road.length > 6m -> split(Y) "[Post, LeftSpan]*[Post]"
     LeftRail -> nil
     Post(Size = 10cm) when field.Opening.max > 0.5 -> nil
     Post -> PostMesh PostMark
@@ -237,6 +239,9 @@ profile Guarded(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     Span(Size = 1m, Scalable) when field.Opening.max > 0.5 -> nil
     Span -> SpanMesh SpanMark
     SpanMesh -> mesh(Kit.Rail, Fit = Deform)
+    LeftSpan(Size = 1m, Scalable) when field.Opening.max > 0.5 -> nil
+    LeftSpan -> LeftSpanMesh SpanMark
+    LeftSpanMesh -> mesh(Kit.Rail, Fit = Deform, Mirror = true)
     // Nobody steps across it to cross the road (Traffic.md, the walk graph): its middle marked; a post too, so a gap
     // between two spans is no way over.
     PostMark -> point("barrier")
@@ -269,7 +274,7 @@ profile BusStop(Kit = "@dreamcity/kits/Street")
     Walk(Size = 1m, Scalable) -> walk(Min = 1.5m)
     Clear(Size = 37cm) -> nil
     Shelter(Size = 150cm) -> split(Y) "[Space][Shed][Space]"
-    Shed(Size = 4m) -> ShedMesh ShedSeat RoadScreen LineScreen InScreen OutScreen ShedFront
+    Shed(Size = 4m) -> ShedMesh RoadScreen LineScreen InScreen OutScreen ShedFront
     // Free to slide along the kerb, its seat and screens with it, as far as the stop's 12 m leave it either way: to where the
     // street's lamps, standing first, leave it room, and leave the way from its open side to the kerb clear -- where people
     // step on board.
@@ -279,8 +284,6 @@ profile BusStop(Kit = "@dreamcity/kits/Street")
     // it, the nearest such place, and takes that lamp's place: a post where people step on board is worse than a lamp the
     // fewer, and the shelter's lightboxes light the stop.
     ShedFront -> point("boarding", Offset = (153.5cm, 0, 0), Footprint = (157cm, 4m), Takes = "lamp")
-    // Somewhere to sit while waiting: the middle of the shelter's bench, facing the road.
-    ShedSeat -> point("seat", Offset = (-40cm, 0, 0), Facing = (1, 0, 0))
     // Each face of its advertisements (Runtime.md, What the asset keeps): the long one along its back, facing the road and
     // the street line, and the short one across its last end, facing in and out along the street.
     // Where the city lets the street advertise (road.advertising General or more, City.md, Adverts), each is an ad's face too,
@@ -373,12 +376,13 @@ profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1
     YieldEnd -> mesh(Kit.YieldEnd, Fit = None, Place = 0.5)
 
     // Before a junction, for the traffic a road whose class says Directions brings in by either end, a direction sign 12 m
-    // back along that road: a post by the kerb, an arm over the lanes and a plate hanging from it, facing that traffic --
+    // back along that road, where it runs more than 13 m from the junction: a post by the kerb, an arm over the lanes and a
+    // plate hanging from it, facing that traffic --
     // a start's back along -Y, an end's along +Y -- its face marked for the bake to draw which way leads where. A piece is placed
     // from the start of its 40 cm, a point from its middle: the face's offset is 20 cm the less for it.
-    StartWays when corner.first_directions > 0 -> WaysStartPost WaysStartArm WaysStartPlate WaysStartFace
+    StartWays when corner.first_directions > 0 && corner.first_length > 13m -> WaysStartPost WaysStartArm WaysStartPlate WaysStartFace
     StartWays -> nil
-    EndWays when corner.last_directions > 0 -> WaysEndPost WaysEndArm WaysEndPlate WaysEndFace
+    EndWays when corner.last_directions > 0 && corner.last_length > 13m -> WaysEndPost WaysEndArm WaysEndPlate WaysEndFace
     EndWays -> nil
     WaysStartPost  -> mesh(Kit.DirectionPost, Fit = None, Place = 0, Offset = (10cm, -12m, 0))
     WaysStartArm   -> mesh(Kit.DirectionArm, Fit = None, Place = 0, Offset = (10cm, -11.99m, 7.1m), Footprint = 0)
@@ -441,12 +445,13 @@ profile CornerSignals(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 
     YieldEnd -> mesh(Kit.YieldEnd, Fit = None, Place = 0.5)
 
     // Before a junction, for the traffic a road whose class says Directions brings in by either end, a direction sign 12 m
-    // back along that road: a post by the kerb, an arm over the lanes and a plate hanging from it, facing that traffic --
+    // back along that road, where it runs more than 13 m from the junction: a post by the kerb, an arm over the lanes and a
+    // plate hanging from it, facing that traffic --
     // a start's back along -Y, an end's along +Y -- its face marked for the bake to draw which way leads where. A piece is placed
     // from the start of its 40 cm, a point from its middle: the face's offset is 20 cm the less for it.
-    StartWays when corner.first_directions > 0 -> WaysStartPost WaysStartArm WaysStartPlate WaysStartFace
+    StartWays when corner.first_directions > 0 && corner.first_length > 13m -> WaysStartPost WaysStartArm WaysStartPlate WaysStartFace
     StartWays -> nil
-    EndWays when corner.last_directions > 0 -> WaysEndPost WaysEndArm WaysEndPlate WaysEndFace
+    EndWays when corner.last_directions > 0 && corner.last_length > 13m -> WaysEndPost WaysEndArm WaysEndPlate WaysEndFace
     EndWays -> nil
     WaysStartPost  -> mesh(Kit.DirectionPost, Fit = None, Place = 0, Offset = (10cm, -12m, 0))
     WaysStartArm   -> mesh(Kit.DirectionArm, Fit = None, Place = 0, Offset = (10cm, -11.99m, 7.1m), Footprint = 0)

@@ -43,7 +43,9 @@ public:
 	/** Becomes what Mode says; becoming a body, it goes at Velocity. */
 	virtual void SetTrafficMode(EDreamCityVehicleMode Mode, const FVector& Velocity) = 0;
 
-	/** What its driver does with it, while it is a body. */
+	/** What its driver does with it, while it is a body. Steering asks for its front wheels to be turned by that part of
+	 *  GetTrafficMaxSteerAngle, the mean of them where they turn by different angles, as near as it can: the driver steers by
+	 *  that angle and its wheelbase. One that gives its own physics something else is to work that out of it. */
 	virtual void SetDriveInputs(const FDreamCityDriveInputs& Inputs) = 0;
 
 	/** The body its hits are told by, and whose velocity is the vehicle's. */

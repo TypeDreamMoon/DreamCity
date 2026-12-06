@@ -41,6 +41,16 @@ enum class EDreamCityIdKind : uint8
 	// Kept for the transit: a rail line, made from its source, and a station on one, from its name.
 	Rail,
 	Station,
+
+	// Each written with its byte from here on, so that kinds added on branches merged in any order keep theirs: a street, the
+	// parent edges a name runs along, made from the one it is known by (DreamCityNamedStreets.h). 22 is taken and not used.
+	Street = 21,
+
+	// A shop's room: made from its lot and which of the lot's shops it is (DreamCityRooms.h).
+	Room = 23,
+
+	// An address: a door's, made from its lot and its place among the lot's doors, or a lot's own (DreamCityAddresses.h).
+	Address = 25,
 };
 
 /**
@@ -53,10 +63,11 @@ struct DREAMCITYCORE_API FDreamCityId
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	/** Kept by a game's save too, wherever an identity is: what a save finds its things by. */
+	UPROPERTY(SaveGame)
 	uint64 Value = 0;
 
-	UPROPERTY()
+	UPROPERTY(SaveGame)
 	EDreamCityIdKind Kind = EDreamCityIdKind::None;
 
 	FDreamCityId() = default;

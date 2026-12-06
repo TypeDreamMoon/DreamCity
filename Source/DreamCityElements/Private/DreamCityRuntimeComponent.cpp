@@ -7,6 +7,7 @@
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
 #include "DreamCityDrawing.h"
+#include "DreamCityDrawnCells.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StreamableManager.h"
@@ -156,9 +157,9 @@ bool UDreamCityRuntimeComponent::Prepare()
 	PreparedExpansion = Data->GetExpansionToGrow();
 	Prepared->Surfaces = Data->Surfaces;
 	Prepared->StreetPieces = Data->StreetPieces;
+	PreparedItems = DreamCity::Interaction::ItemsByPiece(Data->Interaction);
+	PreparedMoving = DreamCity::Drawn::MovingPieces(Data->Interaction);
 	Prepared->MadePieces = Data->MadePieces;
-	Prepared->FarCells = Data->FarCells;
-	Prepared->FarCellSize = Data->FarCellSize;
 	for (const FDreamCityDetachedLot& Lot : Data->Detached)
 	{
 		Prepared->Detached.AddDefaulted_GetRef().Lot = Lot.Lot;
@@ -290,7 +291,6 @@ bool UDreamCityRuntimeComponent::Prepare()
 
 void UDreamCityRuntimeComponent::Release()
 {
-	DropProxies();
 	TArray<FIntPoint> Grown;
 	Cells.GetKeys(Grown);
 	for (const FIntPoint& Cell : Grown)
@@ -341,6 +341,18 @@ void UDreamCityRuntimeComponent::DropCell(const FIntPoint& Key)
 	if (!Cells.RemoveAndCopyValue(Key, Cell))
 	{
 		return;
+	}
+	if (Cell.bTold)
+	{
+		DreamCity::Drawn::TellGone(*this, Key);
+	}
+	// Its lots' bodies, a few for many pieces: gone at once.
+	for (const TObjectPtr<UDreamCityLotCollisionComponent>& Lot : Cell.LotCollision)
+	{
+		if (Lot)
+		{
+			Lot->DestroyComponent();
+		}
 	}
 	// Its instanced meshes hidden at once and their pieces taken out a budget an update (RemoveDoomed): destroying
 	// thousands of physics bodies at once is a frame's stall. What was still to be added to them is not. Each leaves the
@@ -451,71 +463,12 @@ namespace DreamCityRuntimePrivate
 	}
 }
 
-void UDreamCityRuntimeComponent::DropProxies()
+EDreamCityCollision UDreamCityRuntimeComponent::ModeOf(const FDreamCityInstanceGroup& Group, const bool bMoves)
 {
-	for (const TPair<FIntPoint, TObjectPtr<UDynamicMeshComponent>>& Proxy : Proxies)
-	{
-		if (Proxy.Value)
-		{
-			Proxy.Value->DestroyComponent();
-		}
-	}
-	Proxies.Reset();
+	return DreamCity::Collision::FinalModeOf(Group, bMoves, MeshFor(Group.Mesh), CollisionShapes);
 }
 
-UDynamicMeshComponent* UDreamCityRuntimeComponent::NewProxy(const FIntPoint& Cell)
-{
-	// The cell's buildings simplified, where the editor made them at this cell size; else each lot's footprint raised to
-	// its height: a top, and a wall down each edge facing out.
-	FDreamCitySurfaceMesh Masses;
-	Masses.Kind = EDreamCitySurfaceKind::Building;
-	const FDreamCitySurfaceMesh* Far = Prepared->FindFarCell(Cell, CellSize);
-	for (const int32 Index : Far ? TArray<int32>() : LotsByCell.FindRef(Cell))
-	{
-		const FDreamCityLot& Lot = Prepared->Lots[Index];
-		const double Height = Lot.Values.FindRef(DreamCity::LotValues::Height);
-		if (Height <= 0 || Lot.Polygon.Num() < 3)
-		{
-			continue;
-		}
-		const double Bottom = Lot.BaseZ;
-		const double Top = Lot.BaseZ + Height;
-		TArray<FVector> Roof;
-		for (const FVector2D& Corner : Lot.Polygon)
-		{
-			Roof.Add(FVector(Corner, Top));
-		}
-		Masses.AddPolygon(Roof, FVector::UpVector);
-		for (int32 Edge = 0; Edge < Lot.Polygon.Num(); ++Edge)
-		{
-			const FVector2D& A = Lot.Polygon[Edge];
-			const FVector2D& B = Lot.Polygon[(Edge + 1) % Lot.Polygon.Num()];
-			const FVector2D Along = B - A;
-			if (Along.IsNearlyZero())
-			{
-				continue;
-			}
-			// The footprint runs counter-clockwise, so out of it is to the right of each edge.
-			const FVector Out = FVector(FVector2D(Along.Y, -Along.X).GetSafeNormal(), 0.0);
-			Masses.AddPolygon({ FVector(A, Bottom), FVector(B, Bottom), FVector(B, Top), FVector(A, Top) }, Out);
-		}
-	}
-	const FDreamCitySurfaceMesh& Drawn = Far ? *Far : Masses;
-	if (Drawn.Indices.IsEmpty())
-	{
-		return nullptr;
-	}
-	UDynamicMeshComponent* Component = NewObject<UDynamicMeshComponent>(GetOwner(), NAME_None, RF_Transient);
-	DreamCityRuntimePrivate::AttachInWorldSpace(*Component, *this);
-	Component->SetMesh(DreamCityDrawing::MeshOf({ Drawn }));
-	Component->ConfigureMaterialSet({ MaterialFor(DreamCityDrawing::BoxKind, FString()) });
-	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Component->SetCastShadow(false);
-	Component->RegisterComponent();
-	return Component;
-}
-
-UInstancedStaticMeshComponent* UDreamCityRuntimeComponent::NewPieces(const FDreamCityInstanceGroup& Group)
+UInstancedStaticMeshComponent* UDreamCityRuntimeComponent::NewPieces(const FDreamCityInstanceGroup& Group, const bool bMoves, const EDreamCityCollision Mode)
 {
 	UStaticMesh* Mesh = MeshFor(Group.Mesh);
 	if (!Mesh)
@@ -531,77 +484,15 @@ UInstancedStaticMeshComponent* UDreamCityRuntimeComponent::NewPieces(const FDrea
 	}
 	DreamCity::ApplyMaterials(*Component, Group.Materials);
 	DreamCity::ApplyDecal(*Component, Group.bDecal);
+	DreamCity::ApplyCullDistance(*Component, Group.CullDistance);
+	if (bMoves)
+	{
+		DreamCity::Drawn::ApplyMoving(*Component);
+	}
+	DreamCity::Collision::ApplyMode(*Component, Mode);
 	Component->RegisterComponent();
 	DreamCity::ApplyShown(*Component, Group.Shown);
 	return Component;
-}
-
-bool UDreamCityRuntimeComponent::UpdateProxies(const TArray<FVector>& Points)
-{
-	using namespace DreamCityRuntimePrivate;
-	if (FarRange <= 0)
-	{
-		DropProxies();
-		return false;
-	}
-	const auto IsGrown = [this](const FIntPoint& Cell)
-	{
-		const FDreamCityRuntimeCell* Grown = Cells.Find(Cell);
-		return Grown && Grown->IsGrown();
-	};
-
-	// A proxy goes once its cell is grown, or is out of range and half a cell.
-	TArray<FIntPoint> Gone;
-	for (const TPair<FIntPoint, TObjectPtr<UDynamicMeshComponent>>& Proxy : Proxies)
-	{
-		const bool bNear = Points.ContainsByPredicate([this, &Proxy](const FVector& Point) { return Distance(Proxy.Key, CellSize, Point) <= FarRange + CellSize * 0.5; });
-		if (!bNear || IsGrown(Proxy.Key))
-		{
-			Gone.Add(Proxy.Key);
-		}
-	}
-	for (const FIntPoint& Cell : Gone)
-	{
-		if (UDynamicMeshComponent* Proxy = Proxies.FindAndRemoveChecked(Cell))
-		{
-			Proxy->DestroyComponent();
-		}
-	}
-
-	// The nearest cell with lots in range that is neither grown nor drawn yet, ties to the lower cell.
-	bool bFound = false;
-	FIntPoint Best = FIntPoint::ZeroValue;
-	double BestAway = TNumericLimits<double>::Max();
-	for (const FVector& Point : Points)
-	{
-		const FIntPoint Min = UDreamCityData::CellOf(Point - FVector(FarRange), CellSize);
-		const FIntPoint Max = UDreamCityData::CellOf(Point + FVector(FarRange), CellSize);
-		for (int32 Y = Min.Y; Y <= Max.Y; ++Y)
-		{
-			for (int32 X = Min.X; X <= Max.X; ++X)
-			{
-				const FIntPoint Cell(X, Y);
-				if (!LotsByCell.Contains(Cell) || Proxies.Contains(Cell) || IsGrown(Cell))
-				{
-					continue;
-				}
-				const double Away = Distance(Cell, CellSize, Point);
-				const bool bBetter = Away < BestAway || (Away == BestAway && (Cell.Y != Best.Y ? Cell.Y < Best.Y : Cell.X < Best.X));
-				if (Away <= FarRange && (!bFound || bBetter))
-				{
-					bFound = true;
-					Best = Cell;
-					BestAway = Away;
-				}
-			}
-		}
-	}
-	if (!bFound)
-	{
-		return false;
-	}
-	Proxies.Add(Best, NewProxy(Best));
-	return true;
 }
 
 int32 UDreamCityRuntimeComponent::AddPending(const int32 Budget)
@@ -640,6 +531,66 @@ int32 UDreamCityRuntimeComponent::AddPending(const int32 Budget)
 		}
 	}
 	return Added;
+}
+
+void UDreamCityRuntimeComponent::TellDrawn()
+{
+	const UDreamCityData* Source = PreparedSource.Get();
+	if (!Source || !GetWorld())
+	{
+		return;
+	}
+	// Told in a world being played alone; a cell's lots' bodies made in any.
+	const bool bPlayed = GetWorld()->IsGameWorld();
+	TSet<const UInstancedStaticMeshComponent*> Waiting;
+	for (const FPendingPieces& Each : Pending)
+	{
+		Waiting.Add(Each.Component.Get());
+	}
+	for (TPair<FIntPoint, FDreamCityRuntimeCell>& Each : Cells)
+	{
+		FDreamCityRuntimeCell& Cell = Each.Value;
+		if (Cell.bTold || (!bPlayed && Cell.bMerged) || !Cell.IsGrown() || (Streets && !Cell.bStreets))
+		{
+			continue;
+		}
+		FDreamCityDrawnCell Drawn;
+		Drawn.City = Source;
+		Drawn.Owner = this;
+		Drawn.Cell = Each.Key;
+		DreamCity::Drawn::GroupsOf(Cell.Pieces, Cell.StreetPieces, Drawn.Groups);
+		if (Drawn.Groups.ContainsByPredicate([&Waiting](const FDreamCityDrawnGroup& Group) { return Waiting.Contains(Group.Component); }))
+		{
+			continue;
+		}
+		// Its lots' merged pieces' bodies first, as a baked cell has them as it is told drawn: what is told of a piece hidden
+		// finds its collision there.
+		TArray<FDreamCityMergeGroup> Merging;
+		for (const TArray<FDreamCityCellPieces>* Groups : { &Cell.Pieces, &Cell.StreetPieces })
+		{
+			for (const FDreamCityCellPieces& Pieces : *Groups)
+			{
+				const UStaticMesh* Mesh = DreamCity::Collision::IsMerged(Pieces.Collision) ? MeshFor(Pieces.Mesh) : nullptr;
+				if (Mesh)
+				{
+					Merging.Add({ &CollisionShapes.Of(*Mesh, Pieces.Materials), Pieces.Baked, Pieces.Instances, Pieces.Lots, Pieces.Collision == EDreamCityCollision::Apart });
+				}
+			}
+		}
+		AActor* Owner = GetOwner();
+		if (!Cell.bMerged && Owner && !Merging.IsEmpty())
+		{
+			const TArray<FDreamCityLotBody> Bodies = DreamCity::Collision::MergeLots(Merging, FTransform::Identity);
+			DreamCity::Collision::SetLotCollision(*Owner, this, Cell.LotCollision, Bodies, Source->GetOutermost()->GetFName(), /*bWorldSpace=*/true);
+		}
+		Cell.bMerged = true;
+		if (!bPlayed)
+		{
+			continue;
+		}
+		Cell.bTold = true;
+		DreamCity::Drawn::TellDrawn(Drawn);
+	}
 }
 
 int32 UDreamCityRuntimeComponent::RemoveDoomed(const int32 Budget)
@@ -696,15 +647,19 @@ bool UDreamCityRuntimeComponent::DrawStreets(FDreamCityRuntimeCell& Cell)
 		Cell.Triangles += Found->Triangles;
 	}
 
-	// What the street profiles placed, an instanced mesh per mesh and materials, every piece kept as the asset has it.
-	for (const FDreamCityInstanceGroup& Group : Found->Pieces)
+	// What the street profiles placed, an instanced mesh per mesh and materials, every piece kept as the asset has it; those
+	// that move apart from the rest.
+	const auto DrawGroup = [this, &Cell](const FDreamCityInstanceGroup& Group, const bool bMoves)
 	{
 		FDreamCityCellPieces& Pieces = Cell.StreetPieces.AddDefaulted_GetRef();
 		Pieces.Mesh = Group.Mesh;
 		Pieces.Materials = Group.Materials;
 		Pieces.bDecal = Group.bDecal;
 		Pieces.Shown = Group.Shown;
-		Pieces.Component = NewPieces(Group);
+		Pieces.bMoves = bMoves;
+		Pieces.Collision = ModeOf(Group, bMoves);
+		Pieces.CullDistance = Group.CullDistance;
+		Pieces.Component = NewPieces(Group, bMoves, Pieces.Collision);
 		if (Pieces.Component)
 		{
 			Pieces.Component->AddInstances(Group.Transforms, /*bShouldReturnIndices=*/false, /*bWorldSpace=*/true);
@@ -716,6 +671,28 @@ bool UDreamCityRuntimeComponent::DrawStreets(FDreamCityRuntimeCell& Cell)
 		Pieces.Grimes = Group.Grimes;
 		Pieces.Lights = Group.Lights;
 		Pieces.Baked = Group.Transforms;
+	};
+	for (const FDreamCityInstanceGroup& Group : Found->Pieces)
+	{
+		FDreamCityInstanceGroup Still;
+		FDreamCityInstanceGroup Moving;
+		if (DreamCity::Drawn::SplitMoving(Group, PreparedMoving, Still, Moving))
+		{
+			for (const TPair<const FDreamCityInstanceGroup*, bool> Each : { TPair<const FDreamCityInstanceGroup*, bool>(&Still, false), TPair<const FDreamCityInstanceGroup*, bool>(&Moving, true) })
+			{
+				if (!Each.Key->Transforms.IsEmpty())
+				{
+					DrawGroup(*Each.Key, Each.Value);
+				}
+			}
+			continue;
+		}
+		DrawGroup(Group, false);
+	}
+	// A cell of no lots is grown once its streets are: it keeps where it draws each of its pieces that is used.
+	if (Cell.IsGrown())
+	{
+		Cell.Items = DreamCity::Interaction::CellItems(PreparedItems, Cell.Pieces, Cell.StreetPieces);
 	}
 	return true;
 }
@@ -763,11 +740,33 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 	for (const TPair<FIntPoint, TUniquePtr<FBatch>>& Batch : Batches)
 	{
 		FDreamCityRuntimeCell& Cell = Cells.FindChecked(Batch.Key);
+		// Those that move apart from the rest.
+		TArray<TPair<FDreamCityInstanceGroup, bool>> Split;
 		for (FDreamCityInstanceGroup& Group : Batch.Value->Groups)
 		{
-			FDreamCityCellPieces* Pieces = Cell.Pieces.FindByPredicate([&Group](const FDreamCityCellPieces& Each)
+			FDreamCityInstanceGroup Still;
+			FDreamCityInstanceGroup Moving;
+			if (!DreamCity::Drawn::SplitMoving(Group, PreparedMoving, Still, Moving))
 			{
-				return Each.Mesh == Group.Mesh && Each.Materials == Group.Materials && Each.bDecal == Group.bDecal && Each.Shown == Group.Shown;
+				Split.Emplace(MoveTemp(Group), false);
+				continue;
+			}
+			if (!Still.Transforms.IsEmpty())
+			{
+				Split.Emplace(MoveTemp(Still), false);
+			}
+			Split.Emplace(MoveTemp(Moving), true);
+		}
+		for (TPair<FDreamCityInstanceGroup, bool>& Made : Split)
+		{
+			const FDreamCityInstanceGroup& Group = Made.Key;
+			const bool bMoves = Made.Value;
+			const EDreamCityCollision Mode = ModeOf(Group, bMoves);
+			FDreamCityCellPieces* Pieces = Cell.Pieces.FindByPredicate([&Group, bMoves, Mode](const FDreamCityCellPieces& Each)
+			{
+				return Each.Mesh == Group.Mesh && Each.Materials == Group.Materials && Each.bDecal == Group.bDecal && Each.Shown == Group.Shown && Each.bMoves == bMoves
+					&& Each.CullDistance == Group.CullDistance
+					&& Each.Collision == Mode;
 			});
 			if (!Pieces)
 			{
@@ -776,7 +775,10 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 				Pieces->Materials = Group.Materials;
 				Pieces->bDecal = Group.bDecal;
 				Pieces->Shown = Group.Shown;
-				Pieces->Component = NewPieces(Group);
+				Pieces->bMoves = bMoves;
+				Pieces->Collision = Mode;
+				Pieces->CullDistance = Group.CullDistance;
+				Pieces->Component = NewPieces(Group, bMoves, Mode);
 				++Phases.NewComponents;
 			}
 			if (Pieces->Component)
@@ -836,6 +838,11 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 			AddSurfaces(Cell.Surfaces, *this, DreamCityDrawing::MeshOf(Batch.Value->Surfaces), Sections);
 		}
 		Lap(Phases.Surfaces);
+		// Grown, it keeps where it draws each of its pieces that is used, as a baked cell does.
+		if (Cell.IsGrown())
+		{
+			Cell.Items = DreamCity::Interaction::CellItems(PreparedItems, Cell.Pieces, Cell.StreetPieces);
+		}
 	}
 }
 
@@ -845,7 +852,6 @@ void UDreamCityRuntimeComponent::Update()
 	const double Started = FPlatformTime::Seconds();
 	int32 PlacedNow = 0;
 	bool bStreetsNow = false;
-	bool bProxyNow = false;
 	FDreamCityRuntimePhases Phases;
 	double Mark = Started;
 	// The time since the last mark, into a phase.
@@ -936,10 +942,6 @@ void UDreamCityRuntimeComponent::Update()
 
 		Lap(Phases.Streets);
 
-		// Cells too far to grow, or not grown yet, drawn as proxies.
-		bProxyNow = UpdateProxies(Points);
-		Lap(Phases.Proxies);
-
 		// The lots at the front of the queue grow on worker threads, twice as many as are placed per update.
 		const TSharedRef<const FDreamCityExpansion> Expansion = PreparedExpansion.ToSharedRef();
 		const int32 Growing = FMath::Min(Queue.Num(), LotsPerFrame * 2);
@@ -985,6 +987,7 @@ void UDreamCityRuntimeComponent::Update()
 		Lap(Phases.Add);
 		Phases.Removed = RemoveDoomed(PiecesPerFrame > 0 ? Budget - Phases.Added : MAX_int32);
 		Lap(Phases.Remove);
+		TellDrawn();
 	}
 
 	const double Seconds = FPlatformTime::Seconds() - Started;
@@ -992,8 +995,7 @@ void UDreamCityRuntimeComponent::Update()
 	Stats.LotsPlaced += PlacedNow;
 	Stats.MostLots = FMath::Max(Stats.MostLots, PlacedNow);
 	Stats.MostPieces = FMath::Max(Stats.MostPieces, Phases.Added + Phases.Removed);
-	Stats.Busy += PlacedNow > 0 || bStreetsNow || bProxyNow || Phases.Added > 0 || Phases.Removed > 0 ? 1 : 0;
-	Stats.Proxies += bProxyNow ? 1 : 0;
+	Stats.Busy += PlacedNow > 0 || bStreetsNow || Phases.Added > 0 || Phases.Removed > 0 ? 1 : 0;
 	Stats.TotalSeconds += Seconds;
 	if (Seconds > Stats.PeakSeconds)
 	{

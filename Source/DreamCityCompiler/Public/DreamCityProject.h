@@ -12,6 +12,7 @@
 #include "DreamCityGrowCache.h"
 #include "DreamCityKit.h"
 #include "DreamCityPlay.h"
+#include "DreamCityRooms.h"
 #include "DreamCitySettle.h"
 #include "DreamCityStreetProfiles.h"
 #include "DreamCityWords.h"
@@ -141,6 +142,28 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 	 *  each with how bold a word of a file face is drawn in it where it is drawn less bold (DreamCity::Words::BoldenOf), sorted:
 	 *  those the city draws in children of its own that read its atlas. Their children's names are not given yet. */
 	TArray<FDreamCityWordMaterial> WordMaterials;
+
+	/** The characters its door plates write along a line, laid out in its atlas of plates (DreamCity::Words::LayPlates): what
+	 *  the bake writes a plate with, a quad of each character's cell. A plate with a character it has no room for is written as
+	 *  triangles, the characters said (DCT4008). */
+	DreamCity::Words::FPlateAtlas Plates;
+
+	/** The materials those plates are drawn in, sorted: those the city draws in children of its own that read its atlas of
+	 *  plates. Empty where it has none. */
+	TArray<FString> PlateMaterials;
+
+	/** The raised words its lots' raised signs stand their letters up with (DreamCity::RaisedWordsOf), each word, face, way and
+	 *  look once, sorted: what the bake makes into meshes beside the city (KeepRaisedWords). No mesh yet. */
+	TArray<FDreamCityRaisedWord> RaisedWords;
+
+	/** Its shops' rooms (DreamCity::Rooms::Cut), in the order of their lots: what the bake keeps, for a room's interior to be
+	 *  furnished in near the player. */
+	TArray<FDreamCityRoom> Rooms;
+
+	/** Its life, its life block's over the library's, and its shops: a lot each with shops and a door into them, in the order
+	 *  of their lots, with what each sells and when it is open (DreamCityLife.h). */
+	FDreamCityLife Life;
+	TArray<FDreamCityShop> Shops;
 
 	/** The layout's and the expansions'. The layout's are said against the .dct, each at the statement making the first
 	 *  of the things it is about that the .dct makes (Docs/Project.md). An expansion's are said once per place in a
@@ -288,6 +311,16 @@ namespace DreamCity::Project
 	 *  OutMaterials, what they are drawn in (FDreamCityBuiltCity::WordMaterials). */
 	DREAMCITYCOMPILER_API DreamCity::Words::FAtlas LayWords(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, TArray<FDreamCityWordMaterial>* OutMaterials = nullptr);
 
+	/** The characters a built city's door plates write along a line (DreamCity::PlateTextsOf) -- of those drawn in a material
+	 *  that reads an atlas -- laid out in its atlas of plates (DreamCity::Words::LayPlates), not yet drawn; and, in OutMaterials,
+	 *  what those plates are drawn in, where it has any characters. None where the city lays no words in atlases
+	 *  (DreamCity.WordAtlas). */
+	DREAMCITYCOMPILER_API DreamCity::Words::FPlateAtlas LayPlates(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, TArray<FString>* OutMaterials = nullptr);
+
+	/** The raised words a built city's lots' raised signs stand their letters up with (DreamCity::RaisedWordsOf, by the words its
+	 *  atlas of words laid, Built.Words), each once, sorted by word, face, way and look. */
+	DREAMCITYCOMPILER_API TArray<FDreamCityRaisedWord> LayRaised(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built);
+
 	/**
 	 * Fills a city's asset from the compiled and built city: its layout, its streets and the grammars' polygons as
 	 * triangles, its kit pieces grouped by mesh, and what the street profiles placed grouped the same way, apart from
@@ -385,6 +418,24 @@ namespace DreamCity::Project
 	 * The ones the table no longer names are DreamCityEditor's to take away (DropUnusedWords). Editor only.
 	 */
 	DREAMCITYCOMPILER_API int32 KeepWordMaterials(UDreamCityData& Data);
+
+	/** A city's atlas of plates beside its asset, "<asset>_Plates", as Laid lays it out (DreamCity::Words::LayPlates), kept as
+	 *  its atlas of words is (KeepWordAtlas): the asset's PlateAtlas and PlateAtlasFingerprint. Editor only. */
+	DREAMCITYCOMPILER_API UTexture2D* KeepPlateAtlas(UDreamCityData& Data, const DreamCity::Words::FPlateAtlas& Laid);
+
+	/** A city's own children of the materials its plates are drawn in (FDreamCityExpansion::PlateMaterials), kept as its words'
+	 *  are (KeepWordMaterials), each reading its atlas of plates as its WordsAtlas. Editor only. */
+	DREAMCITYCOMPILER_API int32 KeepPlateMaterials(UDreamCityData& Data);
+
+	/**
+	 * A city's raised words' meshes beside its asset (DreamCity::Raised), each at the path its fingerprint names
+	 * (DreamCity::Raised::MeshPathOf) -- a word along a line made by its line among Shaped where it has one -- each word's Mesh
+	 * set to it: made, in Material, where it is not there yet, its package left dirty for whoever saves the city's; left as it is
+	 * where it is. A word whose face cannot be read, or that draws nothing, has none; so has every word of an asset in no package
+	 * of its own. How many it made. The ones the city no longer uses are DreamCityEditor's to take away (DropUnusedWords).
+	 * Editor only.
+	 */
+	DREAMCITYCOMPILER_API int32 KeepRaisedWords(UDreamCityData& Data, TArray<FDreamCityRaisedWord>& Words, TConstArrayView<FDreamCityShapedLine> Shaped, const FString& Material);
 
 	/** The overrides asset at a package path: the one saved there, or a new, empty one. */
 	DREAMCITYCOMPILER_API UDreamCityOverrides* LoadOrCreateOverrides(const FString& Path);

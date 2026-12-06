@@ -33,14 +33,20 @@
 
 namespace DreamCityPlayInEditorTest
 {
-	/** Where each vehicle, train and person of the play world was, by slot. */
+	/** Where each vehicle, train and person of the play world was, by slot; and when, on the play world's clock. */
 	struct FState
 	{
 		TMap<int32, FVector> Vehicles;
 		TMap<int32, double> Trains;
 		TMap<int32, FVector> People;
 		int32 Taken = 0;
+		double At = 0.0;
+		uint64 Frame = 0;
 	};
+
+	/** How long, on the machine's clock, the play world is waited for -- to come, for its first vehicles, trains and people,
+	 *  and for its own clock to run on -- before a test gives up: long, as a machine busy with other work plays slowly. */
+	constexpr double WaitAtMost = 240.0;
 
 	void Gather(UWorld& World, FState& Out)
 	{
@@ -74,6 +80,8 @@ namespace DreamCityPlayInEditorTest
 			}
 		}
 		++Out.Taken;
+		Out.At = World.GetTimeSeconds();
+		Out.Frame = GFrameCounter;
 	}
 
 	template <typename T, typename FMoved>
@@ -150,6 +158,9 @@ namespace DreamCityPlayInEditorTest
 		TOptional<FVector> BodyFrom;
 		double Furthest = 0.0;
 		double LeastUp = 1.0;
+
+		/** The play world's clock when last looked at: what is followed is counted on it, frames that played no time adding none. */
+		double LastAt = -1.0;
 	};
 
 	/** The play world's city traffic with a car of Class the traffic has made an actor; that car's slot. */
@@ -176,22 +187,56 @@ namespace DreamCityPlayInEditorTest
 	}
 }
 
-/** Takes where everything is in the play world once it has one; the first snapshot into Before, the next into After. */
-DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FDreamCityTakePlayState, DreamCityPlayInEditorTest::FState*, State, FAutomationTestBase*, Test);
+/** Takes where everything is in the play world once it has one -- and, bFirst, once its first vehicles, trains and people
+ *  are out, or 30 s of its own clock have gone by: what is taken before anything is out has nothing to have moved. The first
+ *  snapshot into Before, the next into After. */
+DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FDreamCityTakePlayState, DreamCityPlayInEditorTest::FState*, State, bool, bFirst, FAutomationTestBase*, Test);
+
 bool FDreamCityTakePlayState::Update()
 {
+	using namespace DreamCityPlayInEditorTest;
 	UWorld* Play = GEditor ? GEditor->PlayWorld.Get() : nullptr;
+	const bool bLate = FPlatformTime::Seconds() - StartTime > WaitAtMost;
 	if (!Play)
 	{
-		if (FPlatformTime::Seconds() - StartTime > 60.0)
+		if (bLate)
 		{
-			Test->AddError(TEXT("no play world after a minute"));
+			Test->AddError(FString::Printf(TEXT("no play world after %.0f s"), WaitAtMost));
 			return true;
 		}
 		return false;
 	}
-	DreamCityPlayInEditorTest::Gather(*Play, *State);
+	FState Now;
+	Gather(*Play, Now);
+	const bool bOut = !Now.Vehicles.IsEmpty() && !Now.Trains.IsEmpty() && !Now.People.IsEmpty();
+	if (bFirst && !bOut && Play->GetTimeSeconds() < 30.0 && !bLate)
+	{
+		return false;
+	}
+	const int32 Taken = State->Taken;
+	*State = MoveTemp(Now);
+	State->Taken = Taken + 1;
 	return true;
+}
+
+/** Waits for the play world's own clock to run Seconds on from Since's snapshot: what a busy machine plays slower, it waits the
+ *  longer for, as its frames come fewer. */
+DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FDreamCityWaitPlayTime, DreamCityPlayInEditorTest::FState*, Since, double, Seconds, FAutomationTestBase*, Test);
+
+bool FDreamCityWaitPlayTime::Update()
+{
+	using namespace DreamCityPlayInEditorTest;
+	const UWorld* Play = GEditor ? GEditor->PlayWorld.Get() : nullptr;
+	if (Play && Play->GetTimeSeconds() - Since->At >= Seconds)
+	{
+		return true;
+	}
+	if (FPlatformTime::Seconds() - StartTime > WaitAtMost)
+	{
+		Test->AddError(FString::Printf(TEXT("the play world's clock ran %.1f s of %.0f in %.0f s"), Play ? Play->GetTimeSeconds() - Since->At : 0.0, Seconds, WaitAtMost));
+		return true;
+	}
+	return false;
 }
 
 DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FDreamCityCheckPlayState, DreamCityPlayInEditorTest::FState*, Before, DreamCityPlayInEditorTest::FState*, After, FAutomationTestBase*, Test);
@@ -201,8 +246,9 @@ bool FDreamCityCheckPlayState::Update()
 	const int32 Cars = CountMoved(Before->Vehicles, After->Vehicles, [](const FVector& A, const FVector& B) { return FVector::Dist(A, B) > 100.0; });
 	const int32 Trains = CountMoved(Before->Trains, After->Trains, [](const double A, const double B) { return FMath::Abs(A - B) > 100.0; });
 	const int32 People = CountMoved(Before->People, After->People, [](const FVector& A, const FVector& B) { return FVector::Dist(A, B) > 50.0; });
-	Test->AddInfo(FString::Printf(TEXT("vehicles %d (%d moved), trains %d (%d moved), people %d (%d moved)"),
-		After->Vehicles.Num(), Cars, After->Trains.Num(), Trains, After->People.Num(), People));
+	// How far the play ran between the two looks: a play stalled -- loading, streaming, compiling shaders -- says so here.
+	Test->AddInfo(FString::Printf(TEXT("vehicles %d (%d moved), trains %d (%d moved), people %d (%d moved), over %.1f s of play in %llu frames"),
+		After->Vehicles.Num(), Cars, After->Trains.Num(), Trains, After->People.Num(), People, After->At - Before->At, After->Frame - Before->Frame));
 	Test->TestTrue(TEXT("both snapshots taken in the play world"), Before->Taken == 1 && After->Taken == 1);
 	Test->TestTrue(TEXT("vehicles on the roads, and moving"), After->Vehicles.Num() > 0 && Cars > 0);
 	Test->TestTrue(TEXT("trains on the lines, and moving"), After->Trains.Num() > 0 && Trains > 0);
@@ -242,9 +288,9 @@ bool FDreamCityPlayInEditorTest::RunTest(const FString& Parameters)
 	FState* Before = new FState();
 	FState* After = new FState();
 	ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
-	ADD_LATENT_AUTOMATION_COMMAND(FDreamCityTakePlayState(Before, this));
-	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(8.0f));
-	ADD_LATENT_AUTOMATION_COMMAND(FDreamCityTakePlayState(After, this));
+	ADD_LATENT_AUTOMATION_COMMAND(FDreamCityTakePlayState(Before, true, this));
+	ADD_LATENT_AUTOMATION_COMMAND(FDreamCityWaitPlayTime(Before, 8.0, this));
+	ADD_LATENT_AUTOMATION_COMMAND(FDreamCityTakePlayState(After, false, this));
 	ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
 	ADD_LATENT_AUTOMATION_COMMAND(FDreamCityCheckPlayState(Before, After, this));
 	return true;
@@ -268,9 +314,9 @@ bool FDreamCityFollowCar::Update()
 		Traffic = Pawn ? CarOf(*Play, Class, Slot) : nullptr;
 		if (!Traffic)
 		{
-			if (FPlatformTime::Seconds() - StartTime > 60.0)
+			if (FPlatformTime::Seconds() - StartTime > WaitAtMost)
 			{
-				Test->AddError(TEXT("no car of the traffic's an actor going along within a minute of play"));
+				Test->AddError(FString::Printf(TEXT("no car of the traffic's an actor going along within %.0f s of play"), WaitAtMost));
 				return true;
 			}
 			if (!Pawn)
@@ -305,7 +351,14 @@ bool FDreamCityFollowCar::Update()
 	const FVector View = Frame.GetLocation() + Frame.GetUnitAxis(EAxis::Y) * 800.0 + FVector(0.0, 0.0, 300.0);
 	Pawn->SetActorLocation(View, false, nullptr, ETeleportType::TeleportPhysics);
 	Player->SetControlRotation((Frame.GetLocation() - View).Rotation());
-	const double Step = Play->GetDeltaSeconds();
+	// By the play world's own clock: a world not ticking keeps its last step, which counted each frame would follow nothing.
+	const double Step = Followed->LastAt < 0.0 ? 0.0 : Play->GetTimeSeconds() - Followed->LastAt;
+	Followed->LastAt = Play->GetTimeSeconds();
+	if (FPlatformTime::Seconds() - StartTime > WaitAtMost)
+	{
+		Test->AddError(FString::Printf(TEXT("the play world's clock ran %.1f s of %.0f following a car in %.0f s"), Followed->Followed, Seconds, WaitAtMost));
+		return true;
+	}
 	Followed->Followed += Step;
 	if (Traffic->GetVehicleMode(Followed->Slot) == EDreamCityVehicleMode::Physics)
 	{

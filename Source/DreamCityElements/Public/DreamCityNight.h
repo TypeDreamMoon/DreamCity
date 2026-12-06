@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
 #include "DreamCityGrammarIR.h"
+#include "DreamCityId.h"
 #include "DreamCityKit.h"
 #include "DreamCityNightLight.h"
 #include "Engine/EngineTypes.h"
@@ -51,6 +52,12 @@ public:
 
 	/** Sets the hour, the clock running on from it: where the level's sun or the city's night says what time it is. */
 	virtual void SetClockHour(double Hour) = 0;
+
+	/** Whether the clock follows a game's time source: then the night goes by the clock, not by the level's sun. */
+	virtual bool IsClockDriven() const
+	{
+		return false;
+	}
 };
 
 namespace DreamCity::Night
@@ -113,9 +120,23 @@ namespace DreamCity::Night
 	DREAMCITYELEMENTS_API float WindowShare(float Use, double Hour);
 	DREAMCITYELEMENTS_API float OvertimeShare(double Hour);
 
-	/** Whether a window of Light (FDreamCityGrammarInstance::Light), Rise cm over its building's foot, is lit at Hour, as the
-	 *  materials light it; false for no window. */
+	/**
+	 * Whether a window of Light (FDreamCityGrammarInstance::Light), Rise cm over its building's foot, is lit at Hour, as the
+	 * materials light it (Life.md, Windows and signs); false for no window.
+	 * - A home's by its household, Light.Z (DreamCity::Windows::HouseholdOf): the routine it keeps drawn from it by the library's
+	 *   shares, and lit while that routine has it at home with its lights on (RoutineHomeShare), every window of it at once.
+	 * - A shop's front whose Light.Z is its shop's hours (DreamCity::Life::HoursCode, 1 and up): all of it while the shop is open,
+	 *   and a tenth of the shut ones', by its building's random; one whose Light.Z is under 1, a city baked before, as the table.
+	 * - A shop's sign that keeps its shop's hours (Light.X 0, Light.Z its hours): lit while the shop is open, and half of them
+	 *   all night, by Light.Y.
+	 * - Any other window as the table has it.
+	 */
 	DREAMCITYELEMENTS_API bool WindowLit(const FVector3f& Light, float Rise, double Hour);
+
+	/** The library's routines' shares, Worker, Student, Idler, Staff, Nightowl, NightShift, as a home's windows go by them; and
+	 *  the share of the homes of each whose lights are on at Hour. */
+	DREAMCITYELEMENTS_API TConstArrayView<float> RoutineShares();
+	DREAMCITYELEMENTS_API float RoutineHomeShare(int32 Routine, double Hour);
 
 	/** The colour it is lit in, linear: warm in a home, nearly white in a shop, cool in an office, as its building's random
 	 *  leans; white for no window. */
@@ -126,6 +147,11 @@ namespace DreamCity::Night
 	 *  NightColour for no window. */
 	DREAMCITYELEMENTS_API FString WindowLitCode();
 	DREAMCITYELEMENTS_API FString WindowColourCode();
+
+	/** A home's household's random as material code, for a Custom node (DreamCity::Windows::HouseholdRandom, the formula there):
+	 *  inputs BuildingRandom, Rise and Location (float3, the city's, cm); returns it. In floats where the CPU's divides in
+	 *  doubles: the same but a window on the very line between two floors or two 8 m of the plan. */
+	DREAMCITYELEMENTS_API FString HouseholdCode();
 
 	/** The light a spot light of Candelas sends out, lumens: full within InnerDegrees of its axis, fading as the engine fades
 	 *  it -- the square of how far between the two cones' cosines -- to none at OuterDegrees: 2 pi (1 - cos inner + (cos inner
@@ -323,6 +349,14 @@ public:
 	const TArray<FDreamCityLampLight>& StreetLightLooks() const { return LightLooks; }
 	const TArray<FDreamCityLampLight>& ShopLightLooks() const { return ShopLooks; }
 
+	/** Puts a light point of the city's off -- its lamp knocked over -- or on again, by its identity: no light stands at it while
+	 *  it is off, from the lights' next move on. */
+	void SetPointOff(const FDreamCityId& Point, bool bOff);
+	bool IsPointOff(const FDreamCityId& Point) const
+	{
+		return OffPoints.Contains(Point);
+	}
+
 	/** Whether the lights were last moved lit with MegaLights, asked not to, asked to where the renderer could not, or turned
 	 *  off by the level; and the level's volume that turned them off, by its actor's name and its own. */
 	EDreamCityMegaLights MegaLightsLit() const { return MegaLit; }
@@ -389,6 +423,14 @@ private:
 	TArray<FVector> ShopFronts;
 	TArray<FDreamCityLampLight> LightLooks;
 	TArray<FDreamCityLampLight> ShopLooks;
+
+	/** The points each of Lights and ShopFronts is, by the same index; and those off. */
+	TArray<FDreamCityId> LightIds;
+	TArray<FDreamCityId> ShopIds;
+	TSet<FDreamCityId> OffPoints;
+
+	/** The lot each of ShopFronts lights the front of: its shop gives it light only while open (DreamCity::Life::IsOpen). */
+	TArray<FDreamCityId> ShopLots;
 	int32 Shown = 0;
 	int32 ShopsShown = 0;
 	int32 ShadowsShown = 0;

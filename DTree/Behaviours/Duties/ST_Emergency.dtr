@@ -1,0 +1,16 @@
+// An emergency vehicle (Traffic.md, Emergency): sent somewhere, it drives there with its siren on -- the way made for it --
+// pulls over nearest it and stands as long as it was sent for, its lamps on and its siren off; then it goes, the first step no
+// player sees it.
+StateTree(Name="Behaviours/Duties/ST_Emergency", Root="Plugin.DreamCity", Schema=Vehicle)
+{
+    State Root {
+        -> Root
+
+        State Answering {
+            if OnCall
+            do Siren, StopAt(Call = true)
+            -> Gone on Failed
+        }
+        State Gone { do Leave }
+    }
+}

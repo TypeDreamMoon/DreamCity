@@ -26,6 +26,7 @@
 #include "DreamCityPlay.h"
 #include "DreamCityPolygon.h"
 #include "DreamCityRoadSurface.h"
+#include "DreamCityStreetNames.h"
 #include "DreamCitySettle.h"
 #include "DreamCitySkybridges.h"
 #include "DreamCityTerrain.h"
@@ -44,6 +45,20 @@ namespace DreamCityProjectWords
 		TEXT("Lay out a city's signs' and ads' words in its atlas of words (City.md, The atlas of words); false writes them all as triangles, as a city baked before atlases."));
 	TAutoConsoleVariable<bool> CVarShapeWords(TEXT("DreamCity.ShapeWords"), true,
 		TEXT("Shape a city's signs' and ads' words along a line as the engine writes text (City.md, The atlas of words): kerned, a ligature's characters one glyph; false writes them by their glyphs' own advances, as a city baked before."));
+
+	/** Whether Material reads its words from an atlas (DreamCity::Words::AtlasParameter), as Known remembers: one that does not,
+	 *  a project's own, would draw a quad of a cell whole. A material not found is taken to. */
+	bool ReadsAtlas(const FString& Material, TMap<FString, bool>& Known)
+	{
+		if (const bool* Found = Known.Find(Material))
+		{
+			return *Found;
+		}
+		const UMaterialInterface* Loaded = LoadObject<UMaterialInterface>(nullptr, *DreamCity::ObjectPathOf(Material), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		UTexture* Atlas = nullptr;
+		const bool bReads = !Loaded || Loaded->GetTextureParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::AtlasParameter), Atlas);
+		return Known.Add(Material, bReads);
+	}
 }
 
 namespace DreamCityProjectPrivate
@@ -352,6 +367,8 @@ namespace DreamCityProjectPrivate
 		Fingerprint.Put(Lot.Fields);
 		Fingerprint.Put(Lot.Use);
 		Fingerprint.Put(Lot.Story);
+		// Not its Address: a lot is numbered once its building's doors meet their streets, after it has grown, and no grammar
+		// reads it.
 		Fingerprint.Put(Grammar);
 		Fingerprint.Put(bOffline);
 		return Fingerprint.Finish();
@@ -1440,6 +1457,12 @@ namespace DreamCity::Project
 					FString::Printf(TEXT("%s is an adverts table, which a city names as its Adverts; a district, a landmark or a wall names a grammar"), *Name.ToString()),
 					NamedAt[Name]);
 			}
+			else if (Grammar->bNames)
+			{
+				Report(Out.Diagnostics, NamesNotFound, EDreamCityDiagnosticSeverity::Error, File,
+					FString::Printf(TEXT("%s is a names table, which a city or a district names as its Names; a district, a landmark or a wall names a grammar"), *Name.ToString()),
+					NamedAt[Name]);
+			}
 			else if (Grammar->bYard)
 			{
 				Report(Out.Diagnostics, NotAYardGrammar, EDreamCityDiagnosticSeverity::Error, File,
@@ -1488,6 +1511,52 @@ namespace DreamCity::Project
 					Report(Out.Diagnostics, SettleNotFound, EDreamCityDiagnosticSeverity::Warning, File,
 						FString::Printf(TEXT("settle table %s declares no limit %s: nothing holds it"), *Name.ToString(), *Each), Out.Definition.SettlePosition);
 				}
+			}
+		}
+
+		// The names tables the city and its districts name their streets from, and the classes of road a table names the city does
+		// not declare.
+		{
+			TSet<FName> Classes;
+			for (const FDreamCityRoadClass& Class : Out.Definition.Classes)
+			{
+				Classes.Add(Class.Name);
+			}
+			TSet<FName> Checked;
+			const auto CheckNames = [&Out, &File, &Classes, &Checked](const FName Name, const FDreamCitySourcePosition& At)
+			{
+				if (Name.IsNone())
+				{
+					return;
+				}
+				const FDreamCityGrammarIR* Table = Out.Grammars.Find(Name);
+				if (!Table || !Table->bNames)
+				{
+					Report(Out.Diagnostics, NamesNotFound, EDreamCityDiagnosticSeverity::Error, File, !Table
+						? FString::Printf(TEXT("no import holds names table %s: the streets it would name have only the names their roads' Titles and the streets block give them"), *Name.ToString())
+						: FString::Printf(TEXT("%s is not a names table: the streets it would name have only the names their roads' Titles and the streets block give them"), *Name.ToString()),
+						At);
+					return;
+				}
+				if (Checked.Contains(Name))
+				{
+					return;
+				}
+				Checked.Add(Name);
+				for (const TPair<FName, FString>& Format : Table->Names.Formats)
+				{
+					if (!Classes.Contains(Format.Key))
+					{
+						Report(Out.Diagnostics, NamesClassUnknown, EDreamCityDiagnosticSeverity::Warning, File,
+							FString::Printf(TEXT("names table %s names the streets of class %s, which the city does not declare: it names none"), *Name.ToString(), *Format.Key.ToString()),
+							At);
+					}
+				}
+			};
+			CheckNames(Out.Definition.Names, Out.Definition.NamesPosition);
+			for (const FDreamCityDistrictRules& District : Out.Definition.Districts)
+			{
+				CheckNames(District.Names, District.NamesPosition);
 			}
 		}
 
@@ -1918,6 +1987,18 @@ namespace DreamCity::Project
 				Settle && Settle->bSettle ? &Settle->Settle : nullptr);
 		}
 
+		// Where the city numbers its streets from, chained from there: the same streets, each starting at its end nearer it.
+		if (City.Definition.bAddressFrom)
+		{
+			Out.Layout.NamedStreets = DreamCity::NamedStreets::Chain(Out.Layout.Network, false, nullptr, City.Definition.AddressFrom);
+		}
+		// The streets' names, once the lots say which district each street fronts (City.md, Streets and names); and on their plates
+		// and ways out, as a title drawn by hand is.
+		DreamCity::StreetNames::Name(City, Out.Layout, Out.Diagnostics);
+		DreamCity::StreetNames::TitleParents(Out.Layout);
+		// The stops the city gives no title, called by their streets as the names tables say.
+		DreamCity::StreetNames::NameStops(City, Out.Layout);
+
 		// The stations the city has, for those moved by hand that it no longer has to be said.
 		TSet<FDreamCityId> StationsMade;
 		for (const FDreamCityStation& Station : Out.Layout.Transit.Stations)
@@ -2140,6 +2221,160 @@ namespace DreamCity::Project
 			// And how many open onto each side of each street, for the profiles to read.
 			Out.Layout.StreetDoors = DreamCity::Doors::Count(Out.Layout);
 		}
+		// The doors' addresses, now that each meets its street (City.md, Addresses).
+		{
+			TArray<DreamCity::Addresses::FCrowded> Crowded;
+			DreamCity::Addresses::Number(Out.Layout, &Crowded);
+			for (const DreamCity::Addresses::FCrowded& Each : Crowded)
+			{
+				const FDreamCityNamedStreet& Street = Out.Layout.NamedStreets[Each.Street];
+				FDreamCityDiagnostic& Said = Out.Diagnostics.AddDefaulted_GetRef();
+				Said.Code = DreamCity::DctCodes::NumbersCrowded;
+				Said.Severity = EDreamCityDiagnosticSeverity::Warning;
+				Said.File = City.File;
+				Said.Message = FString::Printf(TEXT("%d doors on one side of street %s share the number %d: a Step narrower than %.0f m numbers them apart"),
+					Each.Doors, Street.Name.IsEmpty() ? *Street.Id.ToString() : *FString::Printf(TEXT("\"%s\" (%s)"), *Street.Name, *Street.Id.ToString()), Each.Number,
+					Street.Numbering.Step / 100.0);
+				Said.Ids.Add(Street.Id);
+			}
+		}
+		// Each shop's room (City.md, Rooms): the front of its ground floor, cut from what its building's grammar marked with
+		// interior() -- or its footprint -- from its main door in, as deep as what it sells has it. Shops whose grammars mark none
+		// said once, counting them.
+		{
+			const FDreamCityGrammarIR* BrandsGrammar = City.Definition.Brands.IsNone() ? nullptr : City.Grammars.Find(City.Definition.Brands);
+			const TConstArrayView<FDreamCityBrand> Brands = BrandsGrammar && BrandsGrammar->bBrands ? TConstArrayView<FDreamCityBrand>(BrandsGrammar->Brands) : TConstArrayView<FDreamCityBrand>();
+			TMap<FDreamCityId, const TArray<TPair<FName, double>>*> ShopsOf;
+			for (const FDreamCityDistrictRules& District : City.Definition.Districts)
+			{
+				if (!District.Shops.IsEmpty())
+				{
+					ShopsOf.Add(DreamCity::DistrictId(Out.Layout.City, District.Name), &District.Shops);
+				}
+			}
+			const TMap<FDreamCityId, TArray<int32>> DoorsByLot = DreamCity::DoorsByLot(Out.Layout.Network, Out.Layout.Connections);
+			// The city's life over the library's; and the name of each district, for its shops' hours.
+			Out.Life = DreamCity::Life::LibraryDefault();
+			DreamCity::Life::Over(Out.Life, City.Definition.Life);
+			TMap<FDreamCityId, FName> DistrictNames;
+			for (const FDreamCityDistrictRules& District : City.Definition.Districts)
+			{
+				DistrictNames.Add(DreamCity::DistrictId(Out.Layout.City, District.Name), District.Name);
+			}
+			// Hours the city gives a category none of its brands sells: no shop keeps them.
+			if (!Brands.IsEmpty())
+			{
+				TSet<FName> Sold;
+				for (const FDreamCityBrand& Brand : Brands)
+				{
+					Sold.Add(Brand.Category);
+				}
+				for (const FDreamCityOpenHours& Hours : City.Definition.Life.Hours)
+				{
+					if (!Sold.Contains(Hours.Category) && Hours.Category != DreamCity::Life::Retail)
+					{
+						FDreamCityDiagnostic& Said = Out.Diagnostics.AddDefaulted_GetRef();
+						Said.Code = DreamCity::DctCodes::LifeHoursUnsold;
+						Said.Severity = EDreamCityDiagnosticSeverity::Warning;
+						Said.File = City.File;
+						Said.Message = FString::Printf(TEXT("the life block gives %s its hours, but none of the city's brands sells it: no shop keeps them"), *Hours.Category.ToString());
+					}
+				}
+			}
+			TArray<FDreamCityId> Guessed;
+			for (int32 Index = 0; Index < Out.Layout.Lots.Num() && Index < Out.Buildings.Num(); ++Index)
+			{
+				const FDreamCityLot& Lot = Out.Layout.Lots[Index];
+				const TArray<int32>* Doors = DoorsByLot.Find(Lot.Id);
+				if (Lot.Values.FindRef(DreamCity::LotValues::Shops) <= 0.0 || !Doors)
+				{
+					continue;
+				}
+				const FName Category = DreamCity::Brands::CategoryOf(Lot, Brands, [&ShopsOf](const FDreamCityLot& Of)
+				{
+					const TArray<TPair<FName, double>>* const* Found = ShopsOf.Find(Of.District);
+					return Found ? *Found : nullptr;
+				});
+				// Its shop: what it sells, when it is open -- its category's hours in its district, a little late as its seed says
+				// -- and its doors into it, the main door first.
+				FDreamCityShop Shop;
+				Shop.Shop.Lot = Lot.Id;
+				Shop.Seed = DreamCity::Life::ShopSeed(Shop.Shop);
+				Shop.Category = Category;
+				const FDreamCityOpenHours* Hours = DreamCity::Life::HoursOf(Out.Life, Category, DistrictNames.FindRef(Lot.District));
+				Shop.Hours = Hours ? DreamCity::Life::HoursCode(Hours->Spans, DreamCity::Life::LateQuarters(Shop.Seed)) : 0;
+				for (const int32 Door : *Doors)
+				{
+					if (Out.Layout.Connections.IsValidIndex(Door) && Out.Layout.Connections[Door].Door == EDreamCityDoorKind::Shop)
+					{
+						Shop.Doors.Add(Door);
+					}
+				}
+				if (!Shop.Doors.IsEmpty())
+				{
+					DreamCity::Life::StampHours(Out.Buildings[Index].Instances, Shop.Hours, Lot.Id);
+					Out.Shops.Add(MoveTemp(Shop));
+				}
+				const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Lot.Grammar);
+				const FDreamCityKit* Kit = Grammar ? City.Kits.Find(Grammar->Kit) : nullptr;
+				FDreamCityRoom Room;
+				if (DreamCity::Rooms::Cut(Lot, Out.Buildings[Index], Kit, Out.Layout.Connections, *Doors, Category, Room))
+				{
+					if (Room.bFallback)
+					{
+						Guessed.Add(Lot.Id);
+					}
+					// Furnished by the city's room grammar of what its shop sells, else its GenericShop.
+					for (const FName Name : { Category, DreamCity::Rooms::GenericShop })
+					{
+						const FDreamCityGrammarIR* Furnishing = Name.IsNone() ? nullptr : City.Grammars.Find(Name);
+						if (Furnishing && Furnishing->bRoom)
+						{
+							Room.Grammar = Name;
+							break;
+						}
+					}
+					Out.Rooms.Add(MoveTemp(Room));
+				}
+			}
+			if (!Guessed.IsEmpty())
+			{
+				FDreamCityDiagnostic& Said = Out.Diagnostics.AddDefaulted_GetRef();
+				Said.Code = DreamCity::DctCodes::RoomsGuessed;
+				Said.Severity = EDreamCityDiagnosticSeverity::Info;
+				Said.File = City.File;
+				Said.Message = FString::Printf(TEXT("%d shops' rooms are cut from their buildings' footprints, %.0f cm high: their grammars mark no room with interior()"),
+					Guessed.Num(), DreamCity::GrammarIR::RoomHeight);
+				Said.Ids = MoveTemp(Guessed);
+			}
+			// Pieces shown by their shop's hours on a lot with no shop -- no door into one -- keep none: a shutter stays rolled
+			// up, what is out while a shop is open stays out (Life.md, Shutters).
+			TSet<FDreamCityId> WithShops;
+			for (const FDreamCityShop& Shop : Out.Shops)
+			{
+				WithShops.Add(Shop.Shop.Lot);
+			}
+			TArray<FDreamCityId> Astray;
+			for (int32 Index = 0; Index < Out.Layout.Lots.Num() && Index < Out.Buildings.Num(); ++Index)
+			{
+				const FDreamCityLot& Lot = Out.Layout.Lots[Index];
+				if (!WithShops.Contains(Lot.Id) && Out.Buildings[Index].Instances.ContainsByPredicate([](const FDreamCityGrammarInstance& Instance)
+					{ return Instance.Shown == EDreamCityShown::Closed || Instance.Shown == EDreamCityShown::Open; }))
+				{
+					Astray.Add(Lot.Id);
+				}
+			}
+			if (!Astray.IsEmpty())
+			{
+				FDreamCityDiagnostic& Said = Out.Diagnostics.AddDefaulted_GetRef();
+				Said.Code = DreamCity::DctCodes::LifeShownNoShop;
+				Said.Severity = EDreamCityDiagnosticSeverity::Warning;
+				Said.File = City.File;
+				Said.Message = FString::Printf(TEXT("%d lots have pieces shown while their shop is shut or open (Shown = Closed, Open) but no shop, no door into one: "
+					"their shutters stay rolled up"), Astray.Num());
+				Said.Ids = MoveTemp(Astray);
+			}
+		}
 		// The ground round the buildings where zoning dresses it (DreamCityYards.h): each lot's yards and ways out, with the yard
 		// grammar its district, a zone over it or its landmark names, and each block's land no lot holds, with its block's. A lot
 		// let go of is the hands' now, all of it.
@@ -2255,6 +2490,29 @@ namespace DreamCity::Project
 			Out.Settled = DreamCity::Settle(Out.Streets, Out.Layout, Settling, SlotOf);
 			DreamCity::Play::CountCover(Out.Streets, City.Definition.Rules, Out.Played);
 			DreamCity::Play::Lower(Out.Streets, City.Definition.Rules, SlotOf, Out.Played);
+			// The buildings' pieces to carry that stand in the dressing as it stands now left out of them: the two were laid
+			// apart and neither saw the other (City.md, Settling).
+			{
+				TArray<FDreamCityId> LotIds;
+				LotIds.Reserve(Out.Layout.Lots.Num());
+				for (const FDreamCityLot& Lot : Out.Layout.Lots)
+				{
+					LotIds.Add(Lot.Id);
+				}
+				const auto BuildingSlotOf = [&City, &Out](const int32 Building, const FName Slot) -> const FDreamCityKitSlot*
+				{
+					const FDreamCityGrammarIR* Grammar = Out.Layout.Lots.IsValidIndex(Building) ? City.Grammars.Find(Out.Layout.Lots[Building].Grammar) : nullptr;
+					const FDreamCityKit* Kit = Grammar ? City.Kits.Find(Grammar->Kit) : nullptr;
+					const int32 Index = Kit ? Kit->FindSlot(Slot) : INDEX_NONE;
+					return Index != INDEX_NONE ? &Kit->Slots[Index] : nullptr;
+				};
+				DreamCity::SettleCarried(Out.Buildings, LotIds, Out.Streets, BuildingSlotOf, SlotOf, Out.Settled);
+				for (const FDreamCitySettleCarried& Each : Out.Settled.Carried)
+				{
+					UE_LOG(LogDreamCity, Log, TEXT("A piece to carry of lot %s at %s left out: it stood %s %s %s"), *Each.Lot.ToString(), *Each.At.ToCompactString(),
+						Each.bDoor ? TEXT("in the way of the point") : TEXT("in the dressing's"), *Each.OtherSlot.ToString(), *Each.Other.ToString());
+				}
+			}
 			for (int32 Index = 0; Index < City.Definition.Rules.Num(); ++Index)
 			{
 				const FDreamCityPlayRule& Rule = City.Definition.Rules[Index];
@@ -2575,16 +2833,35 @@ namespace DreamCity::Project
 			Bad.Message = FString::Printf(TEXT("%d of the city's words in a font file cannot be written: a file face's words are drawn from the atlas alone, every character of them its own: %s"),
 				Unwritten.Num(), *FString::Join(Unwritten, TEXT(", ")));
 		}
+
+		// Its raised signs' words, each of its look once: made into meshes beside the city when it is baked.
+		Out.RaisedWords = LayRaised(City, Out);
+
+		// The characters its door plates write, each drawn once in its atlas of plates; those it has no room for said once, at
+		// its Names, the plates with them written as triangles.
+		Out.Plates = LayPlates(City, Out, &Out.PlateMaterials);
+		if (!Out.Plates.Left.IsEmpty())
+		{
+			FDreamCityDiagnostic& Left = Out.Diagnostics.AddDefaulted_GetRef();
+			Left.Code = DreamCity::DctCodes::PlatesLeft;
+			Left.Severity = EDreamCityDiagnosticSeverity::Warning;
+			Left.File = City.File;
+			Left.Line = City.Definition.NamesPosition.Line;
+			Left.Column = City.Definition.NamesPosition.Column;
+			Left.Count = Out.Plates.Left.Num();
+			Left.Message = FString::Printf(TEXT("the city's atlas of plates holds %d characters; the door plates with any of %d more are written as triangles: %s"),
+				DreamCity::Words::MostPlateGlyphs, Out.Plates.Left.Num(), *FString::Join(Out.Plates.Left, TEXT(" ")));
+		}
 		return Out;
 	}
 
 	TArray<FDreamCitySignWords> SignWordsOf(const FDreamCityCompiledCity& City, const FDreamCityLayout& Layout)
 	{
 		TArray<FDreamCitySignWords> SignWords;
-		// The city's, and each district's that says any of its signs' words, face or colour.
-		const auto Add = [&SignWords](const FDreamCityId& District, const TArray<FString>& Words, const FString& Font, const TOptional<FColor>& Ink)
+		// The city's, and each district's that says any of its signs' words, face or colour, or whether they are raised.
+		const auto Add = [&SignWords](const FDreamCityId& District, const TArray<FString>& Words, const FString& Font, const TOptional<FColor>& Ink, const TOptional<bool>& Raised)
 		{
-			if (Words.IsEmpty() && Font.IsEmpty() && !Ink.IsSet())
+			if (Words.IsEmpty() && Font.IsEmpty() && !Ink.IsSet() && !Raised.IsSet())
 			{
 				return;
 			}
@@ -2594,11 +2871,15 @@ namespace DreamCity::Project
 			Each.Font = Font;
 			Each.bInk = Ink.IsSet();
 			Each.Ink = Ink.Get(FColor::White);
+			Each.bRaisedSaid = Raised.IsSet();
+			Each.bRaised = Raised.Get(false);
 		};
-		Add(FDreamCityId(), City.Definition.SignWords, City.Definition.SignFont, City.Definition.SignInk);
+		// The city says only where it raises them: one that does not reads as a city made before.
+		Add(FDreamCityId(), City.Definition.SignWords, City.Definition.SignFont, City.Definition.SignInk,
+			City.Definition.bRaisedSigns ? TOptional<bool>(true) : TOptional<bool>());
 		for (const FDreamCityDistrictRules& District : City.Definition.Districts)
 		{
-			Add(DreamCity::DistrictId(Layout.City, District.Name), District.SignWords, District.SignFont, District.SignInk);
+			Add(DreamCity::DistrictId(Layout.City, District.Name), District.SignWords, District.SignFont, District.SignInk, District.RaisedSigns);
 		}
 		return SignWords;
 	}
@@ -2662,20 +2943,9 @@ namespace DreamCity::Project
 			DreamCity::DressingSignWordsOf(Built.Layout, Street, SignWords, Brands, SignsWords, &Signs[Index]);
 			DreamCity::Adverts::WordsOf(Street.Output.Points, nullptr, Tables, Brands, Each[Index], &Pictures[Index], &Texts[Index]);
 		});
-		// A sign's word only where its material reads words from an atlas (DreamCity::Words::AtlasParameter): one that does
-		// not, a project's own, would draw its quad whole. A material not found is taken to.
+		// A sign's word only where its material reads words from an atlas.
 		TMap<FString, bool> Reads;
-		const auto ReadsWords = [&Reads](const FString& Material)
-		{
-			if (const bool* Known = Reads.Find(Material))
-			{
-				return *Known;
-			}
-			const UMaterialInterface* Loaded = LoadObject<UMaterialInterface>(nullptr, *DreamCity::ObjectPathOf(Material), nullptr, LOAD_NoWarn | LOAD_Quiet);
-			UTexture* Atlas = nullptr;
-			const bool bReads = !Loaded || Loaded->GetTextureParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::AtlasParameter), Atlas);
-			return Reads.Add(Material, bReads);
-		};
+		const auto ReadsWords = [&Reads](const FString& Material) { return DreamCityProjectWords::ReadsAtlas(Material, Reads); };
 		// Every word along a line its signs and ads write, once each, shaped here, on the game thread, as the engine writes text:
 		// those the atlas lays and those written as triangles alike, sorted, so the bake writes the same whatever runs it.
 		TArray<FDreamCityShapedLine> Shaped;
@@ -2734,7 +3004,7 @@ namespace DreamCity::Project
 		if (OutMaterials)
 		{
 			// Each material, and each less bold a file face's dense words are drawn in it (DreamCity::Words::BoldenOf).
-			TSet<TPair<FString, float>> Materials;
+			TSet<TTuple<FString, float, bool>> Materials;
 			for (int32 Index = 0; Index < Each.Num() && !Laid.Cells.IsEmpty(); ++Index)
 			{
 				for (const TPair<FWord, FString>& Sign : Signs[Index])
@@ -2742,29 +3012,147 @@ namespace DreamCity::Project
 					const FDreamCityWordCell* Cell = ReadsWords(Sign.Value) ? DreamCity::Words::Find(Laid.Cells, Sign.Key) : nullptr;
 					if (Cell)
 					{
-						Materials.Add({ Sign.Value, DreamCity::Words::BoldenOf(*Cell) });
+						Materials.Add({ Sign.Value, DreamCity::Words::BoldenOf(*Cell), false });
 					}
 				}
 				for (const FString& Picture : Pictures[Index])
 				{
-					Materials.Add({ Picture, -1.0f });
+					Materials.Add({ Picture, -1.0f, false });
 				}
 				for (const TPair<FWord, FString>& Text : Texts[Index])
 				{
 					if (const FDreamCityWordCell* Cell = DreamCity::Words::Find(Laid.Cells, Text.Key))
 					{
-						Materials.Add({ Text.Value, DreamCity::Words::BoldenOf(*Cell) });
+						Materials.Add({ Text.Value, DreamCity::Words::BoldenOf(*Cell), false });
+					}
+				}
+				// And a raised sign's quad, drawn only far, its letters standing up near (City.md, Raised signs).
+				const FDreamCityLot* Lot = Index < Lots ? &Built.Layout.Lots[Index] : nullptr;
+				if (Lot && DreamCity::RaisesSigns(SignWords, *Lot))
+				{
+					TArray<FDreamCityRaisedWord> Raised;
+					TArray<TPair<FWord, FString>> RaisedSigns;
+					DreamCity::RaisedWordsOf(*Lot, Built.Buildings[Index].Points, DreamCity::SignWordsFor(SignWords, *Lot), Brands, Laid.Cells, Shaped,
+						DreamCity::FDreamCitySignStyle{ DreamCity::SignFontFor(SignWords, *Lot), {}, true, {} }, Raised, &RaisedSigns);
+					for (const TPair<FWord, FString>& Sign : RaisedSigns)
+					{
+						const FDreamCityWordCell* Cell = ReadsWords(Sign.Value) ? DreamCity::Words::Find(Laid.Cells, Sign.Key) : nullptr;
+						if (Cell)
+						{
+							Materials.Add({ Sign.Value, DreamCity::Words::BoldenOf(*Cell), true });
+						}
 					}
 				}
 			}
 			OutMaterials->Reset();
-			for (const TPair<FString, float>& Material : Materials)
+			for (const TTuple<FString, float, bool>& Material : Materials)
 			{
 				FDreamCityWordMaterial& Made = OutMaterials->AddDefaulted_GetRef();
-				Made.Material = Material.Key;
-				Made.Bolden = Material.Value;
+				Made.Material = Material.Get<0>();
+				Made.Bolden = Material.Get<1>();
+				Made.bNear = Material.Get<2>();
 			}
-			OutMaterials->Sort([](const FDreamCityWordMaterial& A, const FDreamCityWordMaterial& B) { return A.Material != B.Material ? A.Material < B.Material : A.Bolden < B.Bolden; });
+			OutMaterials->Sort([](const FDreamCityWordMaterial& A, const FDreamCityWordMaterial& B)
+			{
+				return A.Material != B.Material ? A.Material < B.Material : A.Bolden != B.Bolden ? A.Bolden < B.Bolden : !A.bNear && B.bNear;
+			});
+		}
+		return Laid;
+	}
+
+	TArray<FDreamCityRaisedWord> LayRaised(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built)
+	{
+		TArray<FDreamCityRaisedWord> Out;
+		if (Built.Words.Cells.IsEmpty())
+		{
+			return Out;
+		}
+		const TArray<FDreamCityBrand> Brands = BrandsOf(City);
+		const TArray<FDreamCitySignWords> SignWords = SignWordsOf(City, Built.Layout);
+		// Each lot's apart, then all in order.
+		const int32 Lots = FMath::Min(Built.Buildings.Num(), Built.Layout.Lots.Num());
+		TArray<TArray<FDreamCityRaisedWord>> Each;
+		Each.SetNum(Lots);
+		ParallelFor(Lots, [&Built, &Brands, &SignWords, &Each](const int32 Index)
+		{
+			const FDreamCityLot& Lot = Built.Layout.Lots[Index];
+			DreamCity::RaisedWordsOf(Lot, Built.Buildings[Index].Points, DreamCity::SignWordsFor(SignWords, Lot), Brands, Built.Words.Cells, Built.Words.Shaped,
+				DreamCity::FDreamCitySignStyle{ DreamCity::SignFontFor(SignWords, Lot), {}, DreamCity::RaisesSigns(SignWords, Lot), {} }, Each[Index]);
+		});
+		for (const TArray<FDreamCityRaisedWord>& Lot : Each)
+		{
+			for (const FDreamCityRaisedWord& Word : Lot)
+			{
+				if (!DreamCity::Raised::Find(Out, Word.Text, Word.Font, Word.bUpright, DreamCity::Raised::LookOf(Word)))
+				{
+					Out.Add(Word);
+				}
+			}
+		}
+		Out.Sort([](const FDreamCityRaisedWord& A, const FDreamCityRaisedWord& B)
+		{
+			const int32 ByText = A.Text.Compare(B.Text, ESearchCase::CaseSensitive);
+			if (ByText != 0)
+			{
+				return ByText < 0;
+			}
+			const int32 ByFont = A.Font.Compare(B.Font, ESearchCase::CaseSensitive);
+			if (ByFont != 0)
+			{
+				return ByFont < 0;
+			}
+			if (A.bUpright != B.bUpright)
+			{
+				return !A.bUpright;
+			}
+			return A.BevelEm != B.BevelEm ? A.BevelEm < B.BevelEm : A.Steps != B.Steps ? A.Steps < B.Steps : A.BevelDepth < B.BevelDepth;
+		});
+		return Out;
+	}
+
+	DreamCity::Words::FPlateAtlas LayPlates(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, TArray<FString>* OutMaterials)
+	{
+		if (OutMaterials)
+		{
+			OutMaterials->Reset();
+		}
+		if (!DreamCityProjectWords::CVarWordAtlas.GetValueOnAnyThread())
+		{
+			return DreamCity::Words::FPlateAtlas();
+		}
+		// What the plate by each door says, and what each building's plates write, each lot's apart, then in order.
+		const TArray<FDreamCityDoorPlate> Plates = DreamCity::Addresses::PlatesOf(Built.Layout.Connections, Built.Layout.Addresses, Built.Layout.NamedStreets);
+		if (Plates.IsEmpty())
+		{
+			return DreamCity::Words::FPlateAtlas();
+		}
+		const int32 Lots = FMath::Min(Built.Buildings.Num(), Built.Layout.Lots.Num());
+		TArray<TArray<TPair<FString, FString>>> Each;
+		Each.SetNum(Lots);
+		ParallelFor(Lots, [&Built, &Plates, &Each](const int32 Index)
+		{
+			DreamCity::PlateTextsOf(Built.Buildings[Index].Points, Plates, Each[Index]);
+		});
+		// Those drawn in a material that reads an atlas.
+		TMap<FString, bool> Reads;
+		TArray<FString> Texts;
+		TSet<FString> Materials;
+		for (const TArray<TPair<FString, FString>>& Lot : Each)
+		{
+			for (const TPair<FString, FString>& Plate : Lot)
+			{
+				if (DreamCityProjectWords::ReadsAtlas(Plate.Value, Reads))
+				{
+					Texts.Add(Plate.Key);
+					Materials.Add(Plate.Value);
+				}
+			}
+		}
+		DreamCity::Words::FPlateAtlas Laid = DreamCity::Words::LayPlates(Texts);
+		if (OutMaterials && Laid.Glyphs.ContainsByPredicate([](const FDreamCityPlateGlyph& Glyph) { return Glyph.Size.X > 0.0f; }))
+		{
+			*OutMaterials = Materials.Array();
+			OutMaterials->Sort();
 		}
 		return Laid;
 	}

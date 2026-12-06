@@ -7,6 +7,8 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityData.h"
 #include "DreamCityDrawing.h"
+#include "DreamCityDrawnCells.h"
+#include "DreamCityFarComponent.h"
 #include "DreamCityLeaves.h"
 #include "DreamCityNight.h"
 #include "DreamCityOverrides.h"
@@ -26,6 +28,7 @@ ADreamCityActor::ADreamCityActor()
 	Night->SetupAttachment(RootComponent);
 	Leaves = CreateDefaultSubobject<UDreamCityLeavesComponent>(TEXT("Leaves"));
 	Leaves->SetupAttachment(RootComponent);
+	Far = CreateDefaultSubobject<UDreamCityFarComponent>(TEXT("Far"));
 #if WITH_EDITORONLY_DATA
 	// The city as a whole, not a place in it: always loaded in a partitioned world.
 	bIsSpatiallyLoaded = false;
@@ -86,22 +89,22 @@ void ADreamCityActor::FindSeams()
 	}
 }
 
-TFunction<void(ADreamCityActor&)> ADreamCityActor::FarCellsHandler;
+TFunction<void(ADreamCityActor&)> ADreamCityActor::NavigationHandler;
 TFunction<void(ADreamCityActor&)> ADreamCityActor::LetGoRoadsHandler;
+
+void ADreamCityActor::BuildNavigation()
+{
+	if (NavigationHandler)
+	{
+		NavigationHandler(*this);
+	}
+}
 
 void ADreamCityActor::LetKeptSmallRoadsGo()
 {
 	if (LetGoRoadsHandler)
 	{
 		LetGoRoadsHandler(*this);
-	}
-}
-
-void ADreamCityActor::BuildFarCells()
-{
-	if (FarCellsHandler)
-	{
-		FarCellsHandler(*this);
 	}
 }
 
@@ -243,7 +246,17 @@ namespace DreamCityActorPrivate
 		}
 		if (Group.Shown != EDreamCityShown::Always)
 		{
-			Key += Group.Shown == EDreamCityShown::Day ? TEXT("|day") : TEXT("|night");
+			Key += DreamCity::ShownKey(Group.Shown);
+		}
+		if (Group.Collision != EDreamCityCollision::Unsaid)
+		{
+			Key += TEXT("|collision");
+			Key.AppendInt(static_cast<int32>(Group.Collision));
+		}
+		if (Group.CullDistance > 0.0f)
+		{
+			Key += TEXT("|near");
+			Key.AppendInt(FMath::RoundToInt32(Group.CullDistance));
 		}
 		return Key;
 	}
@@ -256,6 +269,7 @@ namespace DreamCityActorPrivate
 			Pieces.Component = nullptr;
 		}
 		Pieces.Drawn.Reset();
+		Pieces.Pieces.Reset();
 	}
 
 	void DestroySurfaces(FDreamCityPreviewCell& Cell)
@@ -286,9 +300,41 @@ void ADreamCityActor::Clear()
 {
 	for (TPair<FIntPoint, FDreamCityPreviewCell>& Cell : PreviewCells)
 	{
+		TellGone(Cell.Key);
 		DreamCityActorPrivate::DestroyDrawing(Cell.Value);
 	}
 	PreviewCells.Reset();
+}
+
+void ADreamCityActor::TellDrawn() const
+{
+	if (!City || !GetWorld() || !GetWorld()->IsGameWorld())
+	{
+		return;
+	}
+	for (const TPair<FIntPoint, FDreamCityPreviewCell>& Square : PreviewCells)
+	{
+		FDreamCityDrawnCell Told;
+		Told.City = City;
+		Told.Owner = this;
+		Told.Cell = Square.Key;
+		for (const TPair<FString, FDreamCityPreviewPieces>& Pieces : Square.Value.Pieces)
+		{
+			if (Pieces.Value.Component)
+			{
+				Told.Groups.Add({ Pieces.Value.Component.Get(), &Pieces.Value.Pieces, Pieces.Value.bMoves });
+			}
+		}
+		DreamCity::Drawn::TellDrawn(Told);
+	}
+}
+
+void ADreamCityActor::TellGone(const FIntPoint& Square) const
+{
+	if (GetWorld() && GetWorld()->IsGameWorld())
+	{
+		DreamCity::Drawn::TellGone(*this, Square);
+	}
 }
 
 void ADreamCityActor::Rebuild()
@@ -327,6 +373,7 @@ void ADreamCityActor::Redraw()
 	// squares nothing is in any more taken away.
 	TSet<FIntPoint> Seen;
 	const TArray<FDreamCityCell> Cells = City->SplitIntoCells(FMath::Max(PreviewCellSize, 1000.0));
+	const TSet<FDreamCityId> Moving = DreamCity::Drawn::MovingPieces(City->Interaction);
 	// What each square's surfaces draw, found on every thread; drawing is the game thread's.
 	TArray<uint64> Prints;
 	Prints.SetNumZeroed(Cells.Num());
@@ -342,13 +389,17 @@ void ADreamCityActor::Redraw()
 		FDreamCityPreviewCell& Drawing = PreviewCells.FindOrAdd(Cell.Cell);
 		DrawSurfaces(Cell, Prints[Index], Drawing);
 		TSet<FString> Groups;
-		const auto DrawAll = [this, &Groups, &Drawing](const TCHAR* Whose, const TArray<FDreamCityInstanceGroup>& All)
+		// Those that move apart from the rest.
+		const auto DrawAll = [this, &Groups, &Drawing, &Moving](const TCHAR* Whose, const TArray<FDreamCityInstanceGroup>& All)
 		{
-			for (const FDreamCityInstanceGroup& Group : All)
+			TArray<FDreamCityInstanceGroup> Split;
+			TArray<bool> Moves;
+			DreamCity::Drawn::SplitAllMoving(All, Moving, Split, Moves);
+			for (int32 Group = 0; Group < Split.Num(); ++Group)
 			{
-				const FString Key = GroupKey(Whose, Group);
+				const FString Key = GroupKey(Whose, Split[Group]) + (Moves[Group] ? TEXT("|moves") : TEXT(""));
 				Groups.Add(Key);
-				DrawPieces(Group, Drawing.Pieces.FindOrAdd(Key));
+				DrawPieces(Split[Group], Drawing.Pieces.FindOrAdd(Key), Moves[Group]);
 			}
 		};
 		DrawAll(TEXT("lots"), Cell.Instances);
@@ -371,6 +422,7 @@ void ADreamCityActor::Redraw()
 			{
 				LastDraw.Removed += Pieces.Value.Drawn.Num();
 			}
+			TellGone(It.Key());
 			DestroyDrawing(It.Value());
 			It.RemoveCurrent();
 			++LastDraw.SquaresRemoved;
@@ -390,6 +442,7 @@ void ADreamCityActor::Redraw()
 			ScheduleSettling();
 		}
 	}
+	TellDrawn();
 }
 
 TArray<UActorComponent*> ADreamCityActor::GetDrawingComponents() const
@@ -452,6 +505,16 @@ void ADreamCityActor::ScheduleSettling()
 		}
 		return true;
 	}));
+}
+
+void ADreamCityActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// Its cells told gone as its play ends -- destroyed, or its world torn down -- not only as it is cleared or drawn again.
+	for (const TPair<FIntPoint, FDreamCityPreviewCell>& Cell : PreviewCells)
+	{
+		TellGone(Cell.Key);
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 void ADreamCityActor::BeginDestroy()
@@ -526,7 +589,7 @@ void ADreamCityActor::DrawSurfaces(const FDreamCityCell& Cell, const uint64 Fing
 	}
 }
 
-void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCityPreviewPieces& Out)
+void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCityPreviewPieces& Out, const bool bMoves)
 {
 	using namespace DreamCityActorPrivate;
 	const bool bTinted = !Group.Tints.IsEmpty();
@@ -542,6 +605,7 @@ void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCit
 
 	// What is drawn already and still wanted stays; what is not wanted any more goes; what is new is added. A group whose
 	// pieces came to be tinted or grimed, or no longer are, is drawn again whole.
+	const auto PieceOf = [&Group](const int32 Index) { return Group.Instances.IsValidIndex(Index) ? Group.Instances[Index] : FDreamCityId(); };
 	if (Out.Component && (Out.bTinted != bTinted || Out.bGrimed != bGrimed || Out.bLit != bLit))
 	{
 		LastDraw.Removed += Out.Drawn.Num();
@@ -559,7 +623,10 @@ void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCit
 		TArray<int32, TInlineAllocator<1>>* At = DrawnAt.Find(Wanted[Index]);
 		if (At && !At->IsEmpty())
 		{
-			Kept[At->Pop(EAllowShrinking::No)] = true;
+			// Where it was and as it was: drawn by the same instance, whichever piece it is now.
+			const int32 Slot = At->Pop(EAllowShrinking::No);
+			Kept[Slot] = true;
+			Out.Pieces[Slot] = PieceOf(Index);
 			continue;
 		}
 		Fresh.Add(Index);
@@ -608,6 +675,7 @@ void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCit
 				Out.Component->SetCustomData(Slot, MakeArrayView(Floats, bLit ? 8 : bGrimed ? 5 : 3), false);
 			}
 			Out.Drawn[Slot] = Wanted[Index];
+			Out.Pieces[Slot] = PieceOf(Index);
 		}
 		Gone.SetNum(Gone.Num() - Moved);
 		Fresh.RemoveAt(0, Moved);
@@ -628,10 +696,12 @@ void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCit
 			if (bSwap)
 			{
 				Out.Drawn.RemoveAtSwap(Index, EAllowShrinking::No);
+				Out.Pieces.RemoveAtSwap(Index, EAllowShrinking::No);
 			}
 			else
 			{
 				Out.Drawn.RemoveAt(Index, EAllowShrinking::No);
+				Out.Pieces.RemoveAt(Index, EAllowShrinking::No);
 			}
 		}
 	}
@@ -659,6 +729,11 @@ void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCit
 		// Its collision comes once the city stops changing; a decal's never.
 		Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		DreamCity::ApplyDecal(*Piece, Group.bDecal);
+		DreamCity::ApplyCullDistance(*Piece, Group.CullDistance);
+		if (bMoves)
+		{
+			DreamCity::Drawn::ApplyMoving(*Piece);
+		}
 		Piece->RegisterComponent();
 		DreamCity::ApplyShown(*Piece, Group.Shown);
 		if (!Group.bDecal)
@@ -666,6 +741,7 @@ void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCit
 			Unsettled.Add(Piece);
 		}
 		Out.Component = Piece;
+		Out.bMoves = bMoves;
 		Out.bTinted = bTinted;
 		Out.bGrimed = bGrimed;
 		Out.bLit = bLit;
@@ -679,6 +755,7 @@ void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCit
 	{
 		Transforms.Add(Group.Transforms[Index]);
 		Out.Drawn.Add(Wanted[Index]);
+		Out.Pieces.Add(PieceOf(Index));
 		if (bTinted)
 		{
 			Tints.Add(Group.Tints.IsValidIndex(Index) ? Group.Tints[Index] : FVector3f::OneVector);

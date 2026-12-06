@@ -1004,7 +1004,8 @@ namespace DreamCity::Dck
 			}
 			if (Member.Shown != EDreamCityShown::Always)
 			{
-				Piece += Member.Shown == EDreamCityShown::Day ? TEXT(" Shown = Day;") : TEXT(" Shown = Night;");
+				Piece += Member.Shown == EDreamCityShown::Day ? TEXT(" Shown = Day;") : Member.Shown == EDreamCityShown::Night ? TEXT(" Shown = Night;")
+					: Member.Shown == EDreamCityShown::Closed ? TEXT(" Shown = Closed;") : TEXT(" Shown = Open;");
 			}
 			Text += Piece + TEXT(" }") + Break;
 		}

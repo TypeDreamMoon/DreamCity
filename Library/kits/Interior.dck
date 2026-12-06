@@ -1,0 +1,74 @@
+// The interior kit: what furnishes a shop's room (City.md, Rooms; Grammar.md, Room grammars) -- a cafe's counter, tables and
+// chairs, a window bar and its stools; a convenience store's register, shelving and fridges; a shop's racks and displays --
+// and the room itself: its walls' panels, its front's lining round the glass and the doors, its floor, its ceiling, its lamps
+// and its staff door. Placeholders in the library's materials, muted, for a project to give its own meshes: a kit of its own
+// with these slots furnishes the same rules. Its meshes (/DreamCity/Kits/Interior) fill exactly the sizes given here.
+//
+// What stands against a wall is modelled as a wall's piece is, X along the wall, Y up it and Z out of it into the room, its
+// pivot at the middle of its foot on the wall: the counter, the register, the shelves, the fridge, the window bar and its
+// stools, the panels, the lining and the staff door. What stands free on the floor is modelled as a street's furniture is, X
+// and Y over the floor and Z up (Up = Y), its pivot at the middle of its foot: the shelving, the tables and chairs, the racks
+// and the displays. The floor, the ceiling and the lamp lie on their faces, Z out of them into the room.
+kit "@dreamcity/kits/Interior"
+{
+    // Against the back wall: a back cabinet and its shelves at the wall up to 1.9 m, room behind the counter for the staff, and
+    // the counter, 1.1 m high, ordered at from in front of it.
+    Counter  { Mesh = "/DreamCity/Kits/Interior/SM_Counter";  Size = (240cm, 190cm, 160cm); Pivot = (120cm, 0, 0); Tags = "counter";
+               point Use   { At = (120cm, 0, 175cm); Facing = -Z; Touch = (120cm, 105cm, 150cm); Tags = "counter"; }
+               point Stand { At = (120cm, 0, 70cm);  Facing = Z;  Tags = "staff"; } }
+    // A cash desk, paid at from in front of it, its till on top and the staff behind it.
+    Register { Mesh = "/DreamCity/Kits/Interior/SM_Register"; Size = (160cm, 105cm, 150cm); Pivot = (80cm, 0, 0); Tags = "register";
+               point Use   { At = (80cm, 0, 165cm); Facing = -Z; Touch = (80cm, 100cm, 140cm); Tags = "register"; Anim = Press; }
+               point Stand { At = (80cm, 0, 45cm);  Facing = Z;  Tags = "staff"; } }
+    // Shelves against a wall, five of them stocked; and a fridge of glass doors.
+    Shelf    { Mesh = "/DreamCity/Kits/Interior/SM_Shelf";    Size = (120cm, 200cm, 45cm);  Pivot = (60cm, 0, 0);  Tags = "shelf";
+               point Use { At = (60cm, 0, 65cm); Facing = -Z; Touch = (60cm, 120cm, 40cm); Tags = "shelf"; Anim = Pull; } }
+    Fridge   { Mesh = "/DreamCity/Kits/Interior/SM_Fridge";   Size = (100cm, 210cm, 75cm);  Pivot = (50cm, 0, 0);  Tags = "fridge";
+               point Use { At = (50cm, 0, 95cm); Facing = -Z; Touch = (50cm, 110cm, 75cm); Tags = "fridge"; Anim = Pull; } }
+    // A bar along the front's glass, and a stool before it, 35 cm out from the wall at its middle.
+    Ledge    { Mesh = "/DreamCity/Kits/Interior/SM_Ledge";    Size = (120cm, 105cm, 35cm);  Pivot = (60cm, 0, 0);  Tags = "ledge"; }
+    Stool    { Mesh = "/DreamCity/Kits/Interior/SM_Stool";    Size = (40cm, 75cm, 40cm);    Pivot = (20cm, 0, 20cm); Tags = "stool";
+               point Seat { At = (20cm, 75cm, 20cm); Facing = -Z; Enter = Z; Tags = "cafe"; } }
+
+    // The room: its walls' panels and its front's lining, a metre square and 2 cm thick, stretched to each piece of a wall its
+    // holes leave -- closed boxes, seen from the street through a side window too; its staff door, stretched to its hole;
+    // its floor's and its ceiling's tiles, which a game draws as one surface each; and a lamp hanging 70 cm from the ceiling.
+    WallPanel   { Mesh = "/DreamCity/Kits/Interior/SM_WallPanel";   Size = (100cm, 100cm, 2cm); Pivot = (0, 0, 0); Scalable = true; Tags = "lining"; }
+    FrontLining { Mesh = "/DreamCity/Kits/Interior/SM_FrontLining"; Size = (100cm, 100cm, 2cm); Pivot = (0, 0, 0); Scalable = true; Tags = "lining"; }
+    StaffDoor   { Mesh = "/DreamCity/Kits/Interior/SM_StaffDoor";   Size = (100cm, 210cm, 4cm); Pivot = (0, 0, 0); Scalable = true; Tags = ("door", "staff"); }
+    Floor       { Mesh = "/DreamCity/Kits/Interior/SM_Floor";       Size = (100cm, 100cm, 1cm); Pivot = (0, 0, 0); Tileable = true; Tags = "floor";
+                  Flat = "/DreamCity/Kits/Materials/MI_Stone"; }
+    Ceiling     { Mesh = "/DreamCity/Kits/Interior/SM_Ceiling";     Size = (100cm, 100cm, 1cm); Pivot = (0, 0, 0); Tileable = true; Tags = "ceiling";
+                  Flat = "/DreamCity/Kits/Materials/MI_Plaster"; }
+    Pendant     { Mesh = "/DreamCity/Kits/Interior/SM_Pendant";     Size = (40cm, 40cm, 70cm);  Pivot = (20cm, 20cm, 0); Tags = "lamp"; }
+
+    // Free on the floor: shelving stocked both sides, its length along Y, used from either side; tables for two and for four,
+    // the long one's length along Y; a chair facing Y; a rail of clothes along Y; a display table.
+    Gondola { Mesh = "/DreamCity/Kits/Interior/SM_Gondola"; Size = (90cm, 120cm, 150cm); Pivot = (45cm, 60cm, 0); Up = Y; Tags = "shelf";
+              point Use { At = (-20cm, 60cm, 0); Facing = X;  Touch = (0, 60cm, 100cm);   Tags = "shelf"; Anim = Pull; }
+              point Use { At = (110cm, 60cm, 0); Facing = -X; Touch = (90cm, 60cm, 100cm); Tags = "shelf"; Anim = Pull; } }
+    Table2  { Mesh = "/DreamCity/Kits/Interior/SM_Table2";  Size = (70cm, 70cm, 75cm);   Pivot = (35cm, 35cm, 0); Up = Y; Tags = "table"; }
+    Table4  { Mesh = "/DreamCity/Kits/Interior/SM_Table4";  Size = (80cm, 120cm, 75cm);  Pivot = (40cm, 60cm, 0); Up = Y; Tags = "table"; }
+    Chair   { Mesh = "/DreamCity/Kits/Interior/SM_Chair";   Size = (45cm, 50cm, 85cm);   Pivot = (22.5cm, 25cm, 0); Up = Y; Tags = "chair";
+              point Seat { At = (22.5cm, 22cm, 46cm); Facing = Y; Tags = "cafe"; } }
+    Rack    { Mesh = "/DreamCity/Kits/Interior/SM_Rack";    Size = (50cm, 120cm, 160cm); Pivot = (25cm, 60cm, 0); Up = Y; Tags = "rack"; }
+    Display { Mesh = "/DreamCity/Kits/Interior/SM_Display"; Size = (100cm, 100cm, 90cm); Pivot = (50cm, 50cm, 0); Up = Y; Tags = "display"; }
+
+    // A table for two, a chair either side of it along Y facing it; and one for four, two chairs along either long side.
+    pack Set2
+    {
+        Tags = "cafe";
+        place Table2 { At = (0, 0, 0); }
+        place Chair  { At = (0, -60cm, 0); }
+        place Chair  { At = (0, 60cm, 0); Rotation = (0, 180deg, 0); }
+    }
+    pack Set4
+    {
+        Tags = "cafe";
+        place Table4 { At = (0, 0, 0); }
+        place Chair  { At = (-65cm, -30cm, 0); Rotation = (0, -90deg, 0); }
+        place Chair  { At = (-65cm, 30cm, 0);  Rotation = (0, -90deg, 0); }
+        place Chair  { At = (65cm, -30cm, 0);  Rotation = (0, 90deg, 0); }
+        place Chair  { At = (65cm, 30cm, 0);   Rotation = (0, 90deg, 0); }
+    }
+}

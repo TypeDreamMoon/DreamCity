@@ -73,10 +73,46 @@ namespace DreamCity
 	inline constexpr double VistaNear = 800.0;
 }
 
+/** What a hole in a room's wall is for: a window's glass, a door of its shop, or its staff's door -- what lining(Window, Door,
+ *  Staff) grows in it; keep keeps the ground before a door of either kind clear. */
+enum class EDreamCityGrammarHoleKind : uint8
+{
+	Window,
+	Door,
+	Staff,
+};
+
+/** A hole in a wall of a room a room grammar furnishes: on which edge of its floor, how far along it from the edge's start and
+ *  how high over the floor, cm; and what it is for. */
+struct FDreamCityGrammarHole
+{
+	int32 Edge = INDEX_NONE;
+	FVector2D Along = FVector2D::ZeroVector;
+	FVector2D Rise = FVector2D::ZeroVector;
+	EDreamCityGrammarHoleKind Kind = EDreamCityGrammarHoleKind::Window;
+};
+
+/** The room a room grammar furnishes (FDreamCityGrammarIR::bRoom), its floor the lot's footprint: its identity, which what is
+ *  laid in it hangs off instead of a building's; the holes in its walls, which lining leaves open, and per wall -- each edge of
+ *  the footprint -- how far behind it its lining lies, cm: as far as a front wall's facade stands behind it;
+ *  its main door's middle at its front, world, and the way into the room from it; and its floor's middle. */
+struct FDreamCityGrammarRoomSpace
+{
+	FDreamCityId Id;
+	TArray<FDreamCityGrammarHole> Holes;
+	TArray<double> Behind;
+	FVector2D Door = FVector2D::ZeroVector;
+	FVector2D Inward = FVector2D::ZeroVector;
+	FVector2D Middle = FVector2D::ZeroVector;
+};
+
 struct FDreamCityExpandOptions
 {
 	/** The symbol the lot starts as; none means the grammar's own start symbol (Lot). */
 	FName Start;
+
+	/** The room a room grammar furnishes, its lot the room's floor; none for any other. Not owned. */
+	const FDreamCityGrammarRoomSpace* Room = nullptr;
 
 	/** Fill FDreamCityGrammarInstance::Path and FDreamCityGrammarPolygon::Path. */
 	bool bRecordPaths = false;
@@ -103,7 +139,8 @@ struct FDreamCityExpandOptions
 	 *  DreamCity::NearReach. Not owned. */
 	const IDreamCityNodes* Nodes = nullptr;
 
-	/** For a yard grammar: the yard's values, its yard.<name> by DreamCity::YardValues. Not owned. */
+	/** For a yard grammar: the yard's values, its yard.<name> by DreamCity::YardValues; for a room grammar, the room's, its
+	 *  room.<name> by DreamCity::RoomValues. Not owned. */
 	const TMap<FName, double>* Values = nullptr;
 };
 
@@ -219,6 +256,12 @@ namespace DreamCity::CornerValues
 	inline const FName FirstDirections = TEXT("first_directions");
 	inline const FName LastDirections = TEXT("last_directions");
 
+	/** How long each of the two roads runs from this junction's crossing to the next junction's, cm: what its road.length
+	 *  reads there. What stands back along a road from the corner -- a direction sign 12 m before the junction -- stands on
+	 *  it only where it runs so far. */
+	inline const FName FirstLength = TEXT("first_length");
+	inline const FName LastLength = TEXT("last_length");
+
 	/** 1 where a row of short posts is to stand along the kerb round the corner -- the class of either of its two roads says
 	 *  CornerPosts, the junction has three roads or more and the corner opens less than 150 degrees, one traffic turns
 	 *  round -- else 0 (Grammar.md, Corner profiles). */
@@ -275,6 +318,30 @@ namespace DreamCity::YardValues
 	inline const FName Connected = TEXT("connected");
 }
 
+/** What a room grammar reads of the shop's room it furnishes, as room.<name>: centimetres for lengths. */
+namespace DreamCity::RoomValues
+{
+	/** How high it is. */
+	inline const FName Height = TEXT("height");
+
+	/** How long its front is, all its front walls together, and how deep it runs from its front to its back wall. */
+	inline const FName Width = TEXT("width");
+	inline const FName Depth = TEXT("depth");
+
+	/** How far its main door's middle stands along the wall it is in, from the wall's left end seen from inside: its X on the
+	 *  face of that wall, the first Front face, as comp(Faces) gives it. */
+	inline const FName DoorX = TEXT("door_x");
+
+	/** How wide its main door's hole is. */
+	inline const FName DoorWidth = TEXT("door_width");
+
+	/** How many doors of its shop open into it. */
+	inline const FName Doors = TEXT("doors");
+
+	/** How long its longest back wall is; 0 where it has none -- a shop glazed all round. */
+	inline const FName Back = TEXT("back");
+}
+
 /** The symbols a yard grammar's yards start as, one for each kind of ground: a yard without its symbol is not dressed. */
 namespace DreamCity::YardStarts
 {
@@ -286,10 +353,13 @@ namespace DreamCity::YardStarts
 	inline const FName Spare = TEXT("Spare");
 	inline const FName Door = TEXT("Door");
 	inline const FName Drive = TEXT("Drive");
+	/** A gap between lots': GapYard, not Gap, a name the library's yards give a part of a side yard, so that no piece of one is
+	 *  named anew. */
+	inline const FName Gap = TEXT("GapYard");
 
 	inline TConstArrayView<FName> All()
 	{
-		static const FName Names[] = { FrontYard, SideYard, BackYard, CornerYard, Courtyard, Spare, Door, Drive };
+		static const FName Names[] = { FrontYard, SideYard, BackYard, CornerYard, Courtyard, Spare, Door, Drive, Gap };
 		return Names;
 	}
 }
@@ -432,6 +502,11 @@ namespace DreamCity::Windows
 	inline constexpr float Office = 3.0f;
 	inline constexpr float Other = 4.0f;
 
+	/** What a piece's light's X says of a piece shown while its lot's shop is shut, and of one shown while it is open
+	 *  (EDreamCityShown::Closed, Open; Life.md, Shutters): its Z its shop's hours once the bake gives it them, 0 before. */
+	inline constexpr float WhileShut = 5.0f;
+	inline constexpr float WhileOpen = 6.0f;
+
 	/** What a kit slot's Tags or a rule's say of a piece that is a window. */
 	inline const FName Tag = TEXT("window");
 
@@ -448,6 +523,27 @@ namespace DreamCity::Windows
 	 *  floors, Office for an office, Other for anything else or nothing. */
 	DREAMCITYGRAMMAR_API float UseOf(const FDreamCityLot& Lot, double Rise);
 
-	/** The window's light: UseOf, its building's random and its own. */
-	DREAMCITYGRAMMAR_API FVector3f LightOf(const FDreamCityLot& Lot, const FDreamCityId& Instance, double Rise);
+	/** How high a home's floor is, and how wide a household of it is along its building, cm: its windows lit together. */
+	inline constexpr double HouseholdStorey = 320.0;
+	inline constexpr double HouseholdWidth = 800.0;
+
+	/**
+	 * The random of the household a home's window at Location (the city's, cm), Rise cm over its building's foot, is of: of its
+	 * building, its floor and which HouseholdWidth across the city's plan it stands in -- in 32-bit integers alone, so that a
+	 * shader -- a far view's -- works out the same from what it has (HouseholdRandom; as material code, DreamCity::Night::
+	 * HouseholdCode):
+	 *
+	 *   B = uint(BuildingRandom * 16777216)          its building's random, the window's light's Y (24 bits, exactly)
+	 *   F = uint(floor(max(Rise, 0) / 320))           its floor, HouseholdStorey to a floor
+	 *   X = uint(int(floor(Location.x / 800)))        which HouseholdWidth of the city's plan, two's complement
+	 *   Y = uint(int(floor(Location.y / 800)))
+	 *   h = Hash(B ^ (F * 2654435769u));  h = Hash(h ^ (X * 2246822519u));  h = Hash(h ^ (Y * 3266489917u))
+	 *       Hash(v): s = v * 747796405u + 2891336453u;  w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;  (w >> 22u) ^ w   (PCG)
+	 *   random = float(h >> 8u) / 16777216.0          24 bits, under 1
+	 */
+	DREAMCITYGRAMMAR_API float HouseholdOf(const FDreamCityLot& Lot, double Rise, const FVector& Location);
+	DREAMCITYGRAMMAR_API float HouseholdRandom(float BuildingRandom, double Rise, const FVector& Location);
+
+	/** The window's light: UseOf, its building's random and its own -- a home's, its household's (HouseholdOf). */
+	DREAMCITYGRAMMAR_API FVector3f LightOf(const FDreamCityLot& Lot, const FDreamCityId& Instance, double Rise, const FVector& Location);
 }

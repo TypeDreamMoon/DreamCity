@@ -120,6 +120,14 @@ namespace DreamCity::Grammar
 	 *  (DreamCity::Directions), for the traffic coming in by the road the point stands nearer the end of. */
 	inline const FName DirectionsTag(TEXT("directions"));
 
+	/** The point a rule marks a door's number plate with: the number of the door of its building nearest it, within NumberReach,
+	 *  is written there as its street's numbering writes a plate, as big as its Size (DreamCity::LetterSigns), and it is no place
+	 *  to go to. */
+	inline const FName NumberTag(TEXT("number"));
+
+	/** How near a door a number plate is that door's, cm. */
+	inline constexpr double NumberReach = 300.0;
+
 	/** The point a rule marks an advertisement's face with: a picture of the city's adverts tables is shown there, as big as its
 	 *  Size, its brand's words written over it (DreamCity::Adverts), and it is no place to go to. */
 	inline const FName AdTag(TEXT("ad"));
@@ -195,6 +203,45 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarPoint
 	/** The only shape of picture it shows, width to height, where its rule said one; zero for any near its own. */
 	UPROPERTY()
 	FVector2f AdShape = FVector2f::ZeroVector;
+
+	/** A sign's raised letters as its rule said (Raised, Bevel): how far out of its face they stand, cm, 0 for flat; how far in
+	 *  their front's edge is bevelled, cm, -1 for a quarter of that; in how many steps (DreamCity::Raised). */
+	UPROPERTY()
+	float Raised = 0.0f;
+
+	UPROPERTY()
+	float Bevel = -1.0f;
+
+	UPROPERTY()
+	int32 BevelSteps = 2;
+
+	/** A point someone uses (Kits.md, Interaction) -- its tags name a seat, a lean, a lie, a use or a stand -- as its rule said:
+	 *  the sides it is come to from, world space and level (empty for its kind's own); how much room it takes across and how
+	 *  long someone lying there lies, cm (0 for its kind's own); where a hand touches, world space, where bTouch; who may use
+	 *  it; what using it tells a game; the word a game chooses an animation by. */
+	UPROPERTY()
+	TArray<FVector> Enter;
+
+	UPROPERTY()
+	float Width = 0.0f;
+
+	UPROPERTY()
+	float Length = 0.0f;
+
+	UPROPERTY()
+	bool bTouch = false;
+
+	UPROPERTY()
+	FVector Touch = FVector::ZeroVector;
+
+	UPROPERTY()
+	EDreamCityPointUsers Users = EDreamCityPointUsers::All;
+
+	UPROPERTY()
+	FString Event;
+
+	UPROPERTY()
+	FName Anim;
 };
 
 /**
@@ -310,6 +357,43 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarWalk
 	int32 Column = 0;
 };
 
+/** A room an interior() marks on a level scope (Grammar.md, Interiors): the floor its polygon is, how high it is and how thick
+ *  its walls -- what the city cuts a shop's room from (City.md, Rooms). Nothing of it is drawn. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarRoom
+{
+	GENERATED_BODY()
+
+	/** What it is a room of: "shop". */
+	UPROPERTY()
+	FName Kind;
+
+	/** Its floor's outline, world space, counter-clockwise seen from above; and how high the floor stands. */
+	UPROPERTY()
+	TArray<FVector2D> Polygon;
+
+	UPROPERTY()
+	double Base = 0.0;
+
+	/** How high it is, and how far in from its outline its walls stand, cm. */
+	UPROPERTY()
+	double Height = 0.0;
+
+	UPROPERTY()
+	double Wall = 0.0;
+
+	/** The scope that marked it. */
+	UPROPERTY()
+	FDreamCityId Scope;
+
+	/** Where the interior() that marked it is written, for what is said of it. */
+	UPROPERTY()
+	int32 Line = 0;
+
+	UPROPERTY()
+	int32 Column = 0;
+};
+
 /** One procedural polygon, from poly(...), or a tiling drawn flat or cut at its polygon's edge. */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarPolygon
@@ -392,6 +476,48 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarFootprint
 	TArray<FVector2D> Points;
 };
 
+/** What tops a mass, as a roof on its top says: nothing but its top, or slopes up to a ridge. */
+UENUM()
+enum class EDreamCityGrammarRoof : uint8
+{
+	Flat,
+	Pitched,
+};
+
+/**
+ * A mass the building is built of, as a city's far view draws it (Far.md): one comp(Faces), a mesh or a poly terminal
+ * builds of, upright, wherever it stands -- on the ground, on another, set back -- but for one round a bend of its
+ * footprint, whose frame is in the bend's straightened space and which is left to the building's pieces. Its bottom world X
+ * and Y, counter-clockwise; its base and height, cm; its top its bottom scaled by Taper about TaperCenter (world X and Y);
+ * and the roof a roof on its top made of it, a pitched one as high as RoofHeight over its top. None of a room's grammar.
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarMass
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FVector2D> Points;
+
+	UPROPERTY()
+	double Base = 0.0;
+
+	UPROPERTY()
+	double Height = 0.0;
+
+	UPROPERTY()
+	double Taper = 1.0;
+
+	UPROPERTY()
+	FVector2D TaperCenter = FVector2D::ZeroVector;
+
+	UPROPERTY()
+	EDreamCityGrammarRoof Roof = EDreamCityGrammarRoof::Flat;
+
+	UPROPERTY()
+	double RoofHeight = 0.0;
+};
+
 /** One expanded scope, recorded only on request: the identity sidecar and the tests read these. */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarScopeRecord
@@ -444,6 +570,10 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarOutput
 	UPROPERTY()
 	TArray<FDreamCityGrammarWalk> Walks;
 
+	/** The rooms interior() marked, one of a kind: what the city cuts its shops' rooms from. */
+	UPROPERTY()
+	TArray<FDreamCityGrammarRoom> Rooms;
+
 	/** The ground occupy held, each for its occupant. */
 	UPROPERTY()
 	TArray<FDreamCityGrammarTerritory> Territories;
@@ -452,6 +582,11 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarOutput
 	 *  what is left for its yards. A lot's only: a street profile's is empty. */
 	UPROPERTY()
 	TArray<FDreamCityGrammarFootprint> Footprints;
+
+	/** The masses the building is built of, in the order they were built (FDreamCityGrammarMass): what its far view draws.
+	 *  A lot's only: a street profile's and a room's are empty. */
+	UPROPERTY()
+	TArray<FDreamCityGrammarMass> Masses;
 
 	UPROPERTY()
 	TArray<FDreamCityDiagnostic> Diagnostics;
@@ -462,6 +597,10 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarOutput
 	/** How many scopes ran a rule. */
 	UPROPERTY()
 	int32 ScopeCount = 0;
+
+	/** A room's: how many pieces its keep kept off the ground before its doors and its aisle. */
+	UPROPERTY()
+	int32 KeptOff = 0;
 
 	bool HasErrors() const;
 };

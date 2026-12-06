@@ -27,6 +27,28 @@ namespace DreamCity::GrammarIR
 	/** How wide a walk() is to stay clear at the least where it says not, and how far apart along it it is looked across, cm. */
 	inline constexpr double WalkMin = 120.0;
 	inline constexpr double WalkStep = 50.0;
+
+	/** How high an interior()'s room is and how thick its walls where it says not, cm: as high as a shop's front (a window
+	 *  lower is a shop's, DreamCity::Windows::ShopFront), its walls behind the facade's pieces. And what it may say. */
+	inline constexpr double RoomHeight = 450.0;
+	inline constexpr double RoomWall = 25.0;
+	inline constexpr double LowestRoom = 200.0;
+	inline constexpr double HighestRoom = 1000.0;
+	inline constexpr double ThickestWall = 100.0;
+
+	/** What keep keeps clear where it says not, cm: before each door of a room, and the aisle from its main door to its
+	 *  middle; and the most it may say. */
+	inline constexpr double KeepDoor = 140.0;
+	inline constexpr double KeepAisle = 90.0;
+	inline constexpr double KeepMost = 500.0;
+
+	/** How much wider than its door's hole the ground before a door keep keeps is, to either side; what a piece lying wholly
+	 *  below the first over the floor -- a rug -- or wholly above the second -- a lamp -- does not keep off; and how far into
+	 *  kept ground a piece may reach before it is kept off it, cm. */
+	inline constexpr double KeepBeside = 30.0;
+	inline constexpr double KeepFloor = 2.0;
+	inline constexpr double KeepHeight = 210.0;
+	inline constexpr double KeepSlack = 1.0;
 }
 
 /** What a face of a mass is, for comp(Faces): the footprint edge categories, plus a mass's top and bottom; and on a
@@ -74,6 +96,9 @@ enum class EDreamCityOpKind : uint8
 	Roof,
 	/** Args: Radius. Rounds each convex corner of a footprint or a mass to an arc, each half of it its edge's. */
 	Fillet,
+	/** Args: Door, Aisle. In a room grammar: keeps clear, of every piece laid under it, the ground before each door of the
+	 *  room Door deep and an aisle Aisle wide from its main door to its middle; and keeps each within the room's walls. */
+	Keep,
 };
 
 /** An operator applied to the scope before the rule's successors run. */
@@ -191,6 +216,8 @@ enum class EDreamCityTerminalKind : uint8
 	Point,
 	/** A way along the scope people walk, to be kept clear as the city settles its dressing: nothing is drawn. */
 	Walk,
+	/** A room the level scope's polygon is the floor of -- a shop's -- kept for the city to cut and furnish: nothing is drawn. */
+	Interior,
 };
 
 UENUM()
@@ -438,9 +465,61 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 	UPROPERTY()
 	FVector2f AdShape = FVector2f::ZeroVector;
 
+	/** Point, a sign's (Raised = 4cm, Bevel = (1cm, 2)): how far out of its face its letters stand where its lot raises its signs,
+	 *  cm, 0 for flat; how far in their front's edge is bevelled, cm, -1 for a quarter of how far they stand; in how many steps. */
+	UPROPERTY()
+	float Raised = 0.0f;
+
+	UPROPERTY()
+	float Bevel = -1.0f;
+
+	UPROPERTY()
+	int32 BevelSteps = 2;
+
+	/** Point, one someone uses (a seat, a lean, a lie, a use or a stand; Kits.md, Interaction): the sides it is come to from,
+	 *  three expressions each along the scope's axes; empty for its kind's own. */
+	UPROPERTY()
+	TArray<int32> Enter;
+
+	/** Point used: expressions -- laid again every Every along the scope's X, half a step in from each end; how much room it
+	 *  takes across; how long someone lying there lies -- INDEX_NONE where the source gives none. */
+	UPROPERTY()
+	int32 Every = INDEX_NONE;
+
+	UPROPERTY()
+	int32 Width = INDEX_NONE;
+
+	UPROPERTY()
+	int32 Length = INDEX_NONE;
+
+	/** Point used: three expressions, where a hand touches what is used, from the point along the scope's axes; empty for none. */
+	UPROPERTY()
+	TArray<int32> Touch;
+
+	/** Point used: who may use it, what using it tells a game, and the word a game chooses an animation by. */
+	UPROPERTY()
+	EDreamCityPointUsers Users = EDreamCityPointUsers::All;
+
+	UPROPERTY()
+	FString Event;
+
+	UPROPERTY()
+	FName Anim;
+
 	/** Walk: an expression, how wide the way is to stay clear at the least; INDEX_NONE for DreamCity::GrammarIR::WalkMin. */
 	UPROPERTY()
 	int32 Min = INDEX_NONE;
+
+	/** Interior: what the room is a room of, a word -- "shop" -- and expressions, how high it is and how thick its walls;
+	 *  INDEX_NONE for DreamCity::GrammarIR::RoomHeight and RoomWall. */
+	UPROPERTY()
+	FName RoomKind;
+
+	UPROPERTY()
+	int32 RoomHeight = INDEX_NONE;
+
+	UPROPERTY()
+	int32 RoomWall = INDEX_NONE;
 };
 
 UENUM()
@@ -461,6 +540,8 @@ enum class EDreamCityRuleTail : uint8
 	Scatter,
 	/** The one successor on ground an occupant holds: the scope's, or a street's either side of its doors. */
 	Occupy,
+	/** The one successor on each piece of a room's wall no hole in it leaves open: its lining. */
+	Lining,
 };
 
 /** Whose ground occupy holds (Grammar.md, Occupying). */
@@ -1030,6 +1111,53 @@ struct DREAMCITYGRAMMAR_API FDreamCitySettleRules
 
 /** One compiled grammar, or a street profile: the same rules, run by the same interpreter, over a piece of road; or a
  *  settle table, which has no rules. */
+/**
+ * A names table (names X { ... }; City.md, Streets and names): the stems a city's streets are named from, how the streets of
+ * each class of road are named from a stem, how their doors are numbered, and the classes left unnamed. Kept by the compiler:
+ * no property of it is a grammar's, so an asset's grammars do not carry it.
+ */
+struct FDreamCityNameTable
+{
+	/** As written, in order, none twice. */
+	TArray<FString> Stems;
+
+	/** By road class, in the order written: how a street of the class is named, with {stem}, {parent}, {n} and {seq} in it. */
+	TArray<TPair<FName, FString>> Formats;
+
+	/** How a door's address is written, with {street} and {n} in it; a second door's number, with {n} and {sub}. */
+	FString NumberFormat = TEXT("{street}{n}");
+	FString SubFormat = TEXT("{n}-{sub}");
+
+	/** What the plate by a door says, with {n} in it -- its number, a number shared as SubFormat writes it: the number alone
+	 *  unless it says, its street's name on the street's own plates. */
+	FString PlateFormat = TEXT("{n}");
+
+	/** The odd numbers are on the left, looking along a street from where it starts; else on its right. */
+	bool bOddLeft = true;
+
+	/** How far along a street one pair of numbers runs, cm. */
+	double Step = 1000.0;
+
+	/** The classes of road whose streets are given no name. */
+	TArray<FName> Skip;
+
+	/** How a bus or tram stop the city gives no title is called: by a street that crosses its own near it, with {street} and
+	 *  {cross} in it; else along its own street, with {street}. Empty: such stops keep their names. */
+	FString StopCross;
+	FString StopAlong;
+
+	/** How a rail station the city gives no title is called, with {district} -- the title of the district it stands in, else
+	 *  {street} -- and {street}, the named street nearest it. Empty: such stations keep their names. */
+	FString StopStation;
+
+	/** How a street of Class is named; null where the table says nothing of the class. */
+	const FString* FormatOf(const FName Class) const
+	{
+		const TPair<FName, FString>* Found = Formats.FindByPredicate([Class](const TPair<FName, FString>& Each) { return Each.Key == Class; });
+		return Found ? &Found->Value : nullptr;
+	}
+};
+
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarIR
 {
@@ -1088,11 +1216,22 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarIR
 	UPROPERTY()
 	FDreamCityAdverts Adverts;
 
+	/** A names table (Names) rather than a grammar: a city's or a district's Names names it. Neither is a property: the compiler
+	 *  alone reads it, and the asset's grammars do not carry it. */
+	bool bNames = false;
+	FDreamCityNameTable Names;
+
 	/** A grammar that dresses the ground round buildings instead of building on lots (Yard = true): each yard, way out and
 	 *  piece of open land starts as the symbol of its kind (DreamCity::YardStarts) -- Start is none -- and reads yard.* as
 	 *  well as lot.*; no district's setbacks or coverage shape its scope. */
 	UPROPERTY()
 	bool bYard = false;
+
+	/** A grammar that furnishes a shop's room instead of building on a lot (Room = true): the room starts as Room, a level
+	 *  scope of its floor whose edges are its walls -- Front, Back, Side -- and reads room.* as well as its shop's lot.*;
+	 *  lining and keep are its own. */
+	UPROPERTY()
+	bool bRoom = false;
 
 	/** The kit the grammar is written against, as the header names it. Expansion takes the kit itself as input. */
 	UPROPERTY()

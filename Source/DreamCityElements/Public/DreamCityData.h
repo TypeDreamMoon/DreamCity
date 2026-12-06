@@ -3,19 +3,26 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityAddresses.h"
 #include "DreamCityBlocks.h"
 #include "DreamCityConnections.h"
 #include "DreamCityCrowdLevels.h"
 #include "DreamCityDeform.h"
 #include "DreamCityDoors.h"
 #include "DreamCityEnvironment.h"
+#include "DreamCityFar.h"
 #include "DreamCityGrammarIR.h"
 #include "DreamCityGroundLeaves.h"
+#include "DreamCityInteraction.h"
 #include "DreamCityKit.h"
+#include "DreamCityLife.h"
 #include "DreamCityLot.h"
+#include "DreamCityNamedStreets.h"
 #include "DreamCityNightLight.h"
 #include "DreamCityOverrides.h"
+#include "DreamCityRaised.h"
 #include "DreamCityRoadNetwork.h"
+#include "DreamCityRooms.h"
 #include "DreamCityTraffic.h"
 #include "DreamCityTransit.h"
 #include "DreamCityWords.h"
@@ -286,6 +293,16 @@ struct DREAMCITYELEMENTS_API FDreamCityInstanceGroup
 	UPROPERTY()
 	EDreamCityShown Shown = EDreamCityShown::Always;
 
+	/** How its pieces collide where their slots say (FDreamCityKitSlot::Collision): pieces of the same mesh whose slots say
+	 *  otherwise are gathered apart. Unsaid, as where they stand says (DreamCity::Collision::ModeOf). */
+	UPROPERTY()
+	EDreamCityCollision Collision = EDreamCityCollision::Unsaid;
+
+	/** How near its pieces are drawn, cm -- a raised sign's letters (DreamCity::RaiseSigns) -- fading out over RaisedFade
+	 *  towards it (DreamCity::ApplyCullDistance); 0 for any distance. Pieces drawn as near apart from those drawn otherwise. */
+	UPROPERTY()
+	float CullDistance = 0.0f;
+
 	UPROPERTY()
 	TArray<FTransform> Transforms;
 
@@ -355,20 +372,6 @@ struct DREAMCITYELEMENTS_API FDreamCityMadePiece
 	TArray<FDreamCitySurfaceMesh> Surfaces;
 };
 
-/** One cell's buildings as one coarse mesh, world space, for a city grown at run time to draw far away
- *  (DreamCity::Project::MakeFarCells): the lots in the cell, as UDreamCityRuntimeComponent counts them, simplified. */
-USTRUCT()
-struct DREAMCITYELEMENTS_API FDreamCityFarCell
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	FIntPoint Cell = FIntPoint::ZeroValue;
-
-	UPROPERTY()
-	FDreamCitySurfaceMesh Mesh;
-};
-
 /** The words a district's signs are written with (DreamCity::LetterSigns); the city's where District is invalid. */
 USTRUCT()
 struct DREAMCITYELEMENTS_API FDreamCitySignWords
@@ -391,6 +394,14 @@ struct DREAMCITYELEMENTS_API FDreamCitySignWords
 
 	UPROPERTY()
 	FColor Ink = FColor::White;
+
+	/** Whether it says whether its signs' letters stand out where a rule says how far (RaisedSigns), and what it says. The
+	 *  city's always says. */
+	UPROPERTY()
+	bool bRaisedSaid = false;
+
+	UPROPERTY()
+	bool bRaised = false;
 };
 
 namespace DreamCity
@@ -404,6 +415,10 @@ namespace DreamCity
 
 	/** The colour those signs' words are given: its district's where SignInk gives one, else the city's, else none. */
 	DREAMCITYELEMENTS_API TOptional<FColor> SignInkFor(TConstArrayView<FDreamCitySignWords> SignWords, const FDreamCityLot& Lot);
+
+	/** Whether a lot's signs stand their letters out where a rule says how far (City.md, Raised signs): it advertises at
+	 *  Showcase (lot.advertising), or its district says so (RaisedSigns), else the city does. */
+	DREAMCITYELEMENTS_API bool RaisesSigns(TConstArrayView<FDreamCitySignWords> SignWords, const FDreamCityLot& Lot);
 }
 
 /**
@@ -472,6 +487,41 @@ struct DREAMCITYELEMENTS_API FDreamCityExpansion
 	 *  what the bake wrote, shaping nothing of its own. A word not here is written by its glyphs' own advances. Empty for none. */
 	UPROPERTY()
 	TArray<FDreamCityShapedLine> Shaped;
+
+	/** What the plate by each door that has an address says (point("number"); DreamCity::Addresses::PlatesOf), sorted by the
+	 *  door's point. Empty for none. */
+	UPROPERTY()
+	TArray<FDreamCityDoorPlate> Plates;
+
+	/** The characters of its atlas of plates (DreamCity::Words::LayPlates), in the default face, sorted: what its plates along a
+	 *  line are written with, a quad of each character's cell. A plate with a character not here -- the atlas had no room for
+	 *  it -- is written as triangles. Empty for none. */
+	UPROPERTY()
+	TArray<FDreamCityPlateGlyph> PlateGlyphs;
+
+	/** The materials its plates are drawn in from that atlas, each with the city's own child of it that reads it
+	 *  (DreamCity::Words::PlateMaterialsOf), sorted. Empty for a city of none, or baked into no package of its own. */
+	UPROPERTY()
+	TArray<FDreamCityWordMaterial> PlateMaterials;
+
+	/** Its raised words (DreamCity::Raised; City.md, Raised signs), each with the mesh beside the city it is made into: what a
+	 *  raised sign stands its letters up with, near, over its quad. Empty for none. */
+	UPROPERTY()
+	TArray<FDreamCityRaisedWord> RaisedWords;
+
+	/** Each shop's hours (DreamCity::Life::HoursCode) by its lot's identity's value, in their order: what its front's windows
+	 *  and its signs' raised letters keep as its lot grows (Life.md, Windows and signs). Empty for a city baked before. */
+	UPROPERTY()
+	TArray<uint64> HoursLots;
+
+	UPROPERTY()
+	TArray<int32> HoursCodes;
+
+	/** The hours of the shop of Lot, 0 for none. */
+	uint32 HoursOf(const FDreamCityId& Lot) const;
+
+	/** Keeps the hours of Shops (UDreamCityData::Shops). */
+	void KeepHours(TConstArrayView<FDreamCityShop> Shops);
 
 	/** Read from an asset whose grammars were baked in a form this build no longer reads, or that did not read back:
 	 *  it is empty, and the city must be baked again to grow its lots at run time. Not saved. */
@@ -792,6 +842,12 @@ public:
 	UPROPERTY()
 	TArray<FDreamCityPoint> Points;
 
+	/** How its pieces are used (Kits.md, Interaction; DreamCityInteraction.h): every piece whose slot says how, and every point
+	 *  a grammar marked for someone to use -- a seat, a lean, a lie, a use, a stand, which are kept here and not in Points --
+	 *  each where the bake laid it, by cell. Empty for a city made before data version 48. */
+	UPROPERTY()
+	FDreamCityInteractionData Interaction;
+
 	/** The lots let go of, apart from the rest: never in Surfaces or Instances. */
 	UPROPERTY()
 	TArray<FDreamCityDetachedLot> Detached;
@@ -801,16 +857,54 @@ public:
 	UPROPERTY()
 	TArray<FDreamCityMadePiece> MadePieces;
 
-	/** The cells a city grown at run time draws far away, ordered by Y and then X, made in the editor from the lots' buildings
-	 *  (DreamCity::Project::MakeFarCells). A bake empties them, as they would no longer be its buildings; a runtime
-	 *  component with no far cell of its cell size draws the lots' footprints raised instead. */
+	/** Each building's masses as a baked city's far view draws them, a few upright boxes each (Far.md), in the order of their
+	 *  lots: as its grammar left them, or, of a building it left none of, round its pieces. None in a city baked before they
+	 *  were kept, whose far view draws its buildings round their pieces as it is loaded. */
 	UPROPERTY()
-	TArray<FDreamCityFarCell> FarCells;
+	TArray<FDreamCityFarMass> FarMasses;
+
+	/** The size of the cells FarMasses' cells are of, cm: the bake's. 0 where none were kept. */
+	UPROPERTY()
+	double FarMassCellSize = 0.0;
+
+	/** Its ground as a baked city's far view draws it, out past the cells drawn now (Far.md): the topmost ground's height and
+	 *  kind, sampled over the city. Empty in a city baked before it was kept, whose far view draws no ground. */
+	UPROPERTY()
+	FDreamCityFarGround FarGround;
+
+	/** Its buildings' facades as its far view draws them (Far.md, Its facades): each box's runs of storeys alike, bottom to
+	 *  top, its facade saying which (FDreamCityFarFacade::First, Runs); and their cards, each DreamCity::Far::CardTexels, G8 --
+	 *  where the windows are in a cell -- those alike kept once. Empty in a city baked before they were kept, whose far view
+	 *  draws its boxes in bands. */
+	UPROPERTY()
+	TArray<FDreamCityFarStoreys> FarStoreys;
+
+	UPROPERTY()
+	TArray<uint8> FarCards;
 
 	/** The buildings' ways out and where they meet the streets, as the bake laid them: where a car leaves a garage onto
 	 *  a road, where people step out of a door onto a sidewalk (DreamCityConnections.h). */
 	UPROPERTY()
 	TArray<FDreamCityConnection> Connections;
+
+	/** Its shops' rooms, as the bake cut them (DreamCityRooms.h; City.md, Rooms): their outlines, their doors among Connections
+	 *  and their staff doors, in the order of their lots. Their furniture is not kept: it grows near the player. */
+	UPROPERTY()
+	TArray<FDreamCityRoom> Rooms;
+
+	/** Its life, as its .dct's life block gave it over the library's (DreamCityLife.h; Life.md): its shops' hours, its people's
+	 *  routines, how full its parking is by the hour. Empty for a city made before shops were (data version Shops), which goes
+	 *  by the library's (DreamCity::Life::LifeOf). */
+	UPROPERTY()
+	FDreamCityLife Life;
+
+	/** Its shops, a lot each that has shops and a door into them, in the order of their lots: what each sells, when it is open,
+	 *  its doors (DreamCityLife.h). Empty for a city made before shops were (DreamCity::Life::ShopsOf makes them up). */
+	UPROPERTY()
+	TArray<FDreamCityShop> Shops;
+
+	/** Its shops by lot and by door, made the first time they are asked after each bake or read. Game thread only. */
+	const FDreamCityShopsIndex& ShopsIndex() const;
 
 	/** How many doors and driveways open onto each side of each road on the ground, by what the doors open into, as the bake
 	 *  met them (DreamCityDoors.h): sorted by road and side, for DoorsAlong. */
@@ -820,6 +914,21 @@ public:
 	/** The doors and driveways along the side of Road -- its right as it runs from its start node, or its left -- null for a
 	 *  road the asset has none of. */
 	const FDreamCityStreetDoors* DoorsAlong(const FDreamCityId& Road, bool bRight) const;
+
+	/** Its streets, sorted by identity, each with its name and how its doors are numbered, as the bake named them
+	 *  (DreamCityNamedStreets.h; City.md, Streets and names). Empty for a city made before data version 49. */
+	UPROPERTY()
+	TArray<FDreamCityNamedStreet> Streets;
+
+	/** Its doors' addresses, and those of its lots with no door meeting a street (DreamCityAddresses.h; City.md, Addresses):
+	 *  sorted by street -- an index into Streets -- then number, then sub; each lot's is its Address. Empty for a city made
+	 *  before data version 49, whose lots have none. */
+	UPROPERTY()
+	TArray<FDreamCityAddress> Addresses;
+
+	/** Its named streets by name, an index into Streets each -- of two of one name, the smaller identity's -- made the first
+	 *  time it is asked after each bake or read. Game thread only. */
+	const TMap<FString, int32>& StreetsByName() const;
 
 	/** The ground round the buildings as the bake laid it (DreamCityYards.h): each lot's yards and ways out, and the courtyards
 	 *  and spare land of its blocks, where their districts dress them, by identity. */
@@ -832,10 +941,6 @@ public:
 
 	UPROPERTY()
 	TArray<FDreamCityKeptArea> FilledAreas;
-
-	/** The cell size (cm) the far cells were made at, kept when a bake empties them: what making them again makes them at. */
-	UPROPERTY(VisibleAnywhere, Category = "Dream City")
-	double FarCellSize = 0.0;
 
 	/** Where its sunken roads and lines are open to the sky: what writing it into a landscape opens the landscape in. */
 	UPROPERTY()
@@ -860,8 +965,18 @@ public:
 	UPROPERTY()
 	uint64 WordAtlasFingerprint = 0;
 
+	/** Its atlas of plates (DreamCity::Words::LayPlates; FDreamCityExpansion::PlateGlyphs), saved beside it as its atlas of
+	 *  words is, "<city>_Plates": what its plates' quads read their characters from. None where it was baked with none. */
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	TSoftObjectPtr<UTexture2D> PlateAtlas;
+
+	/** What its atlas of plates was drawn from (DreamCity::Words::PlateFingerprint). */
+	UPROPERTY()
+	uint64 PlateAtlasFingerprint = 0;
+
 	/** Resources runtime drawing may load. Kept as real soft references outside the bulk data so the cooker follows
-	 *  them even when no baked cell actor references their meshes or materials. */
+	 *  them even when no baked cell actor references their meshes or materials: among them what the modules name by path
+	 *  alone (DreamCity::RuntimeAssets), the far view's masters too. */
 	UPROPERTY()
 	TArray<FSoftObjectPath> RuntimeAssets;
 
@@ -957,9 +1072,6 @@ public:
 	/** The triangles the bake made a piece of, by its identity: null for a piece laid as an instance. */
 	const TArray<FDreamCitySurfaceMesh>* FindMadePiece(const FDreamCityId& Instance) const;
 
-	/** A cell's far mesh, made at CellSize: null when there is none, or the far cells were made at another size. */
-	const FDreamCitySurfaceMesh* FindFarCell(const FIntPoint& Cell, double CellSize) const;
-
 	/** The city in square cells of CellSize (cm), the cell (0, 0) starting at the origin; only cells with something
 	 *  in them, ordered by Y and then X. Surfaces keep their kind and material, and only the vertices they use; street
 	 *  pieces stay apart from the lots'. */
@@ -982,7 +1094,8 @@ public:
 	 * What its lots grow by, where they grow again from it -- at run time, in a level's PCG, into far cells: its expansion as
 	 * it is (GetExpansionSnapshot), or, where its words are laid in an atlas but its WordAtlas is none or does not load, a
 	 * copy of it with no atlas's cells nor its own materials for them, so every word is written as triangles in the
-	 * material it was given (City.md, The atlas of words). Game thread only.
+	 * material it was given (City.md, The atlas of words); and the same of its plates where its PlateAtlas is none or does
+	 * not load (City.md, The atlas of plates). Game thread only.
 	 */
 	TSharedRef<const FDreamCityExpansion> GetExpansionToGrow() const;
 
@@ -1025,6 +1138,14 @@ private:
 	mutable TSharedPtr<const FDreamCityExpansion> ExpansionSnapshot;
 	mutable int32 ExpansionSnapshotRevision = INDEX_NONE;
 
+	/** StreetsByName, and the revision and the count of streets it was made at. */
+	mutable TMap<FString, int32> StreetNames;
+	mutable int32 StreetNamesRevision = INDEX_NONE;
+	mutable int32 StreetNamesCount = INDEX_NONE;
+
+	/** ShopsIndex, as made last. */
+	mutable FDreamCityShopsIndex Shopping;
+
 	/** The revision it was read at: another, it has been baked since, and holds what this build makes (MadeVersion). */
 	int32 ReadRevision = INDEX_NONE;
 };
@@ -1065,6 +1186,23 @@ namespace DreamCity
 	/** The engine's unit cube: what a piece with no mesh is drawn as, made its slot's box. */
 	inline const TCHAR* const BoxMesh = TEXT("/Engine/BasicShapes/Cube.Cube");
 
+	/**
+	 * What the modules draw a city with that they name by path alone, so that a packaged game has them (Project.md,
+	 * Packaging): no map refers to them, and the cook takes only what is referred to. Each module that loads such an asset
+	 * as a city is drawn names it here as it starts -- Name adding each path, a package's or an object's -- and every city's
+	 * RuntimeAssets keeps them (UDreamCityData::RebuildRuntimeAssets), as its asset is saved, and loaded to be cooked. None
+	 * takes a module's names away.
+	 */
+	namespace RuntimeAssets
+	{
+		using FNames = TFunction<void(const UDreamCityData& City, TFunctionRef<void(const FString& Path)> Name)>;
+		DREAMCITYELEMENTS_API void SetNames(FName Module, FNames Names);
+
+		/** What a city is drawn with that code names by path alone, as RuntimeAssets keeps it: the far view's masters (of a city
+		 *  with lots), the words' materials where a city names none, the time of day's collection, and what each module names. */
+		DREAMCITYELEMENTS_API TSet<FSoftObjectPath> NamedFor(const UDreamCityData& City);
+	}
+
 	/** The object a path names, as a loader takes it: "/Game/Kit/MI_Brick" is "/Game/Kit/MI_Brick.MI_Brick"; a path that
 	 *  names its object, or none, is kept. */
 	DREAMCITYELEMENTS_API FString ObjectPathOf(const FString& Path);
@@ -1088,6 +1226,10 @@ namespace DreamCity
 	/** Draws an instanced mesh as a group's pieces are drawn where it says they are decals: nothing collides with it and it
 	 *  casts no shadow. */
 	DREAMCITYELEMENTS_API void ApplyDecal(UInstancedStaticMeshComponent& Component, bool bDecal);
+
+	/** A group's pieces drawn CullDistance near at most, fading out over the last RaisedFade of it, and kept out of what is drawn
+	 *  for them far off (HLOD); none of it for a CullDistance of none. */
+	DREAMCITYELEMENTS_API void ApplyCullDistance(UInstancedStaticMeshComponent& Component, float CullDistance);
 
 	/** An instanced mesh of pieces drawn by day alone or by night alone: switched with its world's night
 	 *  (UDreamCityShownSubsystem) from now on, as it is now, and kept out of HLODs, which cannot switch. Always: nothing. */

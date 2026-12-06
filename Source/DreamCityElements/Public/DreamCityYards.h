@@ -17,7 +17,8 @@ struct FDreamCityKit;
 // The ground round a city's buildings, once they have grown (City.md, Yards). A lot whose district dresses its yards is its
 // building's ground, its ways out and its yards, meeting edge to edge with nothing over: a yard before the building, a gap
 // beside it, a yard behind it, a corner where two streets meet, a court the building closes round. The land of a block no lot
-// holds is a courtyard, shut in by the lots, or spare land, along a street. Each is a piece of ground of its own, with an
+// holds is a courtyard, shut in by the lots, spare land, along a street, or a gap between lots too small or too narrow for
+// either (EDreamCityOpenLandWhy::Gap). Each is a piece of ground of its own, with an
 // identity, that the district's yard grammar dresses as a lot is built on. Lengths in centimetres, world X and Y.
 
 /** What a piece of ground round the buildings is, and so the symbol a yard grammar starts it as (DreamCity::YardStarts). */
@@ -40,6 +41,9 @@ enum class EDreamCityYardKind : uint8
 	Door,
 	/** The same of a garage's: Drive. */
 	Drive,
+	/** A gap between lots (EDreamCityOpenLandWhy::Gap), the buildings either side building their blind walls along it: GapYard.
+	 *  A grammar with no GapYard leaves it as it is. */
+	Gap,
 };
 
 /**
@@ -130,9 +134,10 @@ namespace DreamCity::YardEdgeTags
 	inline const FName Path = TEXT("path");
 	inline const FName Drive = TEXT("drive");
 
-	/** Across is a block's land no lot holds. */
+	/** Across is a block's land no lot holds: shut in, along a street, or a gap between lots. */
 	inline const FName Courtyard = TEXT("courtyard");
 	inline const FName Spare = TEXT("spare");
+	inline const FName Gap = TEXT("gap");
 
 	/** On a line shared with another lot or a block's land: this side builds what stands on it -- a fence, a hedge -- the other
 	 *  side nothing. */

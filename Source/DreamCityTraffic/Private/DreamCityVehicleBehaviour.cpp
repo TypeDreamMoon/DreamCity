@@ -291,6 +291,138 @@ bool FDreamCitySpeedAboveCondition::TestCondition(FStateTreeExecutionContext& Co
 	return (Data.Agent.Speed > Data.Speed / 3.6f * 100.0f) != bInvert;
 }
 
+FDreamCitySirenTask::FDreamCitySirenTask()
+{
+	DreamCityVehicleBehaviourPrivate::MakeRuleTask(*this);
+}
+
+bool FDreamCitySirenTask::Link(FStateTreeLinker& Linker)
+{
+	Linker.LinkExternalData(MindHandle);
+	return true;
+}
+
+EStateTreeRunStatus FDreamCitySirenTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	return TDreamCityRuleTask<FInstanceDataType>::Enter(Context.GetExternalData(MindHandle), Context.GetInstanceData(*this));
+}
+
+void FDreamCitySirenTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	TDreamCityRuleTask<FInstanceDataType>::Exit(Context.GetExternalData(MindHandle), Context.GetInstanceData(*this));
+}
+
+FDreamCityHazardsTask::FDreamCityHazardsTask()
+{
+	DreamCityVehicleBehaviourPrivate::MakeRuleTask(*this);
+}
+
+bool FDreamCityHazardsTask::Link(FStateTreeLinker& Linker)
+{
+	Linker.LinkExternalData(MindHandle);
+	return true;
+}
+
+EStateTreeRunStatus FDreamCityHazardsTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	return TDreamCityRuleTask<FInstanceDataType>::Enter(Context.GetExternalData(MindHandle), Context.GetInstanceData(*this));
+}
+
+void FDreamCityHazardsTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	TDreamCityRuleTask<FInstanceDataType>::Exit(Context.GetExternalData(MindHandle), Context.GetInstanceData(*this));
+}
+
+FDreamCityBeaconTask::FDreamCityBeaconTask()
+{
+	DreamCityVehicleBehaviourPrivate::MakeRuleTask(*this);
+}
+
+bool FDreamCityBeaconTask::Link(FStateTreeLinker& Linker)
+{
+	Linker.LinkExternalData(MindHandle);
+	return true;
+}
+
+EStateTreeRunStatus FDreamCityBeaconTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	return TDreamCityRuleTask<FInstanceDataType>::Enter(Context.GetExternalData(MindHandle), Context.GetInstanceData(*this));
+}
+
+void FDreamCityBeaconTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	TDreamCityRuleTask<FInstanceDataType>::Exit(Context.GetExternalData(MindHandle), Context.GetInstanceData(*this));
+}
+
+FDreamCityStopAtTask::FDreamCityStopAtTask()
+{
+	bShouldStateChangeOnReselect = false;
+	bShouldCopyBoundPropertiesOnTick = false;
+}
+
+bool FDreamCityStopAtTask::Link(FStateTreeLinker& Linker)
+{
+	Linker.LinkExternalData(MindHandle);
+	Linker.LinkExternalData(TrafficHandle);
+	return true;
+}
+
+EStateTreeRunStatus FDreamCityStopAtTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	FDreamCityMind& Mind = Context.GetExternalData(MindHandle);
+	FDreamCityRandom Random(Mind.Random.GetUnsignedInt());
+	if (!Context.GetExternalData(TrafficHandle).ChooseStoppingPlace(Data, Random))
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	// Sent somewhere, as long as it was sent for; else as told, give or take.
+	if (!Data.bCall)
+	{
+		Data.Drawn = FMath::Max(Data.Dwell + float(Random.Range(-Data.Deviation, Data.Deviation)), 0.0f);
+	}
+	return TDreamCityRuleTask<FInstanceDataType>::Enter(Mind, Data);
+}
+
+EStateTreeRunStatus FDreamCityStopAtTask::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	const FInstanceDataType& Data = Context.GetInstanceData(*this);
+	const UDreamCityTrafficComponent& Traffic = Context.GetExternalData(TrafficHandle);
+	const FDreamCityVehicle* Vehicle = Traffic.FindVehicle(Data.Agent.Number);
+	// Done once back in its lane from where it was told to stop; its place gone from its way, done all the same.
+	const bool bDone = Vehicle && Vehicle->Orders.PullOver.Track == Data.Track && Vehicle->bPullDone && Vehicle->PullStage == EDreamCityPullStage::None;
+	return !Vehicle ? EStateTreeRunStatus::Failed : bDone ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
+}
+
+void FDreamCityStopAtTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	TDreamCityRuleTask<FInstanceDataType>::Exit(Context.GetExternalData(MindHandle), Context.GetInstanceData(*this));
+}
+
+bool FDreamCityOnCallCondition::Link(FStateTreeLinker& Linker)
+{
+	Linker.LinkExternalData(TrafficHandle);
+	return true;
+}
+
+bool FDreamCityOnCallCondition::TestCondition(FStateTreeExecutionContext& Context) const
+{
+	const FInstanceDataType& Data = Context.GetInstanceData(*this);
+	return Context.GetExternalData(TrafficHandle).HasCall(Data.Agent.Number) != bInvert;
+}
+
+bool FDreamCitySweptCondition::Link(FStateTreeLinker& Linker)
+{
+	Linker.LinkExternalData(TrafficHandle);
+	return true;
+}
+
+bool FDreamCitySweptCondition::TestCondition(FStateTreeExecutionContext& Context) const
+{
+	const FInstanceDataType& Data = Context.GetInstanceData(*this);
+	return (Context.GetExternalData(TrafficHandle).GetSwept(Data.Agent.Number) >= Data.Least) != bInvert;
+}
+
 int32 DreamCity::Traffic::ChooseTurn(const FDreamCityVehicleSim& Traffic, const FDreamCityTurnChoice& Choice, FDreamCityRandom& Random, const FDreamCityTurnRule& Rule)
 {
 	using namespace DreamCityVehicleBehaviourPrivate;
@@ -318,6 +450,15 @@ int32 DreamCity::Traffic::ChooseTurn(const FDreamCityVehicleSim& Traffic, const 
 	case EDreamCityTurnMode::Left:
 	case EDreamCityTurnMode::Right:
 		return OneTurning(Graph, Choice, Random, TurnOf(Rule.Mode));
+	case EDreamCityTurnMode::Sweep:
+	case EDreamCityTurnMode::Within:
+	case EDreamCityTurnMode::MinRank:
+	{
+		// What the traffic knows of its roads chooses these (UDreamCityTrafficComponent::ChooseTurnByRule); without, as it would.
+		FDreamCityTurnRule Weighted = Rule;
+		Weighted.Mode = EDreamCityTurnMode::Weighted;
+		return ChooseTurn(Traffic, Choice, Random, Weighted);
+	}
 	case EDreamCityTurnMode::Toward:
 	{
 		// The way whose lane on ends nearest where it heads for: a way through the city by its junctions, taken one at a time.
@@ -377,6 +518,21 @@ FDreamCityVehicleOrders DreamCity::Traffic::OrdersOf(const FDreamCityMind& Mind)
 		Orders.HeadwayFactor = FMath::Max(Drive->HeadwayFactor, 0.0f);
 		Orders.Politeness = Drive->Politeness;
 		Orders.ChangeLanes = Drive->ChangeLanes == EDreamCityLaneChanges::Always ? 1 : Drive->ChangeLanes == EDreamCityLaneChanges::Never ? -1 : 0;
+		Orders.MaxSpeed = FMath::Max(Drive->MaxSpeed, 0.0f) / 3.6 * 100.0;
+		Orders.Side = Drive->Side;
+		Orders.bKerbLane = Drive->bKerbLane;
+	}
+	// On duty (Traffic.md, Duties): the way, its lamps, and where it pulls over.
+	Orders.bPriority = Mind.FindRule<FDreamCitySirenRule>() != nullptr;
+	Orders.bHazards = Mind.FindRule<FDreamCityHazardsRule>() != nullptr;
+	Orders.bBeacon = Orders.bPriority || Mind.FindRule<FDreamCityBeaconRule>() != nullptr;
+	if (const FDreamCityStopAtRule* Stop = Mind.FindRule<FDreamCityStopAtRule>(); Stop && Stop->Track != INDEX_NONE)
+	{
+		Orders.PullOver.Track = Stop->Track;
+		Orders.PullOver.Distance = Stop->Distance;
+		Orders.PullOver.Side = Stop->Side;
+		Orders.PullOver.Dwell = Stop->Drawn;
+		Orders.PullOver.bHazards = Stop->bHazards;
 	}
 	Orders.bHold = Mind.FindRule<FDreamCityHoldRule>() != nullptr;
 	Orders.bLeave = Mind.FindRule<FDreamCityLeaveRule>() != nullptr;

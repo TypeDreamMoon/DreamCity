@@ -5,11 +5,13 @@
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
 #include "DreamCityEnvironment.h"
+#include "DreamCityId.h"
 #include "GameFramework/Actor.h"
 #include "UObject/ObjectKey.h"
 #include "DreamCityActor.generated.h"
 
 class UDreamCityData;
+class UDreamCityFarComponent;
 class UDreamCityLeavesComponent;
 class UDreamCityNightComponent;
 class UDreamCityOverrides;
@@ -21,7 +23,7 @@ struct FDreamCityCell;
 struct FDreamCityInstanceGroup;
 
 /** The pieces of one mesh made of the same materials in a square of a city's preview: the instanced mesh drawing them,
- *  and per instance, in the mesh's order, a fingerprint of where it stands and how it is tinted. */
+ *  and per instance, in the mesh's order, a fingerprint of where it stands and how it is tinted, and its identity. */
 USTRUCT()
 struct FDreamCityPreviewPieces
 {
@@ -31,6 +33,10 @@ struct FDreamCityPreviewPieces
 	TObjectPtr<UInstancedStaticMeshComponent> Component;
 
 	TArray<uint64> Drawn;
+	TArray<FDreamCityId> Pieces;
+
+	/** Its pieces are ones that move, drawn apart (DreamCity::Drawn::ApplyMoving). */
+	bool bMoves = false;
 	bool bTinted = false;
 	bool bGrimed = false;
 	bool bLit = false;
@@ -106,6 +112,11 @@ public:
 	 *  its ground (DreamCityLeaves.h). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
 	TObjectPtr<UDreamCityLeavesComponent> Leaves;
+
+	/** Draws a baked city's buildings far away, out past the cells drawn now, as the few boxes of their masses
+	 *  (DreamCityFarComponent.h, Far.md). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
+	TObjectPtr<UDreamCityFarComponent> Far;
 
 	/** Draws the city from its asset; turned off when the city is baked into cells. */
 	UPROPERTY(EditAnywhere, Category = "Dream City")
@@ -188,14 +199,15 @@ public:
 	/** What FindSeams does; the editor module sets it. */
 	static TFunction<void(ADreamCityActor&)> SeamsHandler;
 
-	/** Makes the baked city's far cells: each run-time cell's buildings as one simplified mesh kept in its asset, which a
-	 *  Dream City Runtime component draws far away instead of the lots' footprints raised (Runtime.md). A bake empties
-	 *  them: build them again after one. */
-	UFUNCTION(CallInEditor, Category = "Dream City|Runtime")
-	void BuildFarCells();
 
-	/** What BuildFarCells does; the editor module sets it. */
-	static TFunction<void(ADreamCityActor&)> FarCellsHandler;
+	/** Sets this partitioned map for the baked city's navigation and builds it, a chunk a cell, only where its cells changed
+	 *  since the last build (Navigation.md, Building it): the map is saved first, the navigation built in a process of its
+	 *  own, and the map loaded again after. */
+	UFUNCTION(CallInEditor, Category = "Dream City|Navigation")
+	void BuildNavigation();
+
+	/** What BuildNavigation does; the editor module sets it. */
+	static TFunction<void(ADreamCityActor&)> NavigationHandler;
 
 	/** Lets the small roads its overrides keep go -- kept as they were by a DreamCity that kept them, their blocks never filled
 	 *  again -- where whatever else is selected in the level stands, the box of it in plan, or, with nothing else selected,
@@ -227,6 +239,7 @@ public:
 	virtual void PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation) override;
 #endif
 
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void BeginDestroy() override;
 
 	/**
@@ -299,6 +312,10 @@ private:
 	void Clear();
 	/** A square's surfaces drawn again, where what they draw (Fingerprint, DreamCity::SurfacesContentFingerprint) changed. */
 	void DrawSurfaces(const FDreamCityCell& Cell, uint64 Fingerprint, FDreamCityPreviewCell& Out);
-	void DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCityPreviewPieces& Out);
+	void DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCityPreviewPieces& Out, bool bMoves);
+
+	/** Each square of the preview told drawn (DreamCity::Drawn), in a game; or gone. */
+	void TellDrawn() const;
+	void TellGone(const FIntPoint& Square) const;
 	UMaterialInterface* PreviewMaterial(uint8 Kind, const FString& Material);
 };

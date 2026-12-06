@@ -7,6 +7,7 @@
 #include "DreamCityId.h"
 #include "Hash/xxhash.h"
 #include "Serialization/MemoryWriter.h"
+#include "UObject/UnrealType.h"
 
 /**
  * The bytes a fingerprint is taken of, put in field by field, so that what is put is what is meant: an identity's bytes
@@ -14,6 +15,24 @@
  */
 class FDreamCityFingerprint
 {
+	/** Writes what reflection writes but the fields it is told to leave out. */
+	class FLeavingWriter final : public FMemoryWriter
+	{
+	public:
+		FLeavingWriter(TArray<uint8>& Bytes, const TConstArrayView<FName> InLeaving)
+			: FMemoryWriter(Bytes), Leaving(InLeaving)
+		{
+		}
+
+		virtual bool ShouldSkipProperty(const FProperty* Property) const override
+		{
+			return Leaving.Contains(Property->GetFName()) || FMemoryWriter::ShouldSkipProperty(Property);
+		}
+
+	private:
+		TConstArrayView<FName> Leaving;
+	};
+
 public:
 	template <typename T>
 	requires std::is_arithmetic_v<T>
@@ -117,11 +136,12 @@ public:
 		}
 	}
 
-	/** A struct as reflection writes it, whatever is added to it later. */
-	void Put(UScriptStruct* Type, void* Data)
+	/** A struct as reflection writes it, whatever is added to it later -- but the fields named Leaving, of it or of any struct
+	 *  in it, which are written as if it had none: a field added and left out keeps every fingerprint taken before it was. */
+	void Put(UScriptStruct* Type, void* Data, const TConstArrayView<FName> Leaving = {})
 	{
 		TArray<uint8> Written;
-		FMemoryWriter Writer(Written);
+		FLeavingWriter Writer(Written, Leaving);
 		Type->SerializeBin(Writer, Data);
 		Put(Written.Num());
 		PutBytes(Written.GetData(), Written.Num());

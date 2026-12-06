@@ -12,6 +12,7 @@ class FDreamCityPlaces;
 class AActor;
 class FDreamCityWalkGraph;
 class UDreamCityData;
+class UStaticMesh;
 class UWorld;
 
 // What the city's traffic and its people share at run time. Agents move a fixed step at a time, so the same city, seed and
@@ -81,6 +82,41 @@ struct FDreamCityMover
 	FVector Velocity = FVector::ZeroVector;
 };
 
+/**
+ * Something that stands in the way where it should not -- a piece of a city knocked over onto a road or a walk -- as a box:
+ * its middle and the way it is turned, and half its size, cm; and, where it has one, the mesh it is drawn with and where, to
+ * read what of it takes the ground under a height (DreamCity::Agents::BlockedGround). What vehicles stop short of and
+ * people step round.
+ */
+struct FDreamCityBlocker
+{
+	FTransform Where;
+	FVector HalfSize = FVector::ZeroVector;
+	TWeakObjectPtr<const UStaticMesh> Mesh;
+	FTransform MeshWhere;
+};
+
+/** A point on the ground a blocker takes, and how far round it it reaches, cm. */
+struct FDreamCityBlockedGround
+{
+	FVector At = FVector::ZeroVector;
+	double Radius = 0.0;
+};
+
+/**
+ * Where a blocker lies on the ground, seen from above, however it is turned -- a lamp knocked over lies along what was its
+ * height: its middle, the way it is longest across the ground, half as long that way and half as wide across it, cm, and
+ * the height of the lowest it reaches.
+ */
+struct FDreamCityBlockerFootprint
+{
+	FVector Middle = FVector::ZeroVector;
+	FVector Along = FVector::ForwardVector;
+	double HalfLong = 0.0;
+	double HalfWide = 0.0;
+	double FootZ = 0.0;
+};
+
 /** A city's graphs for agents to move along, as its asset is at one revision. */
 struct FDreamCityAgentGraphs
 {
@@ -123,6 +159,17 @@ namespace DreamCity::Agents
 	 * the thing's size. Nothing in between is looked for: a thing behind a building is taken as seen.
 	 */
 	DREAMCITYAGENTS_API bool IsSeen(const FVector& Point, double Radius, TConstArrayView<FDreamCityViewer> Viewers, double MaxDistance);
+
+	/** Where a blocker lies on the ground: the box's three axes as they lie, the longest across the ground the way along. */
+	DREAMCITYAGENTS_API FDreamCityBlockerFootprint FootprintOf(const FDreamCityBlocker& Blocker);
+
+	/**
+	 * What of a blocker takes the ground under Height over its lowest, as points on it no more than about Step apart, each with
+	 * how far round it it reaches, into Out: of its mesh where it can be read (FootprintBelow) -- a lamp standing, its post and
+	 * not its arm; knocked over, all of it -- kept within where its box lies (FootprintOf), so that one lying across the
+	 * ground at a slant takes no more than it lies on; of one with no mesh, all of where its box lies. Game thread.
+	 */
+	DREAMCITYAGENTS_API void BlockedGround(const FDreamCityBlocker& Blocker, double Height, double Step, TArray<FDreamCityBlockedGround>& Out);
 
 	/**
 	 * The tier of each agent, from its distance to the nearest viewer: Rules[0] is tier 1, the next tier 2, and so on up; tier

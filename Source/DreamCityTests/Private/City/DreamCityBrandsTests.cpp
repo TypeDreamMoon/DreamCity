@@ -21,6 +21,9 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -216,6 +219,89 @@ bool FDreamCityBrandsNeighboursTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBrandsCategoryTest, "DreamCity.Signs.Brands.AShopSellsWhatItsBrandSellsOrWhatItDrew",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBrandsCategoryTest::RunTest(const FString& Parameters)
+{
+	// Cafes of two brands and bookshops of one that is no chain, so standing once along a road: most bookshops have no brand.
+	TArray<FDreamCityBrand> Brands;
+	for (const TPair<const TCHAR*, const TCHAR*>& Each : { TPair<const TCHAR*, const TCHAR*>(TEXT("A"), TEXT("Cafe")), { TEXT("B"), TEXT("Cafe") }, { TEXT("Z"), TEXT("Books") } })
+	{
+		FDreamCityBrand& Brand = Brands.AddDefaulted_GetRef();
+		Brand.Name = Each.Key;
+		Brand.Word = Each.Key;
+		Brand.Category = Each.Value;
+		Brand.bChain = Brand.Category == TEXT("Cafe");
+	}
+	const TArray<TPair<FName, double>> Sells = { { TEXT("Cafe"), 1.0 }, { TEXT("Books"), 1.0 } };
+	const auto ShopsOf = [&Sells](const FDreamCityLot&) { return &Sells; };
+	TArray<FDreamCityLot> Lots = StreetLots(4, 10);
+	DreamCity::Brands::Assign(Lots, Brands, ShopsOf, nullptr);
+
+	// A shop of a brand sells what its brand sells; one of none sells what it drew -- the draw its brand would have been chosen
+	// by, so a branded shop's lot without its brand still sells the same.
+	int32 Branded = 0;
+	int32 Unbranded = 0;
+	int32 Wrong = 0;
+	for (const FDreamCityLot& Lot : Lots)
+	{
+		const FName Category = DreamCity::Brands::CategoryOf(Lot, Brands, ShopsOf);
+		if (const FDreamCityBrand* Brand = DreamCity::Brands::BrandOf(Lot, Brands))
+		{
+			++Branded;
+			Wrong += Category != Brand->Category ? 1 : 0;
+			FDreamCityLot Without = Lot;
+			Without.Values.Remove(DreamCity::LotValues::Brand);
+			Wrong += DreamCity::Brands::CategoryOf(Without, Brands, ShopsOf) != Brand->Category ? 1 : 0;
+		}
+		else
+		{
+			++Unbranded;
+			Wrong += Category != TEXT("Books") ? 1 : 0;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("shops of brands (%d) and of none (%d)"), Branded, Unbranded), Branded > 0 && Unbranded > 0);
+	TestEqual(TEXT("each sells what its brand sells or what it drew"), Wrong, 0);
+
+	// A lot of no shops sells nothing; a shop whose district says nothing draws from all the brands sell.
+	TArray<FDreamCityLot> Quiet = StreetLots(1, 2);
+	Quiet[1].Use = DreamCity::Windows::ShopUse;
+	DreamCity::Brands::Assign(Quiet, Brands, [](const FDreamCityLot&) { return nullptr; }, nullptr);
+	const auto Nothing = [](const FDreamCityLot&) -> const TArray<TPair<FName, double>>* { return nullptr; };
+	TestTrue(TEXT("no shops, nothing sold"), DreamCity::Brands::CategoryOf(Quiet[0], Brands, Nothing).IsNone());
+	const FName Drawn = DreamCity::Brands::CategoryOf(Quiet[1], Brands, Nothing);
+	TestTrue(*FString::Printf(TEXT("a shop of a quiet district sells what a brand sells (%s)"), *Drawn.ToString()), Drawn == TEXT("Cafe") || Drawn == TEXT("Books"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityShopSavedTest, "DreamCity.Signs.Brands.AShopIsKeptInAGamesSave",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityShopSavedTest::RunTest(const FString& Parameters)
+{
+	// Written as a game writes its save -- what is not SaveGame left out -- and read back: the same shop.
+	FDreamCityShopId Shop;
+	Shop.Lot = FDreamCityId(EDreamCityIdKind::Lot, 0x0123456789abcdefull);
+	Shop.Index = 2;
+	TArray<uint8> Bytes;
+	{
+		FMemoryWriter Writer(Bytes);
+		FObjectAndNameAsStringProxyArchive Names(Writer, /*bInLoadIfFindFails*/ false);
+		Names.ArIsSaveGame = true;
+		FDreamCityShopId::StaticStruct()->SerializeItem(Names, &Shop, nullptr);
+	}
+	FDreamCityShopId Back;
+	{
+		FMemoryReader Reader(Bytes);
+		FObjectAndNameAsStringProxyArchive Names(Reader, /*bInLoadIfFindFails*/ false);
+		Names.ArIsSaveGame = true;
+		FDreamCityShopId::StaticStruct()->SerializeItem(Names, &Back, nullptr);
+	}
+	TestTrue(FString::Printf(TEXT("the same shop read back (%s, %d)"), *Back.Lot.ToString(), Back.Index), Back == Shop);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBrandsChainTest, "DreamCity.Signs.Brands.AChainStandsNoMoreTimesThanItsLimit",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -291,7 +377,8 @@ bool FDreamCityBrandsBandTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("one band to a side"), Algo::AnyOf(BySide, [](const TPair<uint64, TSet<double>>& Side) { return Side.Value.Num() != 1; }));
 	TestTrue(TEXT("sides of their own"), All.Num() > 1);
 
-	// The island's: every shop of a side on one band, and the library's signs on it, none higher than 9 m.
+	// The island's: every shop of a side on one band; its shops are all in the library's towers, whose signs stand on their
+	// shop fronts' fascia whatever the band -- their middle 4.35 m over their ground -- none higher than 9 m.
 	const FAssetMeshes Meshes;
 	FDreamCityProjectSources Sources;
 	Sources.Meshes = &Meshes;
@@ -308,7 +395,7 @@ bool FDreamCityBrandsBandTest::RunTest(const FString& Parameters)
 	int32 Branded = 0;
 	int32 Signs = 0;
 	int32 TooHigh = 0;
-	int32 OffBand = 0;
+	int32 OffFascia = 0;
 	for (int32 Index = 0; Index < Built.Layout.Lots.Num(); ++Index)
 	{
 		const FDreamCityLot& Lot = Built.Layout.Lots[Index];
@@ -325,16 +412,16 @@ bool FDreamCityBrandsBandTest::RunTest(const FString& Parameters)
 			if (Point.Tags.Contains(DreamCity::Grammar::SignTag))
 			{
 				++Signs;
-				const double Bottom = Point.Transform.GetLocation().Z - Point.Size.Y * 0.5 - Lot.BaseZ;
-				TooHigh += Bottom + Point.Size.Y > 900.0 + 0.5 ? 1 : 0;
-				OffBand += FMath::Abs(Bottom - Band) > 1.0 ? 1 : 0;
+				const double Middle = Point.Transform.GetLocation().Z - Lot.BaseZ;
+				TooHigh += Middle + Point.Size.Y * 0.5 > 900.0 + 0.5 ? 1 : 0;
+				OffFascia += Lot.Grammar != TEXT("NY_Tower") || FMath::Abs(Middle - 435.0) > 1.0 ? 1 : 0;
 			}
 		}
 	}
 	TestTrue(FString::Printf(TEXT("the business district's shops (%d), of brands (%d)"), Shops, Branded), Shops > 20 && Branded * 2 > Shops);
 	TestFalse(TEXT("one band to each side of the island's streets"), Algo::AnyOf(IslandSides, [](const TPair<FString, TSet<double>>& Side) { return Side.Value.Num() != 1; }));
 	TestTrue(FString::Printf(TEXT("their signs (%d)"), Signs), Signs >= Shops);
-	TestEqual(TEXT("on their side's band"), OffBand, 0);
+	TestEqual(TEXT("towers' signs, on their fascia"), OffFascia, 0);
 	TestEqual(TEXT("none higher than 9 m"), TooHigh, 0);
 	return true;
 }

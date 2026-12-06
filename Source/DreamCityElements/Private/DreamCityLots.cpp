@@ -55,6 +55,25 @@ namespace DreamCityLotsPrivate
 	/** A lot takes a scrap only if it stays at least this share of its convex hull. */
 	constexpr double ScrapHullShare = 0.85;
 
+	/** A notch a lot taking a hairline may not gain, where the rules name no notch size, cm. */
+	constexpr double HairlineNotch = 200.0;
+
+	/** A cut between two lots is turned onto a corner of land claimed before that turns by this much at least, degrees... */
+	constexpr double LandingCornerTurn = 5.0;
+
+	/** ...by this much at most, degrees... */
+	constexpr double LandingMaxTurn = 15.0;
+
+	/** ...and not where that makes a lot thinner that is less than this wider than MinWidth, cm. */
+	constexpr double LandingWidthMargin = 100.0;
+
+	/** Land among lots left open smaller than this is a gap between them, no courtyard (EDreamCityOpenLandWhy::Gap), cm2... */
+	constexpr double GapArea = 20.0e4;
+
+	/** ...and so is land narrower than this somewhere, with lots all round it, or along this share of its edges at least, cm. */
+	constexpr double GapWidth = 200.0;
+	constexpr double GapAlongLots = 0.6;
+
 	/** Land that loses less than this to having its thin arms taken off keeps its outline as it is, cm2. */
 	constexpr double ArmMinArea = 10000.0;
 
@@ -299,6 +318,10 @@ namespace DreamCityLotsPrivate
 		bool bInsideLeft = true;
 		double StartParam = 0;
 
+		/** The corner the land makes at the run's first and last point, degrees: 180 where it makes none. */
+		double StartCorner = 180.0;
+		double EndCorner = 180.0;
+
 		double Length() const
 		{
 			return Arc.IsEmpty() ? 0.0 : Arc.Last();
@@ -373,7 +396,17 @@ namespace DreamCityLotsPrivate
 		{
 			Algo::Reverse(Run.Points);
 			Run.bInsideLeft = false;
+			Swap(Run.StartCorner, Run.EndCorner);
 		}
+	}
+
+	/** The corner land makes at B, between A before it and C after it, degrees: under 180 where it juts out. */
+	double CornerOfLand(const FVector2D& A, const FVector2D& B, const FVector2D& C, const bool bInsideLeft)
+	{
+		const FVector2D In = (B - A).GetSafeNormal();
+		const FVector2D Out = (C - B).GetSafeNormal();
+		const double Turn = FMath::RadiansToDegrees(FMath::Atan2(FVector2D::CrossProduct(In, Out), FVector2D::DotProduct(In, Out)));
+		return bInsideLeft ? 180.0 - Turn : 180.0 + Turn;
 	}
 
 	void MeasureRun(FRun& Run, const FDreamCityNetwork& Network)
@@ -413,6 +446,10 @@ namespace DreamCityLotsPrivate
 			Piece.Parent = Run.Parent;
 			Piece.ParentId = Run.ParentId;
 			Piece.bInsideLeft = Run.bInsideLeft;
+			Piece.StartCorner = PieceStart == 0 ? Run.StartCorner
+				: CornerOfLand(Run.Points[PieceStart - 1], Run.Points[PieceStart], Run.Points[PieceStart + 1], Run.bInsideLeft);
+			Piece.EndCorner = Vertex == Run.Points.Num() - 1 ? Run.EndCorner
+				: CornerOfLand(Run.Points[Vertex - 1], Run.Points[Vertex], Run.Points[Vertex + 1], Run.bInsideLeft);
 			for (int32 Index = PieceStart; Index <= Vertex; ++Index)
 			{
 				Piece.Points.Add(Run.Points[Index]);
@@ -510,11 +547,14 @@ namespace DreamCityLotsPrivate
 			return;
 		}
 		TArray<int32> Owner;
+		TArray<double> Corner;
 		Owner.SetNum(Count);
+		Corner.SetNum(Count);
 		for (int32 Index = 0; Index < Count; ++Index)
 		{
 			const int32 Street = StreetAlong(Ring[Index], Ring[(Index + 1) % Count], Streets);
 			Owner[Index] = Street != INDEX_NONE && Streets[Street].bFrontage ? Streets[Street].Parent : INDEX_NONE;
+			Corner[Index] = CornerOfLand(Ring[(Index + Count - 1) % Count], Ring[Index], Ring[(Index + 1) % Count], /*bInsideLeft=*/true);
 		}
 
 		int32 Start = INDEX_NONE;
@@ -574,11 +614,13 @@ namespace DreamCityLotsPrivate
 			Run.Parent = Owner[Index];
 			Run.ParentId = Network.ParentEdges[Run.Parent].Id;
 			Run.Points.Add(Ring[Index]);
+			Run.StartCorner = Corner[Index];
 			while (Offset < Count && Owner[(Start + Offset) % Count] == Run.Parent)
 			{
 				Run.Points.Add(Ring[(Start + Offset + 1) % Count]);
 				++Offset;
 			}
+			Run.EndCorner = Corner[(Start + Offset) % Count];
 			AddRun(MoveTemp(Run), Network, OutRuns);
 		}
 	}
@@ -763,6 +805,236 @@ namespace DreamCityLotsPrivate
 		return Nearest;
 	}
 
+	/** How deep the land is behind a run's frontage at S, square to it: none where it is thinner than ProbeInset. */
+	double DepthBehind(const FRun& Run, const double S, const TArray<FPolygon>& Land)
+	{
+		const FVector2D Inward = Run.Inward(Run.SegmentAt(S));
+		const FVector2D From = Run.PointAt(S) + Inward * ProbeInset;
+		if (!Land.ContainsByPredicate([&From](const FPolygon& Piece) { return DreamCityGeometry::PointInPolygon(From, Piece); }))
+		{
+			return 0.0;
+		}
+		const double Hit = RayDistance(From, Inward, Land);
+		return Hit == TNumericLimits<double>::Max() ? Hit : Hit + ProbeInset;
+	}
+
+	/** Frontage is looked along for where the land behind it grows thin this far apart, cm... */
+	constexpr double ThinStep = 50.0;
+
+	/** ...and where it does, found to within ThinStep halved this many times. */
+	constexpr int32 ThinHalvings = 6;
+
+	/**
+	 * A stretch of a run drawn in at either end to where the land behind it is MinWidth deep, where it grows thinner on to that
+	 * end: a street opposite coming within MinWidth of the frontage, or a tip of the land sharper than MinCorner. A lot run on
+	 * there ends in a tail too thin to build on, and its depth, taken in the middle of its frontage, is taken where the street
+	 * opposite is near. Within a corner of the land MinCorner or wider the land is thin by the corner alone: the corner lot
+	 * takes it. A stretch with no land MinWidth deep behind it anywhere is left as it is. Says which ends it drew in.
+	 */
+	TPair<double, double> DrawnIn(const FRun& Run, const TPair<double, double>& Stretch, const TArray<FPolygon>& Land, const double MinWidth,
+		const double MinCorner, bool& bOutStart, bool& bOutEnd)
+	{
+		bOutStart = false;
+		bOutEnd = false;
+		if (MinWidth <= 0.0)
+		{
+			return Stretch;
+		}
+		// How far from a run's end its corner keeps the land thinner than MinWidth, where it is a corner and no tip -- and ProbeInset
+		// more at any such end: the land is looked at from that far inside the frontage, on the corner's other edge where it is square.
+		const auto CornerReach = [MinWidth, MinCorner](const double Corner)
+		{
+			if (Corner < MinCorner)
+			{
+				return -1.0;
+			}
+			return (Corner < 90.0 ? MinWidth / FMath::Tan(FMath::DegreesToRadians(FMath::Max(Corner, 1.0))) : 0.0) + ProbeInset + StretchSlack;
+		};
+		const double StartReach = CornerReach(Run.StartCorner);
+		const double EndReach = CornerReach(Run.EndCorner);
+		const auto Deep = [&](const double S)
+		{
+			return S <= StartReach || S >= Run.Length() - EndReach || DepthBehind(Run, S, Land) >= MinWidth - MatchTolerance;
+		};
+		// The first deep point from From towards To, found to within ThinStep halved ThinHalvings times; To where there is none.
+		const auto FirstDeep = [&](const double From, const double To)
+		{
+			const double Way = To >= From ? 1.0 : -1.0;
+			double Thin = From;
+			double At = From;
+			while (Way * (To - At) > 0.0)
+			{
+				At = Way > 0.0 ? FMath::Min(At + ThinStep, To) : FMath::Max(At - ThinStep, To);
+				if (Deep(At))
+				{
+					for (int32 Halving = 0; Halving < ThinHalvings; ++Halving)
+					{
+						const double Middle = (Thin + At) * 0.5;
+						if (Deep(Middle))
+						{
+							At = Middle;
+						}
+						else
+						{
+							Thin = Middle;
+						}
+					}
+					return At;
+				}
+				Thin = At;
+			}
+			return To;
+		};
+		TPair<double, double> Out = Stretch;
+		if (!Deep(Out.Key))
+		{
+			const double First = FirstDeep(Out.Key, Out.Value);
+			if (First >= Out.Value && !Deep(Out.Value))
+			{
+				return Stretch;
+			}
+			Out.Key = First;
+			bOutStart = true;
+		}
+		if (!Deep(Out.Value))
+		{
+			Out.Value = FirstDeep(Out.Value, Out.Key);
+			bOutEnd = true;
+		}
+		return Out;
+	}
+
+	/**
+	 * The angle a cut between two lots leans by, from the frontage at S along a run, turned onto a corner of the land already
+	 * claimed, or of the buildable land's edge, within Notch of where it would land on it: two cuts, this and the one that made
+	 * that corner, then meet at one point, and leave no short wall between two corners where three lots meet. Only onto a corner
+	 * that turns by LandingCornerTurn or more -- a cut ending on a straight back line beside another is no step -- that the
+	 * turned cut reaches before anything else of that land, within its depth, by no more than MaxTurn (radians), and where the
+	 * corners it makes there either side of it are no sharper than MinCorner, or than the drawn cut's: the nearest such corner,
+	 * else the angle as drawn. A cut that reaches its depth on land no one has claimed lands on nothing.
+	 *
+	 * And a cut that would land sharper than MinCorner -- leaving a tip that tidying cuts off across and leaves open between the
+	 * lots -- turns to land at MinCorner, or onto such a corner where the corners it makes there are no sharper than MinCorner,
+	 * whichever turns it less, by no more than MaxTurn: else it is left to tidying.
+	 */
+	double LandOnCorner(const FRun& Run, const double S, const double Angle, const double Depth, const TArray<FPolygon>& Available, const double Notch,
+		const double MaxTurn, const double MinCorner)
+	{
+		const FVector2D From = Run.PointAt(S);
+		const FVector2D Normal = Run.Inward(Run.SegmentAt(S));
+		const auto Degrees = [](const FVector2D& A, const FVector2D& B)
+		{
+			return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2D::DotProduct(A.GetSafeNormal(), B.GetSafeNormal()), -1.0, 1.0)));
+		};
+		const auto EachRing = [&Available](const auto& Visit)
+		{
+			for (const FPolygon& Polygon : Available)
+			{
+				Visit(Polygon.GetOuter().GetVertices());
+				for (const UE::Geometry::FPolygon2d& Hole : Polygon.GetHoles())
+				{
+					Visit(Hole.GetVertices());
+				}
+			}
+		};
+		// Where a cut leaning by an angle lands, short of its depth, and how sharp the corners are it makes there -- the lots either
+		// side of it -- with the edge it lands on; false where it reaches its depth first.
+		const auto LandAt = [&](const double Lean, FVector2D& OutLanding, double& OutSharpest, FVector2D& OutAlong)
+		{
+			const FVector2D Direction = Rotate(Normal, Lean);
+			const double Reach = RayDistance(From + Direction * ProbeInset, Direction, Available) + ProbeInset;
+			if (Reach >= Depth - MatchTolerance)
+			{
+				return false;
+			}
+			OutLanding = From + Direction * Reach;
+			OutSharpest = 90.0;
+			EachRing([&](const TArray<FVector2D>& Ring)
+			{
+				for (int32 Index = 0; Index < Ring.Num(); ++Index)
+				{
+					double T = 0;
+					const FVector2D& A = Ring[Index];
+					const FVector2D& B = Ring[(Index + 1) % Ring.Num()];
+					if (DreamCityGeometry::DistanceToSegment(OutLanding, A, B, T) < MatchTolerance)
+					{
+						const double Across = Degrees(Direction, B - A);
+						if (FMath::Min(Across, 180.0 - Across) < OutSharpest)
+						{
+							OutSharpest = FMath::Min(Across, 180.0 - Across);
+							OutAlong = (B - A).GetSafeNormal();
+						}
+					}
+				}
+			});
+			return true;
+		};
+		FVector2D Landing = FVector2D::ZeroVector;
+		FVector2D Along = FVector2D::ZeroVector;
+		double DrawnSharpest = 90.0;
+		if (!LandAt(Angle, Landing, DrawnSharpest, Along))
+		{
+			return Angle;
+		}
+		const bool bSharp = MinCorner > 0.0 && DrawnSharpest < MinCorner;
+		if (Notch <= 0.0 && !bSharp)
+		{
+			return Angle;
+		}
+		// Onto a corner: the nearest; for a sharp landing, the one that turns the cut least and cures it.
+		double Best = bSharp ? MaxTurn : Notch;
+		double Lean = Angle;
+		EachRing([&](const TArray<FVector2D>& Ring)
+		{
+			const int32 Count = Ring.Num();
+			for (int32 Index = 0; Index < Count && Notch > 0.0; ++Index)
+			{
+				const FVector2D& Corner = Ring[Index];
+				const double Distance = FVector2D::Distance(Corner, Landing);
+				if (Distance >= Notch)
+				{
+					continue;
+				}
+				const FVector2D& Before = Ring[(Index + Count - 1) % Count];
+				const FVector2D& After = Ring[(Index + 1) % Count];
+				if (Degrees(Corner - Before, After - Corner) < LandingCornerTurn)
+				{
+					continue;
+				}
+				const FVector2D Onto = (Corner - From).GetSafeNormal();
+				const double Turned = FMath::Atan2(FVector2D::CrossProduct(Normal, Onto), FVector2D::DotProduct(Normal, Onto));
+				const double Length = FVector2D::Distance(From, Corner);
+				// The corners the turned cut makes there, either side of it, no sharper than MinCorner or than the drawn cut's.
+				const double Sharpest = FMath::Min(Degrees(From - Corner, Before - Corner), Degrees(From - Corner, After - Corner));
+				const double Measure = bSharp ? FMath::Abs(Turned - Angle) : Distance;
+				if (Measure >= Best || FMath::Abs(Turned - Angle) > MaxTurn || Length > Depth + MatchTolerance
+					|| Sharpest < (bSharp ? MinCorner : FMath::Min(MinCorner, DrawnSharpest))
+					|| RayDistance(From + Onto * ProbeInset, Onto, Available) + ProbeInset < Length - MatchTolerance)
+				{
+					continue;
+				}
+				Best = Measure;
+				Lean = Turned;
+			}
+		});
+		if (bSharp)
+		{
+			// Or turned away from the edge it lands on until it meets that at MinCorner, where that turns it less.
+			const FVector2D Direction = Rotate(Normal, Angle);
+			const FVector2D Nearer = FVector2D::DotProduct(Direction, Along) > 0.0 ? Along : -Along;
+			const double Turn = FMath::DegreesToRadians(MinCorner - DrawnSharpest) * (FVector2D::CrossProduct(Nearer, Direction) > 0.0 ? 1.0 : -1.0);
+			FVector2D Then = FVector2D::ZeroVector;
+			FVector2D ThenAlong = FVector2D::ZeroVector;
+			double ThenSharpest = 90.0;
+			const bool bLands = LandAt(Angle + Turn, Then, ThenSharpest, ThenAlong);
+			if (FMath::Abs(Turn) < (Lean != Angle ? FMath::Abs(Lean - Angle) : MaxTurn + UE_DOUBLE_SMALL_NUMBER) && (!bLands || ThenSharpest >= MinCorner - 0.01))
+			{
+				Lean = Angle + Turn;
+			}
+		}
+		return Lean;
+	}
+
 	int32 PieceHolding(const TArray<FPolygon>& Pieces, const FVector2D& Probe)
 	{
 		int32 Largest = INDEX_NONE;
@@ -811,6 +1083,9 @@ namespace DreamCityLotsPrivate
 
 		/** The kind of open public ground an edge with nothing but air across it faces, as its tag; none for the rest. */
 		TArray<FName> Open;
+
+		/** Whether a gap between lots is across it (EDreamCityOpenLandWhy::Gap). */
+		TArray<bool> Gap;
 	};
 
 	FBox2D RingBounds(const TArray<FVector2D>& Ring)
@@ -970,6 +1245,58 @@ namespace DreamCityLotsPrivate
 		OutBefore = Side(-1.0);
 		OutAfter = Side(1.0);
 		return OutBefore.Num() >= 3 && OutAfter.Num() >= 3;
+	}
+
+	/**
+	 * A region of the mesh cut in two from one of its corners along a direction (of length one), to where that first meets the
+	 * region's ring again -- a corner made there, on every ring that edge belongs to, or the corner within a centimetre of it:
+	 * the new region's index, of no lot. INDEX_NONE where the line leaves the region or a piece is smaller than MinPiece; the
+	 * mesh is then left as it is or with a corner more on a straight edge, so it is cut on a copy.
+	 */
+	int32 CutRegion(FDreamCityLotMesh& Mesh, const int32 Region, const int32 Corner, const FVector2D& Direction, const double MinPiece)
+	{
+		const TArray<int32> Ring = Mesh.Regions[Region].Ring;
+		const FVector2D From = Mesh.Points[Corner];
+		double Nearest = TNumericLimits<double>::Max();
+		int32 HitFrom = INDEX_NONE;
+		int32 HitTo = INDEX_NONE;
+		for (int32 Index = 0; Index < Ring.Num(); ++Index)
+		{
+			const int32 U = Ring[Index];
+			const int32 V = Ring[(Index + 1) % Ring.Num()];
+			if (U == Corner || V == Corner)
+			{
+				continue;
+			}
+			const FVector2D A = Mesh.Points[U];
+			const FVector2D Edge = Mesh.Points[V] - A;
+			const double Denominator = FVector2D::CrossProduct(Direction, Edge);
+			if (FMath::Abs(Denominator) < UE_DOUBLE_SMALL_NUMBER)
+			{
+				continue;
+			}
+			const double T = FVector2D::CrossProduct(A - From, Edge) / Denominator;
+			const double S = FVector2D::CrossProduct(A - From, Direction) / Denominator;
+			if (T > MatchTolerance && S >= 0.0 && S <= 1.0 && T < Nearest)
+			{
+				Nearest = T;
+				HitFrom = U;
+				HitTo = V;
+			}
+		}
+		if (HitFrom == INDEX_NONE)
+		{
+			return INDEX_NONE;
+		}
+		const FVector2D Point = From + Direction * Nearest;
+		const int32 To = FVector2D::Distance(Point, Mesh.Points[HitFrom]) < MatchTolerance ? HitFrom
+			: FVector2D::Distance(Point, Mesh.Points[HitTo]) < MatchTolerance ? HitTo : Mesh.InsertCorner(HitFrom, HitTo, Point);
+		const int32 Made = Mesh.Split(Region, Corner, To, INDEX_NONE);
+		if (Made == INDEX_NONE || Mesh.AreaOf(Region) < MinPiece || Mesh.AreaOf(Made) < MinPiece)
+		{
+			return INDEX_NONE;
+		}
+		return Made;
 	}
 
 	/**
@@ -1338,8 +1665,34 @@ namespace DreamCityLotsPrivate
 		void PassThrough(FDreamCityLotsResult& Result);
 		void BuildMesh();
 		void AbsorbLeftovers();
+
+		/** Whether a lot joined to land beside it (Joined, counter-clockwise) is no worse a shape than it was (Was): as near its
+		 *  convex hull as a lot that takes a scrap must be, or as it was; no corner sharper than MinCorner, or than its own
+		 *  sharpest; no notch or step it did not have, edge by edge. */
+		bool KeepsShape(const TArray<FVector2D>& Joined, const TArray<FVector2D>& Was) const;
+
+		/** Whether a region of the mesh has a lot across all its boundary, to a centimetre. */
+		bool AmongLots(const FDreamCityLotMesh& InMesh, int32 Region) const;
+
+		/** Joins a region of no lot to a lot beside it, the one it shares the most boundary with first, however little, whose
+		 *  shape is no worse for it (KeepsShape). False where none is. */
+		bool JoinBeside(FDreamCityLotMesh& InMesh, int32 Region) const;
+
+		/**
+		 * A scrap among lots no lot takes whole, shared among them: each lot round it, the one sharing the most first, takes its own
+		 * column of it -- cut off along the two edges of the lot that leave its boundary with the scrap, carried on across it --
+		 * where its shape is no worse for it (KeepsShape); a piece left between two lots that meet at a corner of it without a
+		 * boundary between them is cut across that corner's bisector and each part given to a lot beside it (JoinBeside). What no
+		 * lot takes is one piece of open ground again. Done only where it leaves less open.
+		 */
+		bool ShareScrap(int32 Region);
+
 		void Tidy();
 		void FinishMesh();
+
+		/** Which regions of no lot are gaps between lots (EDreamCityOpenLandWhy::Gap), once the lots are finished: Gaps. */
+		void FindGaps();
+
 		void Classify(FDreamCityLotsResult& Result);
 		void KeepOpenLand(FDreamCityLotsResult& Result) const;
 		void KeepBlockLand(FDreamCityLotsResult& Result) const;
@@ -1377,6 +1730,9 @@ namespace DreamCityLotsPrivate
 
 		/** Each lot's region in the mesh, once FinishMesh has read the lots back from it. */
 		TArray<int32> LotRegions;
+
+		/** By region of the mesh, whether it is a gap between lots, once FindGaps has found them. */
+		TArray<bool> Gaps;
 
 		/** The block and well past it: ground the lots keep clear of that reaches further -- a raised road's, a landmark's -- is
 		 *  cut to it, so no boolean of the block carries the rest. */
@@ -1515,6 +1871,42 @@ namespace DreamCityLotsPrivate
 			double AngleEnd = 0;
 		};
 		TArray<FColumn> Columns;
+		// Back to back: where another street lies across a frontage less than two lots deep, and nothing has claimed the land
+		// between yet, a lot takes half and leaves the rest to the street opposite. Land already claimed across is taken up to;
+		// land backing onto no street is taken whole.
+		const auto DepthOf = [&](const FRun& Run, const double S, const double E, const TArray<FPolygon>& Free)
+		{
+			if (Rules.MaxDepth <= 0)
+			{
+				return Depth;
+			}
+			const double Middle = (S + E) * 0.5;
+			const FVector2D Inward = Run.Inward(Run.SegmentAt(Middle));
+			const FVector2D From = Run.PointAt(Middle) + Inward * ProbeInset;
+			const double Hit = RayDistance(From, Inward, Buildable);
+			const double Across = Hit + ProbeInset;
+			const double Open = RayDistance(From, Inward, Free) + ProbeInset;
+			return Open >= Across - MatchTolerance && Across < 2.0 * Rules.MaxDepth && FacesStreet(From + Inward * Hit) ? Across * 0.5 : Depth;
+		};
+		// What of the land still free a lot's cell would take, as the lot keeps it: false where that is less than a lot may be.
+		const auto Take = [&](const FRun& Run, const FPolygon& Cell, const double S, const double E, const TArray<FPolygon>& Free, FPolygon& OutPart)
+		{
+			const FVector2D Inside = Run.PointAt((S + E) * 0.5) + Run.Inward(Run.SegmentAt((S + E) * 0.5)) * ProbeInset;
+			const TArray<FPolygon> Pieces = DreamCityGeometry::Intersection({ Cell }, Free);
+			const int32 Chosen = PieceHolding(Pieces, Inside);
+			if (Chosen == INDEX_NONE)
+			{
+				return false;
+			}
+			const TArray<FPolygon> Parts = WithoutHoles(Pieces[Chosen]);
+			const int32 Kept = PieceHolding(Parts, Inside);
+			if (Kept == INDEX_NONE || DreamCityGeometry::PolygonArea(Parts[Kept]) < Rules.MinArea)
+			{
+				return false;
+			}
+			OutPart = Parts[Kept];
+			return true;
+		};
 		int32 CurrentParent = INDEX_NONE;
 		int32 Slot = 0;
 		for (const FRun& Run : Runs)
@@ -1528,14 +1920,19 @@ namespace DreamCityLotsPrivate
 			{
 				continue;
 			}
-			for (const TPair<double, double>& Stretch : Unclaimed(Run, Available))
+			for (const TPair<double, double>& Free : Unclaimed(Run, Available))
 			{
+				bool bDrawnInStart = false;
+				bool bDrawnInEnd = false;
+				const TPair<double, double> Stretch = DrawnIn(Run, Free, Buildable, Rules.MinWidth, Rules.MinCorner, bDrawnInStart, bDrawnInEnd);
 				if (Stretch.Value - Stretch.Key < ShortestLot)
 				{
 					continue;
 				}
 				double S = Stretch.Key;
 				bool bFirst = true;
+				// The angle the cut before this lot was turned to, where the lot before it was taken.
+				TOptional<double> Turned;
 				while (S < Stretch.Value - StretchSlack)
 				{
 					const FDreamCityId SlotId = DreamCityIds::FrontageLot(Block.Id, Run.ParentId, Slot, false).Id;
@@ -1547,27 +1944,52 @@ namespace DreamCityLotsPrivate
 						E = Stretch.Value;
 					}
 					// The cut between two lots leans by the angle the later one drew; the stretch's own ends stand
-					// square and reach a little past it, so no sliver is left beside land claimed before.
-					const double CellStart = bFirst ? FMath::Max(0.0, S - Margin) : S;
-					const double CellEnd = bLast ? FMath::Min(Run.Length(), E + Margin) : E;
-					const double AngleStart = bFirst ? 0.0 : Draw.Angle;
-					const double AngleEnd = bLast ? 0.0 : DrawLot(DreamCityIds::FrontageLot(Block.Id, Run.ParentId, Slot + 1, false).Id, Rules).Angle;
-					// Back to back: where another street lies across this frontage less than two lots deep, and
-					// nothing has claimed the land between yet, the lot takes half and leaves the rest to the street
-					// opposite. Land already claimed across is taken up to; land backing onto no street is taken
-					// whole.
-					double CellDepth = Depth;
-					if (Rules.MaxDepth > 0)
+					// square and reach a little past it, so no sliver is left beside land claimed before -- save an end
+					// drawn in where the land grew thin, which stands where it was drawn in.
+					const double CellStart = bFirst && !bDrawnInStart ? FMath::Max(0.0, S - Margin) : S;
+					const double CellEnd = bLast && !bDrawnInEnd ? FMath::Min(Run.Length(), E + Margin) : E;
+					const double AngleStart = bFirst ? 0.0 : Turned.Get(Draw.Angle);
+					const double DrawnEnd = bLast ? 0.0 : DrawLot(DreamCityIds::FrontageLot(Block.Id, Run.ParentId, Slot + 1, false).Id, Rules).Angle;
+					const double CellDepth = DepthOf(Run, S, E, Available);
+					// Where the cut to the next lot would land on land claimed before within Notch of a corner of it, it is
+					// turned onto that corner, and the next lot starts along the same line -- where that takes no lot away and
+					// makes none, of this lot or the next: lots are counted along their street, so one more or less would
+					// name every lot after it otherwise; nor makes either thinner where it is near MinWidth.
+					double AngleEnd = DrawnEnd;
+					if (!bLast)
 					{
-						const double Middle = (S + E) * 0.5;
-						const FVector2D Inward = Run.Inward(Run.SegmentAt(Middle));
-						const FVector2D From = Run.PointAt(Middle) + Inward * ProbeInset;
-						const double Hit = RayDistance(From, Inward, Buildable);
-						const double Across = Hit + ProbeInset;
-						const double Free = RayDistance(From, Inward, Available) + ProbeInset;
-						if (Free >= Across - MatchTolerance && Across < 2.0 * Rules.MaxDepth && FacesStreet(From + Inward * Hit))
+						const double Landed = LandOnCorner(Run, E, DrawnEnd, CellDepth, Available, Rules.Notch, FMath::DegreesToRadians(LandingMaxTurn), Rules.MinCorner);
+						if (Landed != DrawnEnd)
 						{
-							CellDepth = Across * 0.5;
+							// A lot within LandingWidthMargin of MinWidth is made no thinner: what is cut now is carved and tidied yet.
+							const auto Thinned = [this](const FPolygon& Was, const FPolygon& Now)
+							{
+								const double Width = DreamCity::FootprintWidth(OuterRing(Now));
+								return Rules.MinWidth > 0.0 && Width < Rules.MinWidth + LandingWidthMargin && Width < DreamCity::FootprintWidth(OuterRing(Was)) - MatchTolerance;
+							};
+							FPolygon Drawn;
+							FPolygon Turning;
+							const bool bDrawn = Take(Run, MakeCell(Run, CellStart, CellEnd, AngleStart, DrawnEnd, CellDepth), S, E, Available, Drawn);
+							bool bSame = bDrawn && bDrawn == Take(Run, MakeCell(Run, CellStart, CellEnd, AngleStart, Landed, CellDepth), S, E, Available, Turning)
+								&& !Thinned(Drawn, Turning);
+							if (bSame)
+							{
+								// The next lot as it would be cut either way, its own far cut as drawn.
+								const FLotDraw Next = DrawLot(DreamCityIds::FrontageLot(Block.Id, Run.ParentId, Slot + 1, false).Id, Rules);
+								const double NextEnd = Stretch.Value - (E + Next.Width) < ShortestLot ? Stretch.Value : E + Next.Width;
+								const bool bNextLast = NextEnd >= Stretch.Value;
+								const double NextCellEnd = bNextLast && !bDrawnInEnd ? FMath::Min(Run.Length(), NextEnd + Margin) : NextEnd;
+								const double NextAngle = bNextLast ? 0.0 : DrawLot(DreamCityIds::FrontageLot(Block.Id, Run.ParentId, Slot + 2, false).Id, Rules).Angle;
+								const TArray<FPolygon> AfterDrawn = DreamCityGeometry::Difference(Available, { Drawn });
+								const TArray<FPolygon> AfterTurning = DreamCityGeometry::Difference(Available, { Turning });
+								FPolygon NextDrawn;
+								FPolygon NextTurning;
+								const bool bNextDrawn = Take(Run, MakeCell(Run, E, NextCellEnd, DrawnEnd, NextAngle, DepthOf(Run, E, NextEnd, AfterDrawn)), E, NextEnd, AfterDrawn,
+									NextDrawn);
+								bSame = bNextDrawn == Take(Run, MakeCell(Run, E, NextCellEnd, Landed, NextAngle, DepthOf(Run, E, NextEnd, AfterTurning)), E, NextEnd,
+									AfterTurning, NextTurning) && !(bNextDrawn && Thinned(NextDrawn, NextTurning));
+							}
+							AngleEnd = bSame ? Landed : DrawnEnd;
 						}
 					}
 					const FPolygon Cell = MakeCell(Run, CellStart, CellEnd, AngleStart, AngleEnd, CellDepth);
@@ -1588,7 +2010,16 @@ namespace DreamCityLotsPrivate
 							Lot.SlotParent = Run.Parent;
 							Available = DreamCityGeometry::Difference(Available, { Parts[Kept] });
 							++Slot;
+							Turned = AngleEnd;
 						}
+						else
+						{
+							Turned.Reset();
+						}
+					}
+					else
+					{
+						Turned.Reset();
 					}
 					S = E;
 					bFirst = false;
@@ -2068,6 +2499,342 @@ namespace DreamCityLotsPrivate
 				Mesh.Join(Best, Scrap.Region);
 			}
 		}
+
+		// A scrap among lots that no lot takes whole is shared among them (ShareScrap). The largest first again.
+		for (const FScrap& Scrap : Ordered)
+		{
+			if (Mesh.IsLive(Scrap.Region) && Mesh.Regions[Scrap.Region].Owner == INDEX_NONE && AmongLots(Mesh, Scrap.Region))
+			{
+				ShareScrap(Scrap.Region);
+			}
+		}
+
+		// A hairline with a lot across every edge is no land either: a tip of a lot's ring that the mesh pinched off it, making
+		// two of its corners a centimetre apart one corner, or a hairline a scrap's ring left so. It cannot go back to the lot it
+		// was cut from -- they touch at a point -- so it joins a lot beside it (JoinBeside).
+		TArray<FScrap> Hairlines;
+		for (int32 Region = 0; Region < Mesh.Regions.Num(); ++Region)
+		{
+			if (!Mesh.IsLive(Region) || Mesh.Regions[Region].Owner != INDEX_NONE)
+			{
+				continue;
+			}
+			const double Area = Mesh.AreaOf(Region);
+			if (Area > 0.0 && Area < ScrapMinArea)
+			{
+				Hairlines.Add({ Region, Area, RingBounds(Mesh.RingOf(Region)).Min });
+			}
+		}
+		Hairlines.Sort([](const FScrap& A, const FScrap& B)
+		{
+			return A.Min.X != B.Min.X ? A.Min.X < B.Min.X : A.Min.Y < B.Min.Y;
+		});
+		for (const FScrap& Hairline : Hairlines)
+		{
+			// Beside a street, open ground or the block's edge it is the edge of that, not land between lots.
+			if (AmongLots(Mesh, Hairline.Region))
+			{
+				JoinBeside(Mesh, Hairline.Region);
+			}
+		}
+	}
+
+	bool FBlockCutter::KeepsShape(const TArray<FVector2D>& Joined, const TArray<FVector2D>& Was) const
+	{
+		const auto HullShare = [](const TArray<FVector2D>& Ring)
+		{
+			const double Hull = DreamCityGeometry::SignedArea(ConvexHull(Ring));
+			return Hull > 0.0 ? DreamCityGeometry::SignedArea(Ring) / Hull : 0.0;
+		};
+		if (HullShare(Joined) < FMath::Min(ScrapHullShare, HullShare(Was))
+			|| DreamCity::SharpestCorner(Joined) < FMath::Min(Rules.MinCorner, DreamCity::SharpestCorner(Was)))
+		{
+			return false;
+		}
+		// Notch by notch, not their number: one the lot had that tidying folds away later is no leave for a new one.
+		const double NotchSize = Rules.Notch > 0.0 ? Rules.Notch : HairlineNotch;
+		TArray<TPair<FVector2D, FVector2D>> Had;
+		for (const int32 At : DreamCityLotTidy::NotchEdgesOf(Was, NotchSize))
+		{
+			Had.Emplace(Was[At], Was[(At + 1) % Was.Num()]);
+		}
+		for (const int32 At : DreamCityLotTidy::NotchEdgesOf(Joined, NotchSize))
+		{
+			const FVector2D& A = Joined[At];
+			const FVector2D& B = Joined[(At + 1) % Joined.Num()];
+			if (!Had.ContainsByPredicate([&A, &B](const TPair<FVector2D, FVector2D>& Edge) { return Edge.Key.Equals(A, 0.01) && Edge.Value.Equals(B, 0.01); }))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool FBlockCutter::AmongLots(const FDreamCityLotMesh& InMesh, const int32 Region) const
+	{
+		const TArray<FVector2D> Own = InMesh.RingOf(Region);
+		double Perimeter = 0;
+		for (int32 Index = 0; Index < Own.Num(); ++Index)
+		{
+			Perimeter += FVector2D::Distance(Own[Index], Own[(Index + 1) % Own.Num()]);
+		}
+		double AlongLots = 0;
+		for (const TPair<int32, double>& Across : InMesh.Neighbours(Region))
+		{
+			AlongLots += Lots.IsValidIndex(InMesh.Regions[Across.Key].Owner) ? Across.Value : 0.0;
+		}
+		return AlongLots > 0.0 && AlongLots >= Perimeter - MatchTolerance;
+	}
+
+	bool FBlockCutter::JoinBeside(FDreamCityLotMesh& InMesh, const int32 Region) const
+	{
+		TArray<TPair<int32, double>> Beside = InMesh.Neighbours(Region);
+		Beside.RemoveAll([&](const TPair<int32, double>& Across) { return !Lots.IsValidIndex(InMesh.Regions[Across.Key].Owner); });
+		// The most shared first; of two sharing as much, the one round the region's ring first.
+		Beside.StableSort([](const TPair<int32, double>& A, const TPair<int32, double>& B) { return A.Value > B.Value; });
+		for (const TPair<int32, double>& Across : Beside)
+		{
+			TArray<int32> Joined;
+			if (!InMesh.JoinedRing(Across.Key, Region, Joined))
+			{
+				continue;
+			}
+			TArray<FVector2D> Ring;
+			for (const int32 Corner : Joined)
+			{
+				Ring.Add(InMesh.Points[Corner]);
+			}
+			if (KeepsShape(Ring, InMesh.RingOf(Across.Key)))
+			{
+				InMesh.Join(Across.Key, Region);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool FBlockCutter::ShareScrap(const int32 Region)
+	{
+		// On a copy of the mesh, kept only if more of the scrap goes to lots than none.
+		FDreamCityLotMesh Trial = Mesh;
+		const double Was = Trial.AreaOf(Region);
+		if (JoinBeside(Trial, Region))
+		{
+			Mesh = MoveTemp(Trial);
+			return true;
+		}
+		// The lots on either side of each corner of a piece, where both are lots and they differ; and whether the two share a
+		// boundary ending at that corner, with the line it runs along out from the corner.
+		const auto Junction = [this](const FDreamCityLotMesh& InMesh, const int32 Piece, const int32 Index, FVector2D& OutLine)
+		{
+			const TArray<int32>& Ring = InMesh.Regions[Piece].Ring;
+			const int32 Count = Ring.Num();
+			const int32 Corner = Ring[Index];
+			const int32 Before = InMesh.RegionAlong(Corner, Ring[(Index + Count - 1) % Count]);
+			const int32 After = InMesh.RegionAlong(Ring[(Index + 1) % Count], Corner);
+			if (Before == INDEX_NONE || After == INDEX_NONE || Before == After || !Lots.IsValidIndex(InMesh.Regions[Before].Owner)
+				|| !Lots.IsValidIndex(InMesh.Regions[After].Owner))
+			{
+				return 0;
+			}
+			const TArray<int32>& Lot = InMesh.Regions[Before].Ring;
+			const int32 At = Lot.Find(Corner);
+			if (At != INDEX_NONE)
+			{
+				for (const int32 Other : { Lot[(At + Lot.Num() - 1) % Lot.Num()], Lot[(At + 1) % Lot.Num()] })
+				{
+					if (InMesh.RegionAlong(Other, Corner) == After || InMesh.RegionAlong(Corner, Other) == After)
+					{
+						OutLine = (InMesh.Points[Corner] - InMesh.Points[Other]).GetSafeNormal();
+						return OutLine.IsNearlyZero() ? 0 : 2;
+					}
+				}
+			}
+			return 1;
+		};
+		// First each lot round it takes its own column of it, the lot sharing the most first: the piece between the two edges of
+		// the lot that leave its boundary with the scrap, carried on across it, where the lot's shape is no worse for it.
+		TArray<int32> Pieces = { Region };
+		const auto Column = [this](FDreamCityLotMesh& InMesh, const int32 Piece, const int32 Lot, TArray<int32>& OutMade)
+		{
+			int32 Holding = Piece;
+			for (const bool bStart : { true, false })
+			{
+				// The lot's boundary with the piece, as the piece's ring has it: its longest run of edges with the lot across.
+				const TArray<int32> Ring = InMesh.Regions[Holding].Ring;
+				const int32 Count = Ring.Num();
+				int32 BestFirst = INDEX_NONE;
+				int32 BestCount = 0;
+				double BestLength = 0;
+				for (int32 First = 0; First < Count; ++First)
+				{
+					const bool bAcross = InMesh.RegionAlong(Ring[(First + 1) % Count], Ring[First]) == Lot;
+					const bool bBefore = InMesh.RegionAlong(Ring[First], Ring[(First + Count - 1) % Count]) == Lot;
+					if (!bAcross || (bBefore && Count > 1))
+					{
+						continue;
+					}
+					int32 Run = 0;
+					double Length = 0;
+					while (Run < Count && InMesh.RegionAlong(Ring[(First + Run + 1) % Count], Ring[(First + Run) % Count]) == Lot)
+					{
+						Length += FVector2D::Distance(InMesh.Points[Ring[(First + Run) % Count]], InMesh.Points[Ring[(First + Run + 1) % Count]]);
+						++Run;
+					}
+					if (Length > BestLength)
+					{
+						BestFirst = First;
+						BestCount = Run;
+						BestLength = Length;
+					}
+				}
+				if (BestFirst == INDEX_NONE || BestCount >= Count)
+				{
+					return Holding;
+				}
+				// At the run's start the lot's ring goes on past the corner away from the piece; at its end it came from there.
+				const int32 Corner = Ring[bStart ? BestFirst : (BestFirst + BestCount) % Count];
+				const TArray<int32>& Own = InMesh.Regions[Lot].Ring;
+				const int32 At = Own.Find(Corner);
+				if (At == INDEX_NONE)
+				{
+					continue;
+				}
+				const int32 Off = Own[bStart ? (At + 1) % Own.Num() : (At + Own.Num() - 1) % Own.Num()];
+				const FVector2D Line = (InMesh.Points[Corner] - InMesh.Points[Off]).GetSafeNormal();
+				if (Line.IsNearlyZero())
+				{
+					continue;
+				}
+				FDreamCityLotMesh Cut = InMesh;
+				const int32 Made = CutRegion(Cut, Holding, Corner, Line, ScrapMinArea);
+				if (Made == INDEX_NONE)
+				{
+					continue;
+				}
+				InMesh = MoveTemp(Cut);
+				OutMade.Add(Made);
+				// The lot's piece is the one it shares the most of now.
+				if (InMesh.SharedLength(Made, Lot) > InMesh.SharedLength(Holding, Lot))
+				{
+					Holding = Made;
+				}
+			}
+			return Holding;
+		};
+		for (bool bTaken = true; bTaken;)
+		{
+			bTaken = false;
+			for (int32 Piece = 0; Piece < Pieces.Num() && !bTaken; ++Piece)
+			{
+				if (!Trial.IsLive(Pieces[Piece]) || Trial.Regions[Pieces[Piece]].Owner != INDEX_NONE)
+				{
+					continue;
+				}
+				TArray<TPair<int32, double>> Beside = Trial.Neighbours(Pieces[Piece]);
+				Beside.RemoveAll([&](const TPair<int32, double>& Across) { return !Lots.IsValidIndex(Trial.Regions[Across.Key].Owner); });
+				Beside.StableSort([](const TPair<int32, double>& A, const TPair<int32, double>& B) { return A.Value > B.Value; });
+				for (const TPair<int32, double>& Across : Beside)
+				{
+					FDreamCityLotMesh Next = Trial;
+					TArray<int32> Made;
+					const int32 Share = Column(Next, Pieces[Piece], Across.Key, Made);
+					TArray<int32> Joined;
+					if (!Next.JoinedRing(Across.Key, Share, Joined))
+					{
+						continue;
+					}
+					TArray<FVector2D> Ring;
+					for (const int32 Corner : Joined)
+					{
+						Ring.Add(Next.Points[Corner]);
+					}
+					if (KeepsShape(Ring, Next.RingOf(Across.Key)))
+					{
+						Next.Join(Across.Key, Share);
+						Trial = MoveTemp(Next);
+						Pieces.Append(Made);
+						bTaken = true;
+						break;
+					}
+				}
+			}
+		}
+		// A piece left between two lots that meet at its corner without a boundary between them there: across that corner's
+		// bisector, each part to a lot beside it.
+		for (int32 Piece = 0; Piece < Pieces.Num(); ++Piece)
+		{
+			if (!Trial.IsLive(Pieces[Piece]) || Trial.Regions[Pieces[Piece]].Owner != INDEX_NONE)
+			{
+				continue;
+			}
+			const TArray<int32> Ring = Trial.Regions[Pieces[Piece]].Ring;
+			const int32 Count = Ring.Num();
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				FVector2D Line;
+				if (Junction(Trial, Pieces[Piece], Index, Line) != 1)
+				{
+					continue;
+				}
+				const FVector2D Here = Trial.Points[Ring[Index]];
+				const FVector2D ToBefore = (Trial.Points[Ring[(Index + Count - 1) % Count]] - Here).GetSafeNormal();
+				const FVector2D ToAfter = (Trial.Points[Ring[(Index + 1) % Count]] - Here).GetSafeNormal();
+				FVector2D Bisector = ToBefore + ToAfter;
+				if (Bisector.SizeSquared() < UE_KINDA_SMALL_NUMBER)
+				{
+					Bisector = FVector2D(-ToAfter.Y, ToAfter.X);
+				}
+				else
+				{
+					// Counter-clockwise, a corner turning right is reflex: its inside lies the other way.
+					Bisector = FVector2D::CrossProduct(-ToBefore, ToAfter) < 0.0 ? -Bisector.GetSafeNormal() : Bisector.GetSafeNormal();
+				}
+				FDreamCityLotMesh Next = Trial;
+				const int32 Made = CutRegion(Next, Pieces[Piece], Ring[Index], Bisector, ScrapMinArea);
+				if (Made == INDEX_NONE)
+				{
+					continue;
+				}
+				const bool bKept = JoinBeside(Next, Pieces[Piece]);
+				const bool bMade = JoinBeside(Next, Made);
+				if (bKept || bMade)
+				{
+					Trial = MoveTemp(Next);
+					Pieces.Add(Made);
+					// What is left of this piece, if any, is looked at again.
+					--Piece;
+					break;
+				}
+			}
+		}
+		// What no lot took is one piece again.
+		for (bool bJoined = true; bJoined;)
+		{
+			bJoined = false;
+			for (int32 A = 0; A < Pieces.Num() && !bJoined; ++A)
+			{
+				for (int32 B = 0; B < Pieces.Num() && !bJoined; ++B)
+				{
+					if (A != B && Trial.IsLive(Pieces[A]) && Trial.IsLive(Pieces[B]) && Trial.Regions[Pieces[A]].Owner == INDEX_NONE
+						&& Trial.Regions[Pieces[B]].Owner == INDEX_NONE && Trial.SharedLength(Pieces[A], Pieces[B]) > 0.0)
+					{
+						bJoined = Trial.Join(Pieces[A], Pieces[B]);
+					}
+				}
+			}
+		}
+		double Left = 0;
+		for (const int32 Piece : Pieces)
+		{
+			Left += Trial.IsLive(Piece) && Trial.Regions[Piece].Owner == INDEX_NONE ? Trial.AreaOf(Piece) : 0.0;
+		}
+		if (Left > Was - 1.0)
+		{
+			return false;
+		}
+		Mesh = MoveTemp(Trial);
+		return true;
 	}
 
 	void FBlockCutter::Carve()
@@ -2327,6 +3094,51 @@ namespace DreamCityLotsPrivate
 		}
 	}
 
+	void FBlockCutter::FindGaps()
+	{
+		Gaps.Init(false, Mesh.Regions.Num());
+		for (int32 Region = 0; Region < Mesh.Regions.Num(); ++Region)
+		{
+			if (!Mesh.IsLive(Region) || Mesh.Regions[Region].Owner != INDEX_NONE)
+			{
+				continue;
+			}
+			const TArray<FVector2D> Ring = Mesh.RingOf(Region);
+			if (Ring.Num() < 3)
+			{
+				continue;
+			}
+			double Perimeter = 0.0;
+			for (int32 Index = 0; Index < Ring.Num(); ++Index)
+			{
+				Perimeter += FVector2D::Distance(Ring[Index], Ring[(Index + 1) % Ring.Num()]);
+			}
+			// How much of its boundary lots are across, and how many lots.
+			double AlongLots = 0.0;
+			TSet<int32> Beside;
+			for (const TPair<int32, double>& Across : Mesh.Neighbours(Region))
+			{
+				if (Lots.IsValidIndex(Mesh.Regions[Across.Key].Owner))
+				{
+					AlongLots += Across.Value;
+					Beside.Add(Mesh.Regions[Across.Key].Owner);
+				}
+			}
+			const double Width = DreamCity::FootprintWidth(Ring);
+			const bool bAmongLots = AlongLots > 0.0 && AlongLots >= Perimeter - MatchTolerance;
+			if (bAmongLots)
+			{
+				// Shut in by lots: smaller than a lot could be, or too narrow to stand in.
+				Gaps[Region] = FMath::Abs(DreamCityGeometry::SignedArea(Ring)) < GapArea || Width < GapWidth;
+			}
+			else
+			{
+				// Open at an end: between two lots or more, along most of it, too narrow to stand in.
+				Gaps[Region] = Width < GapWidth && Beside.Num() >= 2 && AlongLots >= Perimeter * GapAlongLots;
+			}
+		}
+	}
+
 	void FBlockCutter::Classify(FDreamCityLotsResult& Result)
 	{
 		TArray<FStreet> Faced = Streets;
@@ -2342,6 +3154,7 @@ namespace DreamCityLotsPrivate
 			Lot.NeighborEdge.Init(INDEX_NONE, Count);
 			Lot.Street.Init(INDEX_NONE, Count);
 			Lot.Open.Init(NAME_None, Count);
+			Lot.Gap.Init(false, Count);
 			for (int32 Edge = 0; Edge < Count; ++Edge)
 			{
 				const FVector2D& A = Lot.Ring[Edge];
@@ -2355,6 +3168,7 @@ namespace DreamCityLotsPrivate
 					// Its edge from To to From starts where its ring has To.
 					Lot.NeighborEdge[Edge] = Mesh.Regions[Across].Ring.Find(To);
 				}
+				Lot.Gap[Edge] = Across != INDEX_NONE && Gaps.IsValidIndex(Across) && Gaps[Across];
 				if (Lot.NeighborLot[Edge] == INDEX_NONE)
 				{
 					Lot.Street[Edge] = StreetAlong(A, B, Faced);
@@ -2555,6 +3369,11 @@ namespace DreamCityLotsPrivate
 					{
 						Out.Tags.Add(Faced[Work.Street[Edge]].bWall ? TEXT("wall") : TEXT("boundary"));
 					}
+					// A gap between lots across: its building builds a blind wall of its own along it.
+					if (Work.Gap[Edge])
+					{
+						Out.Tags.Add(DreamCity::LotEdgeTags::Gap);
+					}
 				}
 			}
 
@@ -2657,6 +3476,7 @@ namespace DreamCityLotsPrivate
 			const TArray<int32>& Corners = Mesh.Regions[Region].Ring;
 			FDreamCityOpenLand& Open = Kept.AddDefaulted_GetRef();
 			Open.Block = Block.Id;
+			Open.Why = Gaps.IsValidIndex(Region) && Gaps[Region] ? EDreamCityOpenLandWhy::Gap : EDreamCityOpenLandWhy::Left;
 			Open.Ring = Mesh.RingOf(Region);
 			const int32 Count = Open.Ring.Num();
 			for (int32 Edge = 0; Edge < Count; ++Edge)
@@ -2925,6 +3745,7 @@ namespace DreamCityLotsPrivate
 			BuildMesh();
 			AbsorbLeftovers();
 			FinishMesh();
+			FindGaps();
 			Classify(Result);
 			KeepOpenLand(Result);
 			KeepBlockLand(Result);
@@ -2986,6 +3807,9 @@ namespace DreamCityLotsPrivate
 		// Lots too thin to build on, notches and steps, spikes: tidied once every lot is cut and carved.
 		Tidy();
 		FinishMesh();
+		// What is left open between the lots too small or too narrow for anything but a gap, which the buildings either side
+		// build their own walls along.
+		FindGaps();
 		Classify(Result);
 		KeepOpenLand(Result);
 		KeepBlockLand(Result);

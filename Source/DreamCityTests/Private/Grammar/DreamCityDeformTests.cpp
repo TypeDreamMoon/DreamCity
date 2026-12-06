@@ -1,7 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // Fit = Deform in a grammar: in a straight scope a piece laid with it is a stretched one to the bit; a facade round a
-// bend carries the curve its pieces are bent along, each still laid on its chord for whatever cannot bend a mesh.
+// bend carries the curve its pieces are bent along, each still laid on its chord for whatever cannot bend a mesh; and a
+// point round a bend stands where it is on the front, not on the chord of its scope's box.
 
 #include "DreamCityBuildings.h"
 #include "Grammar/DreamCityGrammarTestUtils.h"
@@ -688,6 +689,108 @@ bool FDreamCityDeformWindowTest::RunTest(const FString& Parameters)
 			const FVector Origin = Wall.Transform.TransformPosition(FVector::ZeroVector);
 			TestTrue(FString::Printf(TEXT("%s, bay %d: the wall is on its chord"), *Label, Bay), FVector2D(Origin.X, Origin.Y).Equals(From, 1e-4));
 		}
+	}
+	return true;
+}
+
+/** A front of a straight edge 16 m long and three of 3 m after it, each turned 15 degrees from the last -- round towards
+ *  the lot, or away from it into the street (bHollow) -- the lot 15 m deep behind them: one face round the bend, 25 m
+ *  long, its middle on the straight edge. */
+FDreamCityLot LongBentLot(const bool bHollow, TArray<FVector2D>& OutFront)
+{
+	TArray<FVector2D> Polygon = { FVector2D(0.0, 0.0), FVector2D(1600.0, 0.0) };
+	double Turn = 0.0;
+	for (int32 Step = 0; Step < 3; ++Step)
+	{
+		Turn += bHollow ? -15.0 : 15.0;
+		const double Radians = FMath::DegreesToRadians(Turn);
+		Polygon.Add(Polygon.Last() + FVector2D(FMath::Cos(Radians), FMath::Sin(Radians)) * 300.0);
+	}
+	OutFront = Polygon;
+	const double Inward = FMath::DegreesToRadians(Turn + 90.0);
+	Polygon.Add(Polygon.Last() + FVector2D(FMath::Cos(Inward), FMath::Sin(Inward)) * 1500.0);
+	Polygon.Add(FVector2D(0.0, 1500.0));
+	const TArray<EDreamCityEdgeCategory> Categories = { EDreamCityEdgeCategory::Front, EDreamCityEdgeCategory::Front, EDreamCityEdgeCategory::Front,
+		EDreamCityEdgeCategory::Front, EDreamCityEdgeCategory::Side, EDreamCityEdgeCategory::Back, EDreamCityEdgeCategory::Side };
+	FDreamCityLot Lot = MakeLot(bHollow ? TEXT("LongHollow") : TEXT("LongRound"), Polygon, Categories, 1000.0);
+	const FDreamCityId Street = FDreamCityIdBuilder(EDreamCityIdKind::Edge).Text(TEXT("long bent street")).Build();
+	for (int32 Edge = 0; Edge < 4; ++Edge)
+	{
+		Lot.Edges[Edge].Neighbor = Street;
+	}
+	return Lot;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDeformPointTest, "DreamCity.Grammar.Deform.APointRoundABendStandsWhereItIsOnTheFront",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDeformPointTest::RunTest(const FString& Parameters)
+{
+	// A door in the middle of a long front round a bend, its sign over it and its plate beside it; and two more signs 9 m
+	// either way of the middle, one of which -- whichever end the face starts from -- is centred on the joint where the
+	// straight edge turns, and the other on the straight edge.
+	const FDreamCityKit Kit = PaneKit();
+	FDreamCityGrammarIR Grammar;
+	if (!CompileGrammar(*this, TEXT(R"DCG(grammar Points(Kit = "@test/kits/Deform")
+{
+    Lot  -> extrude(10m) Mass
+    Mass -> comp(Faces) { Front: F  Side: S  Back: S }
+    F -> Door Sign Plate Before After
+    Door -> point("door")
+    Sign -> point("sign", Size = (6m, 60cm), Offset = (0, 435cm, 23cm))
+    Plate -> point("number", Size = (50cm, 25cm), Offset = (120cm, 240cm, 35cm))
+    Before -> point("sign", Size = (6m, 60cm), Place = 0.36, Offset = (0, 435cm, 23cm))
+    After -> point("sign", Size = (6m, 60cm), Place = 0.64, Offset = (0, 435cm, 23cm))
+    S -> nil
+}
+)DCG"), TEXT("Points"), Grammar, &Kit))
+	{
+		return false;
+	}
+	for (const bool bHollow : { false, true })
+	{
+		const FString Label = bHollow ? TEXT("in a hollow front") : TEXT("on a round front");
+		TArray<FVector2D> Front;
+		const FDreamCityGrammarOutput Out = ExpandForTest(LongBentLot(bHollow, Front), Grammar, Kit);
+		if (!TestFalse(*(Label + TEXT(": expands")), Out.HasErrors()) || !TestEqual(*(Label + TEXT(": five points")), Out.Points.Num(), 5))
+		{
+			continue;
+		}
+		const FVector2D Joint = Front[1];
+		const FDreamCityGrammarPoint* Door = Out.Points.FindByPredicate([](const FDreamCityGrammarPoint& Point) { return Point.Rule == TEXT("Door"); });
+		const double Foot = Door ? Door->Transform.GetLocation().Z : 0.0;
+		for (const FDreamCityGrammarPoint& Point : Out.Points)
+		{
+			const FVector Where = Point.Transform.GetLocation();
+			const FVector Looks = Point.Transform.GetUnitAxis(EAxis::X);
+			const FString What = FString::Printf(TEXT("%s, %s"), *Point.Rule.ToString(), *Label);
+			const bool bOnJoint = FVector2D::Distance(FVector2D(Where), Joint) < 100.0;
+			const double Standing = Point.Rule == TEXT("Door") ? 0.0 : Point.Rule == TEXT("Plate") ? 35.0 : 23.0;
+			const double Up = Point.Rule == TEXT("Door") ? 0.0 : Point.Rule == TEXT("Plate") ? 240.0 : 435.0;
+			TestEqual(*(What + TEXT(": as high as it says over the front's foot")), Where.Z - Foot, Up, 0.01);
+			if (!bOnJoint)
+			{
+				// On the straight edge, which the face's chord is turned from: on it, as far out as it says, looking out of it.
+				TestTrue(*(What + TEXT(": on the straight edge")), Where.X > 0.0 && Where.X < Joint.X);
+				TestEqual(*(What + TEXT(": out of the wall as far as it says")), FromFront(Front, Where), Standing, 0.01);
+				TestTrue(*(What + TEXT(": looking out of its edge")), Looks.Equals(FVector(0.0, -1.0, 0.0), 1e-6));
+				continue;
+			}
+			// Across the joint: on the chord between where the front is at its two ends, 3 m either way, looking out of it;
+			// moved out of the building as far as the joint stands out of that chord, round the bend, and not at all in it.
+			const double Turned = FMath::DegreesToRadians(bHollow ? -15.0 : 15.0);
+			const FVector2D Start = Joint - FVector2D(300.0, 0.0);
+			const FVector2D End = Joint + FVector2D(FMath::Cos(Turned), FMath::Sin(Turned)) * 300.0;
+			const FVector2D Along = (End - Start).GetSafeNormal();
+			const FVector Normal(Along.Y, -Along.X, 0.0);
+			TestTrue(*(What + TEXT(": looking out of the chord between its ends")), Looks.Equals(Normal, 1e-6));
+			const double FromJoint = FVector::DotProduct(Where - FVector(Joint, Where.Z), Normal);
+			const double FromChord = FVector::DotProduct(Where - FVector(Start, Where.Z), Normal);
+			TestEqual(*(What + TEXT(": as far out as it says of what stands out most under it")), bHollow ? FromChord : FromJoint, 23.0, 0.01);
+			TestTrue(*(What + TEXT(": clear of the front")), FromJoint >= 23.0 - 0.01 && FromChord >= 23.0 - 0.01);
+		}
+		TestEqual(*(Label + TEXT(": one sign across the joint")), Out.Points.FilterByPredicate([&Joint](const FDreamCityGrammarPoint& Point)
+			{ return FVector2D::Distance(FVector2D(Point.Transform.GetLocation()), Joint) < 100.0; }).Num(), 1);
 	}
 	return true;
 }

@@ -9,7 +9,6 @@
 #include "Components/DynamicMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityBuildings.h"
-#include "DreamCityFarCells.h"
 #include "DreamCityLog.h"
 #include "DreamCityRuntimeComponent.h"
 #include "Engine/World.h"
@@ -455,141 +454,6 @@ bool FDreamCityRuntimeBudgetTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRuntimeProxiesTest, "DreamCity.Runtime.Stream.FarCellsAreDrawnAsProxiesUntilTheyGrow",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
-
-bool FDreamCityRuntimeProxiesTest::RunTest(const FString& Parameters)
-{
-	FBakedTown Town;
-	if (!Town.Make(*this))
-	{
-		return false;
-	}
-	const UDreamCityData& Data = *Town.Data;
-
-	// 50 m cells; only the two the source stands between grow, the rest of the town is far.
-	constexpr double CellSize = 5000.0;
-	FGrowingWorld Growing(*Town.Data, CellSize, 1.0, 4);
-	Growing.Runtime->FarRange = 30000.0;
-	Growing.Runtime->SetSources({ FVector(10000.0, 7500.0, 0.0) });
-	Growing.Runtime->Update();
-	Growing.Runtime->WaitForAssets();
-	if (!TestTrue(TEXT("the near cells grow"), Growing.Settle()))
-	{
-		return false;
-	}
-	// A proxy an update: as many more as it takes.
-	for (int32 Update = 0; Update < 32; ++Update)
-	{
-		Growing.Runtime->Update();
-	}
-
-	TSet<FIntPoint> WithLots;
-	for (const FDreamCityLot& Lot : Data.Lots)
-	{
-		if (!Data.IsDetached(Lot.Id))
-		{
-			WithLots.Add(UDreamCityRuntimeComponent::CellOfLot(Lot, CellSize));
-		}
-	}
-	const TMap<FIntPoint, FDreamCityRuntimeCell>& Cells = Growing.Runtime->GetCells();
-	const TMap<FIntPoint, TObjectPtr<UDynamicMeshComponent>>& Proxies = Growing.Runtime->GetProxies();
-	int32 Grown = 0;
-	int32 Drawn = 0;
-	int32 Wrong = 0;
-	for (const FIntPoint& Cell : WithLots)
-	{
-		const FDreamCityRuntimeCell* Near = Cells.Find(Cell);
-		if (Near && Near->IsGrown())
-		{
-			++Grown;
-			Wrong += Proxies.Contains(Cell) ? 1 : 0;
-			continue;
-		}
-		const TObjectPtr<UDynamicMeshComponent>* Proxy = Proxies.Find(Cell);
-		const bool bDrawn = Proxy && *Proxy && (*Proxy)->GetMesh()->TriangleCount() > 0;
-		Drawn += bDrawn ? 1 : 0;
-		Wrong += bDrawn ? 0 : 1;
-	}
-	TestTrue(FString::Printf(TEXT("the near cells grown (%d), every other cell with lots a proxy of its masses (%d)"), Grown, Drawn), Grown >= 1 && Drawn >= 4);
-	TestEqual(TEXT("no grown cell drawn twice, no far cell missing"), Wrong, 0);
-	// The near cells were drawn too while they grew, and their proxies went once they had.
-	const int32 Made = Growing.Runtime->GetStats().Proxies;
-	TestTrue(FString::Printf(TEXT("a proxy made an update for each far cell and each near one before it grew (%d)"), Made), Made >= Drawn && Made <= Drawn + Grown);
-
-	// Out of range, everything goes.
-	Growing.Runtime->SetSources({ FVector(1.0e7, 1.0e7, 0.0) });
-	Growing.Runtime->Update();
-	TestTrue(TEXT("far away, no cells and no proxies"), Growing.Runtime->GetCells().IsEmpty() && Growing.Runtime->GetProxies().IsEmpty());
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRuntimeFarCellsTest, "DreamCity.Runtime.Stream.ProxiesDrawTheFarCellsMadeAtTheirCellSize",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
-
-bool FDreamCityRuntimeFarCellsTest::RunTest(const FString& Parameters)
-{
-	// The small town, its panels slots with no mesh: every cell's buildings drawn far.
-	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), SmallSources(SmallFiles()));
-	if (!TestFalse(TEXT("the town compiles"), City.HasErrors()))
-	{
-		return false;
-	}
-	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>());
-	DreamCity::Project::Bake(City, DreamCity::Project::BuildCity(City), *Data, [](const FString&) { return false; });
-	constexpr double CellSize = 5000.0;
-	DreamCity::Project::MakeFarCells(*Data, CellSize, 60);
-	if (!TestTrue(TEXT("far cells made"), Data->FarCells.Num() > 4))
-	{
-		return false;
-	}
-
-	// Every proxy is its cell's far mesh, triangle for triangle, where it is in the world.
-	const auto CheckProxies = [this, &Data](const double Size, const bool bFar)
-	{
-		FGrowingWorld Growing(*Data, Size, 1.0, 4);
-		Growing.Runtime->FarRange = 30000.0;
-		Growing.Runtime->SetSources({ FVector(10000.0, 7500.0, 0.0) });
-		for (int32 Update = 0; Update < 40; ++Update)
-		{
-			Growing.Runtime->Update();
-		}
-		int32 Proxies = 0;
-		int32 Wrong = 0;
-		for (const TPair<FIntPoint, TObjectPtr<UDynamicMeshComponent>>& Each : Growing.Runtime->GetProxies())
-		{
-			const UDynamicMeshComponent* Proxy = Each.Value;
-			const FDreamCitySurfaceMesh* Far = Data->FindFarCell(Each.Key, Size);
-			if (!Proxy || bFar != (Far != nullptr))
-			{
-				++Wrong;
-				continue;
-			}
-			++Proxies;
-			if (!Far)
-			{
-				continue;
-			}
-			TSet<FVector> Corners;
-			for (const FVector3f& Position : Far->Positions)
-			{
-				Corners.Add(FVector(Position));
-			}
-			Wrong += Proxy->GetMesh()->TriangleCount() == Far->Indices.Num() / 3 ? 0 : 1;
-			for (const int32 Vertex : Proxy->GetMesh()->VertexIndicesItr())
-			{
-				Wrong += Corners.Contains(FVector(FVector3f(Proxy->GetComponentTransform().TransformPosition(Proxy->GetMesh()->GetVertex(Vertex))))) ? 0 : 1;
-			}
-		}
-		TestTrue(FString::Printf(TEXT("proxies at %.0f m (%d)"), Size / 100.0, Proxies), Proxies >= 4);
-		TestEqual(FString::Printf(TEXT("at %.0f m, each %s"), Size / 100.0, bFar ? TEXT("its far cell") : TEXT("the lots' masses")), Wrong, 0);
-	};
-	CheckProxies(CellSize, true);
-	// At another size there are none to draw: the lots' masses are.
-	CheckProxies(4000.0, false);
-	return true;
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRuntimeWorldSpaceTest,"DreamCity.Runtime.Stream.OwnerTransformsDoNotMoveTheCityAwayFromItsWorldCoordinates",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -603,45 +467,9 @@ bool FDreamCityRuntimeWorldSpaceTest::RunTest(const FString& Parameters)
 	FGrowingWorld Growing(*Town.Data, 5000.0, 20000.0, 3);
 	AActor* Holder = Growing.Runtime->GetOwner();
 	Holder->SetActorTransform(FTransform(FRotator(15, 37, -8), FVector(120000, -80000, 6000), FVector(1.5, 0.75, 2.0)));
-	Growing.Runtime->FarRange = 30000.0;
 	Growing.Runtime->SetSources({ FVector(10000.0, 7500.0, 0.0) });
 	Growing.Runtime->Update();
 	Growing.Runtime->WaitForAssets();
-
-	// A proxy is made before the lots are placed. Its world vertices must still be the lot's footprint and height.
-	const auto CheckProxies = [this, &Growing, &Town]()
-	{
-		int32 Vertices = 0;
-		int32 Wrong = 0;
-		for (const TPair<FIntPoint, TObjectPtr<UDynamicMeshComponent>>& Each : Growing.Runtime->GetProxies())
-		{
-			TSet<FVector> Expected;
-			for (const FDreamCityLot& Lot : Town.Data->Lots)
-			{
-				if (UDreamCityRuntimeComponent::CellOfLot(Lot, Growing.Runtime->CellSize) == Each.Key)
-				{
-					for (const FVector2D& Corner : Lot.Polygon)
-					{
-						Expected.Add(FVector(FVector3f(FVector(Corner, Lot.BaseZ))));
-						Expected.Add(FVector(FVector3f(FVector(Corner, Lot.BaseZ + Lot.Values.FindRef(DreamCity::LotValues::Height)))));
-					}
-				}
-			}
-			if (const UDynamicMeshComponent* Proxy = Each.Value)
-			{
-				for (const int32 Vertex : Proxy->GetMesh()->VertexIndicesItr())
-				{
-					++Vertices;
-					Wrong += Expected.Contains(Proxy->GetComponentTransform().TransformPosition(Proxy->GetMesh()->GetVertex(Vertex))) ? 0 : 1;
-				}
-			}
-		}
-		TestTrue(TEXT("proxies have vertices to check"), Vertices > 0);
-		TestEqual(TEXT("proxy vertices stay on the lots in world space"), Wrong, 0);
-	};
-	CheckProxies();
-	Holder->SetActorTransform(FTransform(FRotator(-12, -60, 19), FVector(-70000, 45000, -2000), FVector(0.5, 2.0, 1.25)));
-	CheckProxies();
 
 	TSet<FVector> ExpectedSurfaces;
 	for (const FDreamCitySurfaceMesh& Surface : Town.Data->Surfaces)

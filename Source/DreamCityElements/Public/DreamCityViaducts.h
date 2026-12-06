@@ -20,7 +20,8 @@ struct DREAMCITYELEMENTS_API FDreamCityPier
 	/** The sub-edge it carries. */
 	FDreamCityId SubEdge;
 
-	/** Where it stands, under the deck's centreline, at the height of the ground there, cm. */
+	/** Where it stands, at the height of the ground there, cm: under the deck's centreline, or a way on foot's column, where
+	 *  its middle is walked under it, flush with one of its edges (DreamCity::PlacePiers). */
 	FVector Foot = FVector::ZeroVector;
 
 	/** The underside of the deck above it, cm. */

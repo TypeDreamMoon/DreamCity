@@ -5,9 +5,11 @@
 // draws a roof tiled with clay tiles or slates flat in their Flat materials, and an offline bake lays them.
 kit "@dreamcity/kits/Medieval"
 {
-    Door        { Mesh = "/DreamCity/Kits/Medieval/SM_Door";        Size = (120cm, 300cm, 15cm); }
+    // A downpipe down a wall along a gap between lots: the street kit's rail post until a mesh is made for it, stretched up the wall.
+    Downpipe    { Mesh = "/DreamCity/Kits/Street/SM_RailPost"; Size = (10cm, 95cm, 10cm); Pivot = (5cm, 0, 5cm); Material = "/DreamCity/Kits/Materials/MI_Metal"; }
+    Door        { Mesh = "/DreamCity/Kits/Medieval/SM_Door";        Size = (120cm, 300cm, 15cm); door { Hinge = Start; Swing = Both; } }
     GroundWall  { Mesh = "/DreamCity/Kits/Medieval/SM_GroundWall";  Size = (120cm, 300cm, 15cm); }
-    Shop        { Mesh = "/DreamCity/Kits/Medieval/SM_Shop";        Size = (200cm, 300cm, 15cm); Tags = "window"; }
+    Shop        { Mesh = "/DreamCity/Kits/Medieval/SM_Shop";        Size = (200cm, 300cm, 15cm); Tags = "window"; Collision = Apart; }
     Panel       { Mesh = "/DreamCity/Kits/Medieval/SM_Panel";       Size = (120cm, 280cm, 12cm); }
     PanelWindow { Mesh = "/DreamCity/Kits/Medieval/SM_PanelWindow"; Size = (120cm, 280cm, 12cm); Tags = "window"; }
     RoofTile    { Mesh = "/DreamCity/Kits/Medieval/SM_RoofTile";    Size = (100cm, 100cm, 6cm); Up = Y; Flat = "/DreamCity/Kits/Materials/MI_ClayRoof"; }

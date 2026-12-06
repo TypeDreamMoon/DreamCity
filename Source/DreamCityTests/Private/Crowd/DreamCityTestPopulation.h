@@ -7,6 +7,7 @@
 #include "DreamCityTestPopulation.generated.h"
 
 class UAnimSequence;
+class UAnimSequenceBase;
 class UPhysicsAsset;
 class USkeletalMesh;
 class UStaticMesh;
@@ -37,6 +38,25 @@ struct FDreamCityTestPopulationVariant
 	TArray<FName> OverBudgetPlatforms;
 };
 
+/** How a population's people are at a kind of point, as DreamVEd makes it (FDreamVEdPopulationPose). */
+USTRUCT()
+struct FDreamCityTestPopulationPose
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Kind;
+
+	UPROPERTY()
+	TSoftObjectPtr<UAnimSequenceBase> Loop;
+
+	UPROPERTY()
+	TSoftObjectPtr<UAnimSequenceBase> Enter;
+
+	UPROPERTY()
+	TSoftObjectPtr<UAnimSequenceBase> Leave;
+};
+
 /** A population as DreamVEd makes one, for the tests. */
 UCLASS()
 class UDreamCityTestPopulation : public UPrimaryDataAsset
@@ -55,4 +75,7 @@ public:
 
 	UPROPERTY()
 	TSoftObjectPtr<UAnimSequence> IdleAnimation;
+
+	UPROPERTY()
+	TArray<FDreamCityTestPopulationPose> Poses;
 };

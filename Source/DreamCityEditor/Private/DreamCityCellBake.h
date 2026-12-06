@@ -38,6 +38,19 @@ struct FDreamCityBakeResult
 
 	/** Hand edits found in the cells; when there are any and they are not to be discarded, nothing was baked. */
 	int32 HandEdits = 0;
+	/** The bodies of the lots' merged pieces in all the city's cells (Runtime.md, A lot's collision). */
+	int32 LotBodies = 0;
+	/** Cells baked before their lots' pieces were merged, merged now (DCF1003, said once for the bake). */
+	int32 FirstMerged = 0;
+	/** The marks on the city's navigation mesh in all its cells (Navigation.md, What each part is), and the cells baked
+	 *  before they marked it, marked now (DCF1004, said once for the bake). */
+	int32 NavMarks = 0;
+	int32 FirstNavigation = 0;
+	/** The elements of the cells' navigation -- a kind of mark of a cell each -- of more marks than the budget, the most of
+	 *  any and the first cell of one (DCF1006, said once for the bake). */
+	int32 OverBudget = 0;
+	int32 MostMarks = 0;
+	FIntPoint FirstOverBudget = FIntPoint::ZeroValue;
 
 	TArray<FWorldPartitionReference> Loaded;
 };

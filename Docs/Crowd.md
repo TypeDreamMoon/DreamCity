@@ -14,7 +14,7 @@ with people round the players at once, and keep them as they move.
 
 | | |
 | --- | --- |
-| `People` | the kinds of person, each a static mesh, facing +X, standing on the bottom of its bounds, its width the room they take; a weight for how often they come; the actor they are near the players, and the skinned body, physics asset and walk and idle animations a Dream City Person wears for them (below). With none, and no `Population`, plain figures |
+| `People` | the kinds of person, each a static mesh, facing +X, standing on the bottom of its bounds as it was built -- less what they are stretched by to be drawn wherever its frames reach, a baked walk's -- its width the room they take; a weight for how often they come; the actor they are near the players, and the skinned body, physics asset and walk and idle animations a Dream City Person wears for them (below). With none, and no `Population`, plain figures |
 | `Population`, `Platform` | more kinds, after `People`: a population another tool made -- DreamVEd's `DA_<crowd>` -- read by its properties' names (below); a variant over the budget of `Platform` (`PC_High`, `PC_Low`) left out |
 | `MaxPeople`, `Density` | at most this many at once, as many as `Density` asks of the walkways round the players: people to a kilometre of walkway (300, 40), each sidewalk its share of them as its street is (`Agents.md`, Where and when) |
 | `SpawnRadius`, `MinSpawnDistance`, `DespawnRadius`, `ViewDistance` | new people come between `MinSpawnDistance` and `SpawnRadius` of a player where no player sees them, and go beyond `DespawnRadius` of every player where none does; a player sees someone out to `ViewDistance` (150 m, 40 m, 180 m, 200 m) |
@@ -32,10 +32,14 @@ with people round the players at once, and keep them as they move.
 | `LookAhead`, `Gap`, `SideSpeed` | how far ahead they look for someone in their way, the gap they keep behind someone, how fast they step aside (4 m, 0.3 m, 0.7 m/s) |
 | `AlongWeight`, `CornerWeight`, `CrossingWeight`, `OpenWeight` | at the end of a walkway, how likely each goes on along the sidewalk, round the corner, over the road or across open ground -- a park, a plaza, a square; 0 for a way never taken where there is another (2, 1, 1, 1) |
 | `CrossingMargin`, `CrossingHurry` | over a crossing with lights people start only with this long to spare; they cross this much faster than they walk (2 s, 1.15) |
+| `SirenLead` | nobody steps onto a crossing a vehicle with its siren on comes over within this long, green or not, whatever their behaviour says (8 s; Traffic.md, Duties); those on it go on over |
 | `JaywalkShare`, `JaywalkGap`, `JaywalkMaxLanes` | away from its crossings, how likely people are to cross a road from each stretch of sidewalk they come onto; only into a gap in its traffic that leaves them this long when they are over each lane; never a road of more lanes than this (0.1, 3 s, 4) |
-| `TripShare`, `Trips` | how many of the people made go somewhere, and where, by the hour (0.6; `Agents.md`, Places) |
+| `bLifeDensity` | whether how many are out follows the tide of the city's routines by the hour -- few at night, most as they go to work and come home (on; `Life.md`, Routines) |
 | `TripDistance`, `MinTripDistance` | how far they go at most and at least, in a straight line (600 m, 30 m) |
 | `MinStay`, `MaxStay` | how long someone stays where they come and do not go in (20 s, 90 s) |
+| `MinUseStay`, `MaxUseStay` | how long someone stays at a point of the kind use -- a machine, a bin (3 s, 8 s) |
+| `bAskHomeDoors` | whether the crowd's own trips to a home's door ask its lock as any other door's: who lives there in -- a resident at their own, a passer-by at the home their day drew them -- anyone else kept out and sent elsewhere (on: below) |
+| `PassUseTags`, `PassUseChance`, `PassUseReach` | someone on a trip of the crowd's own uses a free point of the kind use with one of these tags within this of them on their way, with this chance each time they are looked at, every couple of seconds -- then goes on where they were going (none, 0, 4 m) |
 | `LineWait` | how long someone come to a bus or tram stop waits for one before going on on foot (15 min: [Transit.md](Transit.md#buses-and-trams)) |
 | `DensityRules` | how many people come where and when, and of what types (`Agents.md`, Where and when) |
 | `Characters` | the people of a story the crowd keeps, always somewhere (`Agents.md`, The people the city knows) |
@@ -65,31 +69,47 @@ and loads nothing, so it runs the same in a test as in a game. Each step:
   plaza or a square they walk from a corner of the sidewalks round it to its middle, and on from there to another corner
   (the walk graph's ways across open ground, `Traffic.md`); people come there as they come on the sidewalks, and a place
   in it -- a bench in a park -- is reached by them.
+- **Never into each other.** Each step everyone moves one by one, whoever goes first first (below): each as far as they
+  want, and as far across as they want, but never nearer anyone on the walkway they end on than the room both take --
+  those already moved where they are now, those still to move where they were. Standing where they are always fits, as
+  everyone before them kept clear of it, so nobody ever walks into anybody along a walkway, however crowded; where
+  someone comes onto another walkway beside someone, they come onto it as near the side they would as there is room.
+- **Who goes first.** One order for everyone, the same as each of two sees it: riding an escalator or a lift; over a road;
+  just off one and leaving its kerb; let over one and stepping onto it; walking; and standing -- waiting at a kerb, told
+  to, or come where they were going. Within each, whoever was made first. Everyone gives way only to whoever goes before
+  them, so that nobody waits on anyone waiting on them: no two, nor any ring of them, ever stand waiting on each other.
+  (Someone running from something, when a game tells them to, would go above walking and below those at the road.)
 - **Keeping out of each other's way.** Everyone keeps to their side of the way -- the right, or the left where the city
   keeps left -- each at a distance of their own from the middle. From where everyone stood at the step's start, measured
   where they stand rather than along the walkways, which bend at the kerbs -- but along them for whoever is on the same
-  walkway, or on the next where they are about to go onto it, so that two coming at each other round a sharp corner, on
-  its two arms, see each other coming rather than crossing: they slow behind whoever is ahead going their way, and
-  pass the slow on the other side where nobody is coming; step to their side of whoever is coming, and keep there until
-  they are past, squeezing by slowly where there is no room; let whoever came first by where their ways cross; and, near
-  the end of a walkway, look round the corner as they will face on the next. Someone to one side of a bending way goes
-  round the bend on its mitred side.
-- **Where walkways meet, whoever is nearer goes first.** Near a walk node -- the one they come to, or the one they have just
-  come from -- someone going their way on another walkway that meets there is waited behind only if they are nearer the
-  node along their own walkway, or further past it; as near, the one made first goes first. Ahead as each faces, two coming
-  to a corner from two sides, or one just round it and one coming to it, can each see the other in front of them, and
-  each would wait for the other for good; measured along their walkways, both see the same.
-- **At a crossing's kerb, whoever comes off goes first.** Coming off a crossing, someone goes by those at its kerb waiting
-  to go onto it as by people coming the other way -- squeezing by where the kerb is full -- and never waits behind them,
-  however they stand. Waiting there, someone lets anyone coming off it in their line within 3 m of the kerb off first:
-  they hold at the kerb, to their own side, rather than step on into them; nobody else steps back. Waiting behind those
-  waiting to cross, people coming off would stand on the crossing, keeping it taken for the traffic, and the corner full.
+  walkway, on the next where they are about to go onto it, or about to come onto theirs, so that both of two see the same
+  -- they slow behind whoever is ahead going their way. Where across their way they go is one choice: the clear place
+  nearest where they would be, among everyone ahead in their way to go by -- coming at them, across their way, or slower
+  -- by as much as they like to pass by, or with no room for that by the room both take; never across anyone beside them.
+  So they step to the side of whoever is coming that there is room on, pass the slow on whichever side is clear, and go
+  round what stands in the way -- but with anyone coming at them ahead, they keep as far to their own side as there is
+  room, and never go over the middle into the half those coming keep to, to pass anyone or go round anything. Whoever goes first is let by: someone coming at them is waited for, short of them, where
+  where they go across does not clear them; someone crossing their way is waited for; and whoever goes after them is only
+  never walked into -- it is theirs to make way. With no room across to let someone who goes first by, they step back,
+  slowly, out of their way -- all of a queue together, each seeing them coming -- until there is. Near the end of a
+  walkway they look round the corner as they will face on the next, at those on other walkways; someone to one side of a bending way goes round the
+  bend on its mitred side.
+- **At a crossing's kerb, whoever comes off goes first.** Waiting to go over a crossing, someone stands back from its kerb
+  by the room someone stepping off it there takes, as far to their own side as there is room: out of the way of those
+  coming off it, who step off past them, and of those going on round the corner. Coming up to it along the same walkway
+  to go over the same crossing, people queue there single file -- each behind the one ahead of them, never abreast of
+  them nor round them -- so that nobody in front is held between whoever comes off and the one beside them. Someone coming off it near the kerb in
+  their line is let off first: they hold back until they are. And nobody is let over a crossing -- whatever answers --
+  without room to step off it at the far side: as the traffic keeps a junction clear, people keep a crossing so, never
+  standing on it waiting for room at its far kerb with the traffic held for them.
 - **Over a road.** Coming to a crossing, they ask whether they may go. At lights, only on red for the road crossed, with
   time to cross and two seconds to spare; anywhere, only when nothing coming over the crossing could not stop short of it
   comfortably, and no vehicle in the junction already is on its way out over it -- a crossing where a road leaves the
   junction -- however slowly it comes: it is let out first, or kept waiting by a busy crowd it would keep every way
   through the junction that crosses its own waiting too. Otherwise they wait at the kerb, facing the road. A road with no
-  traffic, they cross as they come to it.
+  traffic, they cross as they come to it. Let over, but kept off the road at its kerb, standing there more than 2 s, they
+  are let over no more -- nor the traffic kept off it for them -- and asked again; going on another way than the one they
+  were let over for, they are asked again there.
 - **Over a road away from its crossings.** Coming onto a stretch of sidewalk, now and then someone crosses its road
   straight over instead (`JaywalkShare`; the walk graph's ways over the roads, `Traffic.md`): someone going somewhere, where
   that saves them 20 m or more of the way round by a crossing to the sidewalk across it; someone going nowhere in
@@ -106,6 +126,11 @@ and loads nothing, so it runs the same in a test as in a game. Each step:
 Anyone on a crossing, or let onto it, is an obstacle short of it on every track over it: the traffic stops for them. On
 their way over a road away from its crossings, only on the lanes they have still to cross.
 
+What stands in the way on a walkway, still -- what the world's agents say does (`Agents.md`, In the way), a bench knocked over
+onto the walk -- is kept round as someone standing there is (`FDreamCityCrowdSim::SetBlocks`, each blocker a row of discs along
+its length on the ground, `DreamCity::Agents::FootprintOf`): out of the line they keep to whichever side there is room, nearer their own, and slowed short of it while it is
+in their way.
+
 The same seed, players and traffic make the same people: everything is done in slot order, from one random stream. How
 fast each walks and where across the way is worked out for everyone at once on the task graph, each reading only where
 everyone stood; what they are let do at the roads -- which a game's or a behaviour's answer may decide -- and the moving
@@ -114,6 +139,9 @@ other threads while the rest of the frame goes on, and taken up as the step is t
 -- someone added, ordered, put back on the walkways -- waits for it, and the step is worked out again. Written
 (`FDreamCityCrowdSim::Serialize`) -- everyone in their slot, the stream where it is -- and read back into a crowd made for the
 same walkways and kinds, it goes on as it would have (`Agents.md`, Over a save).
+
+What its people do about the stimuli about them -- run, look on, keep out of the way -- the crowd works out each step,
+far off as near (Life.md, Reactions), by the orders above laid over their behaviour's.
 
 ## Near the players
 
@@ -165,27 +193,39 @@ bare skeleton dressed by other meshes, the body is then moved and not drawn, its
 
 ## Navigation
 
-A **Dream City Navigation** component (`UDreamCityNavigationComponent`, `DreamCityNavigation.h`) puts a city on the
-navigation mesh a world builds over it -- over its ground, streets and buildings, which the mesh is built on as on any
-collision, where the world's navigation bounds say: it marks each triangle of its carriageways and bus lanes as
-`RoadArea`, `UDreamCityNavAreaRoad` unless it says, walked at ten times the cost, and each of its crossings over them
-as `CrossingArea`, `UDreamCityNavAreaCrossing`, walked as the sidewalks are: a way found over the city keeps to its
-sidewalks, crossings, plazas and parks unless the road is far the shorter. Add it to a city's actor, or set its `City`;
-`Refresh` tells the mesh again of a city baked anew. The crowd finds its ways back over the mesh it marks, and so can a
-game's own characters.
+A baked city marks the navigation mesh its world builds over it (`Navigation.md`): each cell its roads, walked at ten times
+the cost, its crossings over them, walked as the sidewalks are, what is no way at all -- roofs, a building's floors over
+its ground floor, railways' tracks -- and its lifts, so that a way found over the city keeps to its sidewalks, crossings,
+plazas and parks unless the road is far the shorter. As the game runs, what moves is marked over it too -- the pieces in
+the way where they stand, each doorway by what its door lets through (`Navigation.md`, What moves). The crowd finds its
+ways back over that mesh as the public walks, through no locked door, and so can a game's own characters, by the filter
+that suits them -- with two budgets (`DreamCity::Navigation::FilterFor`):
+
+- **The crowd's**: its ways are short, back to a walkway no further than `WayBackReach`, so its searches open no more than
+  `CrowdSearchNodes` (4096) -- a search for where it cannot reach opens every node it may, on the game thread, some 0.8 ms
+  at this. With no way found, the crowd does as it does without a mesh: walks straight back from no further than 30 m, or
+  stays where it is. And a way not found is kept a few seconds (`FDreamCityNoWays`): from about the same place for about
+  the same place, it is not looked for again until the navigation's marks change near it, within `WayBackReach`
+  (`UDreamCityNavigationSubsystem::OnMarksChanged`), or the seconds are up.
+- **A game's own characters'**: the mesh's whole, 65535 nodes (`Navigation.md`, The map), their ways as long as they go.
 
 ## Drawing
 
 Each kind is drawn with instances of its mesh, one instance a person for as long as they live; one whose person went is
 hidden and kept for the next. A person is drawn between where they were a step ago and where they are. Each instance
-has two custom data floats -- how far its person has walked, cm, and how fast they walk, cm/s -- for a material that
-animates the mesh in step with them.
+has three custom data floats -- how far its person has walked, cm; how fast they walk, cm/s, 0 sitting, leaning or lying;
+and how they are: 0 walking or standing, 1 sitting, 2 leaning, 3 lying; reacting to a stimulus 4 running, 5 cowering, 6 a
+phone up (Life.md, Reactions); and 8 more under an umbrella in the rain (Life.md, Rain) -- for a material that animates the
+mesh in step with them. An umbrella is drawn apart, an instance of it held up with each who carries one. Someone sitting, leaning or lying is drawn at their point, its
+reference the instance's origin; a material that says it has fewer pose frames than that (its scalar `Poses`) has the mesh
+made to look so: a little lower sat, stood before what it leans on, laid flat lying.
 
 **A walk baked for far off.** A type's `Body` walking by its `WalkAnimation` is made such a mesh and material by baking
 it (`DreamCity::Crowd::BakeWalk`, `DreamCityWalkBake.h`), in the editor or by
 
     -run=DreamCityBakeWalk -Body=/Game/.../SKM_Body -Walk=/Game/.../Walk [-Idle=/Game/.../Idle] -Out=/Game/Crowd/Walks
-        [-Name=] [-Frames=24] [-LOD=] [-Speed=150] [-Facing=-90]
+        [-Sit=/Game/.../Sit] [-Lean=/Game/.../Lean] [-Lie=/Game/.../Lie] [-Cower=/Game/.../Cower] [-Phone=/Game/.../Phone]
+        [-Run=/Game/.../Run] [-Name=] [-Frames=24] [-RunFrames=16] [-LOD=] [-Speed=150] [-RunSpeed=330] [-Facing=-90]
 
 which writes, under `Out`, `SM_<Name>` -- the body as it was made, of its fewest vertices unless `LOD` says, turned to
 face +X, each vertex numbered in its second texture coordinates -- `T_<Name>`, each vertex's offset from there at each of
@@ -194,7 +234,60 @@ however the walk moves it on; and `MI_<Name>`, an instance of `/DreamCity/Materi
 between two frames, by how far its person has walked over the walk's stride, and as standing below a shuffle. The stride is
 how far the walk's root moves over it, where it does; else its length at `Speed`, a Dream City Person's
 `WalkAnimationSpeed`. `SM_<Name>` is the type's `Mesh`. Far off it is drawn in one colour, the instance's `Colour`, with the
-normals it was made with; a game wanting more makes its own material read the walk's texture the same way.
+normals it was made with; a game wanting more makes its own material read the walk's texture the same way. `Sit`, `Lean`
+and `Lie` -- each the first frame of its animation, its root at the point's reference, as a type's `Poses` are -- are a
+frame each after standing, as far as the last given, one not given standing's -- then, of a reaction, a frame standing
+for the fourth, and `Cower` and `Phone`; the master draws one as the instance's third float says (but the fourth), and
+`Poses` says how many there are. `Run` is a cycle of its own after them, `RunFrames` frames by how far its person has run
+over its stride (its root's, else its length at `RunSpeed`): what the fourth, running, is drawn with; without, the walk.
+Its parameters' names -- `Offsets`, `Width`, `Height`, `Rows`, `Frames`, `Stride`, `Poses`, `RunFrames`, `RunStride` -- are
+what another tool's far materials share (DreamVEd's): not to be changed without telling it.
+
+## At a point someone uses
+
+A trip of the crowd's own whose goal is a point someone uses -- a seat, a rail leant on -- and `Person.Use` hold it in the
+world's interaction (`Interaction.md`): reserved as they set out, renewed on their way, in use as they come, let go as they
+leave or are gone; someone of the cast as the cast they are. Put off it on their way -- a player before them, its piece
+knocked over -- a trip of the crowd's goes elsewhere and `Person.Use` fails. A place that is no such point -- a stop, a
+park, a door -- is everyone's: two may go to one. A door's own ways through are no place to go to: a lot is gone into at its
+door point. None of it asks for a city's interaction component, which keeps the points held over a game's save
+(`Interaction.md`, Over a save).
+
+Come to a way in with a door to it (`Interaction.md`, Doors), someone goes in through it. Near the players they open it for
+real, from outside, and once it is open walk through it, off the walkway, to out of sight past it (`DoorWay`) and are gone in,
+the door shutting behind them of itself; far off they go in as its lock lets them. Kept out by its lock -- a shop shut at
+night -- a trip of the crowd's own goes somewhere else, and one of a behaviour's stays there, as its behaviour has them. A
+home's door lets in those who live there -- a resident at their own, a passer-by at the home their day drew them (Life.md,
+Routines) -- and keeps out the rest as any other door does (`bAskHomeDoors`, on); off, the crowd's own trips go in at any
+home's door.
+
+The points of what is put in a level by hand (`UDreamCitySpotComponent`) within 10 m of the walkways (`SpotReach`; 30 m, `StaffReach`, for one behind a shop's counter, tagged `staff`) are
+places of the crowd's too, numbered after the city's (`FindPlace`), tagged their kind and their points' tags: its trips,
+`Use` and `Go To` go to them as to the city's, and someone waiting at a stop sits on a bench put down under
+its shelter (`sheltered`). They are looked at again as such components come, go or move; one gone, whoever was going to it
+goes elsewhere. The cast keeps to the city's places. Over a save, a trip to one is not kept: taken back, they walk on.
+
+Come to the point they hold, someone leaves the walkway where they stand for its way in nearest them, on the ground --
+half its room and a step out, the way it is come to from -- settles onto it in a second and is there as its kind is:
+sitting, leaning, lying, standing at a point to stand at or use. At it they are moved by none of the walkway's and are in
+nobody's way, and they are stood still -- for `StuckTime` taking them away unseen -- only from when they are there. The point
+no longer theirs, they get up and walk back to where they left the walkway; lost from under them -- its piece knocked over,
+carried off, packed away at night -- they are on their feet at once, as the world's interaction tells it (`OnSpotLost`), where
+they stepped onto it, drawn so near and far from that step, and walk back from there; run off it from a car, or knocked off it, they
+are at it no more. Over a save a crowd keeps that someone was at a point, not the point: what its people held is not kept
+(`Interaction.md`), so, a save taken back, those who were sat get up, walk back to the walkway and go on, and the point is
+anyone's again.
+
+Someone come to wait at a stop sits on the nearest seat under a shelter they may have within 8 m (`sheltered`), else stands
+at the nearest point to stand at, else stands where they wait as ever; as one comes with room they get up, walk back and get
+on.
+
+Near the players a person at a point is put as their type's `Poses` say -- for each kind of point, a `Loop` of how they are
+there, its root at the point's reference and facing +X, and where given `Enter`, sitting down, and `Leave`, getting up; the
+crowd's own `Poses` for a type with none -- played over what they play standing (`IDreamCityCrowdPerson::SetCrowdPose`), their
+feet at the point. With none for a kind they stand by it, where they would step onto it, holding it all the same, said once
+(`DCI1007`). Someone sat far off becomes an actor sat, and back: what they hold is theirs throughout. A population's `Poses`,
+its people's, are read by their names as its other properties are: a kind, a loop, sitting down and getting up.
 
 ## Not yet
 

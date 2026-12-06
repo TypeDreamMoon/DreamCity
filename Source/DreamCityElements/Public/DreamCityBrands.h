@@ -37,6 +37,14 @@ namespace DreamCity::Brands
 	/** The brand Lot's shops are of, as Assign gave it; null for none. */
 	DREAMCITYELEMENTS_API const FDreamCityBrand* BrandOf(const FDreamCityLot& Lot, TConstArrayView<FDreamCityBrand> Brands);
 
+	/**
+	 * What Lot's shops sell, an open name of the brands table's (FDreamCityBrand::Category): its brand's, where it has one; else
+	 * what Assign drew it to sell -- from its district's Shops by weight, H(its seed, "brand/category"), or, where it says none,
+	 * from all Brands sell alike -- the same draw, so a shop no brand was left for still sells what it drew. None for a lot of no
+	 * shops (lot.shops). What its hours, its room's depth and its room's furniture go by (City.md, Shops and brands).
+	 */
+	DREAMCITYELEMENTS_API FName CategoryOf(const FDreamCityLot& Lot, TConstArrayView<FDreamCityBrand> Brands, FShopsOf ShopsOf);
+
 	/** The font file a face writes with: the engine's Roboto TTFs, Droid Sans Mono and Droid Sans Fallback. */
 	DREAMCITYELEMENTS_API FString FontFile(EDreamCityBrandFont Font);
 

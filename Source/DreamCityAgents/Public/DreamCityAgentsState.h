@@ -72,4 +72,11 @@ public:
 
 	/** Takes back what it kept: made again for it as it next ticks. */
 	virtual void RestoreAgents(const FInstancedStruct& State) = 0;
+
+	/** What a save calls it, where it says: a key a game gives what it makes as it runs, the same every run. Empty for its path
+	 *  in the world, what one put in a level is called by. */
+	virtual FString GetAgentsKey() const
+	{
+		return FString();
+	}
 };

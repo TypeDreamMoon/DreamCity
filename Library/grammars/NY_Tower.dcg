@@ -6,18 +6,27 @@ grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
     // Every wall below is its ground floor and parapet, 6 m, and storeys of 3.6 m: the tower is the nearest such height
     // to the lot's, so the levels fill its walls and the roof sits on the parapet.
     Lot  -> setback(Street = 1.5m, Sides = 1m) extrude(6m + max(0, round((lot.height - 6m) / 3.6m)) * 3.6m) Mass
-    Mass -> comp(Faces) { Front: Wall  Side: Wall  Back: Wall  Top: RoofFlat }
+    Mass -> comp(Faces) { Front: Wall  Side: Wall  Back: Wall  Top: RoofFlat  Bottom: Room }
+    // Where the lot has shops, the ground floor is their room, up to under the fascia (City.md, Rooms).
+    Room when lot.shops > 0 -> interior("shop", Height = 4.1m)
+    Room -> nil
 
     // One slot per level; L06 and L09 repeat to fill the height. A building too low for every level keeps its ground
     // floor and parapet, and a cornice once it is tall enough for one; L06 fills what is left. A wall that starts in the
     // air -- a piece of the building over a street or a way, or the part of a shared wall above a lower neighbour -- has
-    // no ground floor: window levels to its parapet, and one too low for a level and its parapet is windows tiled.
+    // no ground floor: window levels to its parapet, and one too low for a level and its parapet is windows tiled. A wall
+    // along a gap between lots is the tower's own, blind, with a downpipe at each end.
+    Wall when edge.gap && scope.size.x >= 1m -> split(X) "[Downpipe][GapWall][Downpipe]"
+    Wall when edge.gap -> GapWall
     Wall when (lot.over > 0 || scope.elevation > 50cm) && scope.size.y < 4.8m -> mesh(Kit.L06_Window_01, Fit = Tile)
     Wall when (lot.over > 0 || scope.elevation > 50cm) && scope.size.y < 13.2m -> split(Y) "[L06]*[L20]"
     Wall when lot.over > 0 || scope.elevation > 50cm -> split(Y) "[L06]*[L10][L20]"
     Wall when scope.size.y < 13.2m -> split(Y) "[L00][L06]*[L20]"
     Wall when scope.size.y < 34.8m -> split(Y) "[L00][L01][L06]*[L10][L20]"
     Wall -> split(Y) "[L00][L01][L02][L03][L04][L05][L06]*[L07][L08][L09]*[L10][L20]"
+    GapWall(Size = 50cm, Scalable) -> poly(Material = "/DreamCity/Kits/Materials/MI_Wall")
+    Downpipe(Size = Kit.Downpipe.Size.x) -> GapWall DownpipeMesh
+    DownpipeMesh -> mesh(Kit.Downpipe, Fit = Stretch)
 
     // Each level is split along the face into its modules; module symbols carry their level's prefix so the same
     // module on two levels stays two symbols. A wall too narrow for a level's modules -- a short return beside a
@@ -25,17 +34,23 @@ grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
     // the level above the ground floor, or for the wide window of the level that alternates it, leaves it out.
     L00(Size = 480cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L00_FC][L00_LC]"
     // On a front -- onto a street, or open ground -- the shop fronts have the tower's way in, the doors to its lobby, in
-    // their middle (City.md, Ways out); and where the lot has shops, their sign on the fascia over it, along its side of the
-    // street's band, as long as the front leaves room for (City.md, Shops and brands).
+    // their middle (City.md, Ways out); and where the lot has shops, their sign on the fascia over it, as long as the front
+    // leaves room for (City.md, Shops and brands): on the shop fronts' own fascia, which stands 4.1 to 4.6 m up their face
+    // and 22 cm out of it, its middle at 4.35 m and its face a centimetre out of the fascia's -- not along its side of the
+    // street's band, which would stand it over the fascia's mouldings or under it, and sink it in the fascia.
     // A front of no shops, three modules wide or more, where the city lets its buildings advertise (lot.advertising, City.md,
     // Adverts): its first module a wall of two posters, the doors still in the middle.
-    L00 when edge.Front && lot.shops == 0 && lot.advertising >= 2 && scope.size.x >= 10.2m -> L00_Posted L00_Lobby
-    L00 when edge.Front -> L00_Fronts L00_Lobby L00_Sign
+    L00 when edge.Front && lot.shops == 0 && lot.advertising >= 2 && scope.size.x >= 10.2m -> L00_Posted L00_Lobby L00_Plate
+    L00 when edge.Front -> L00_Fronts L00_Lobby L00_Sign L00_Plate
     L00 -> split(X) "[L00_FC][L00_FS2]+[L00_LC]"
     L00_Fronts -> split(X) "[L00_FC][L00_Shop]+[L00_LC]"
     L00_Posted -> split(X) "[L00_FC][L00_Posters][L00_Shop]+[L00_LC]"
     L00_Lobby -> point("door")
-    L00_Sign when lot.shops > 0 -> point("sign", Size = (min(scope.size.x - 2m, 9m), 60cm), Offset = (0, lot.sign_band + 30cm, 15cm))
+    // The lobby door's number on a plate beside it, as its street numbers its doors (City.md, Addresses).
+    L00_Plate -> point("number", Size = (50cm, 25cm), Offset = (120cm, 240cm, 35cm))
+    // Its letters stand 4 cm out of the fascia where the lot raises its signs -- where it advertises at Showcase, or its district
+    // or city says (City.md, Raised signs) -- and lie flat on it anywhere else.
+    L00_Sign when lot.shops > 0 -> point("sign", Size = (min(scope.size.x - 2m, 9m), 60cm), Offset = (0, 435cm, 23cm), Raised = 4cm)
     L00_Sign -> nil
     L01(Size = 420cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L01_FC][L01_LC]"
     L01 when scope.size.x < 5.7m -> split(X) "[L01_FC][L01_W1]+[L01_LC]"
@@ -63,8 +78,14 @@ grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
     L00_FC (Size = auto)           -> mesh(Kit.L00_CornerEx)
     L00_FS2(Size = auto, Scalable) -> mesh(Kit.L00_Foundation_02)
     // Each shop front onto a street or open ground with a light over it at night, under its fascia (Runtime.md, By night).
-    L00_Shop(Size = Kit.L00_Foundation_02.Size.x, Scalable) -> L00_FS2 L00_ShopLight
+    L00_Shop(Size = Kit.L00_Foundation_02.Size.x, Scalable) -> L00_FS2 L00_ShopLight L00_Shutter
     L00_ShopLight                  -> point("light", Offset = (0, 3.6m, 90cm))
+    // Where the lot has shops, a roller shutter over each front up to under the fascia, down while the shop is shut (Life.md,
+    // Shutters).
+    L00_Shutter when lot.shops > 0 -> split(Y) "[L00_ShutterPane][L00_ShutterAbove]"
+    L00_Shutter                    -> nil
+    L00_ShutterPane(Size = 3.8m)   -> mesh(Kit.Shutter, Fit = Stretch, Shown = Closed)
+    L00_ShutterAbove(Size = 1m, Scalable) -> nil
     L00_LC (Size = auto)           -> mesh(Kit.L00_CornerEx, Mirror = true)
     // Two 4-sheet posters in their frames, each a picture of any brand's (City.md, Adverts).
     L00_Posters(Size = Kit.L00_Posters.Size.x) -> L00_PosterWall L00_PosterA L00_PosterB

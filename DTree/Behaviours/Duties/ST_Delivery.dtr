@@ -1,0 +1,17 @@
+// A delivery van (Traffic.md, Duties): to the door of a shop open now or within the hour, one of the nearest few, where it
+// pulls over by the kerb and stands Dwell seconds, give or take Deviation, its hazard lights on, DreamCity.Event.Vehicle.Delivering
+// told as it stands and as it goes; then on to the next. With no such shop, it drives as the traffic does a while.
+StateTree(Name="Behaviours/Duties/ST_Delivery", Root="Plugin.DreamCity", Schema=Vehicle)
+{
+    Parameters = { float Dwell = 165; float Deviation = 75; }
+
+    State Root {
+        -> Root
+
+        State Delivering {
+            do StopAt(Shop, Params.Dwell, OpenShops = true, Deviation = Params.Deviation, Hazards = true, Tag = DreamCity.Event.Vehicle.Delivering)
+            -> Driving on Failed
+        }
+        State Driving { do Drive(), Wait(30) }
+    }
+}

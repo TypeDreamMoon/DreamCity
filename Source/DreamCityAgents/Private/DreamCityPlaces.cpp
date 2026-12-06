@@ -75,54 +75,32 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 	}
 
 	const TArray<FDreamCityWalkEdge>& Edges = Walks.GetEdges();
-	for (int32 Index = 0; Index < City.Points.Num(); ++Index)
+	// A place where it stands, facing as it does, of its tags and on its lot -- or a street's -- with where it is reached on foot
+	// and, a lot's, by road; found by its lot's use, its tags and its lot's story.
+	const auto AddPlace = [&](const FVector& Location, const FVector& Forward, const TArray<FName>& Tags, const FDreamCityId& OnLot) -> FDreamCityPlace&
 	{
-		const FDreamCityPoint& Point = City.Points[Index];
-		// A rail along a kerb is no place to go to, nor a signal head, nor a lamp: what NotPlaces lists.
-		if (!DreamCity::Places::IsPlace(Point))
-		{
-			continue;
-		}
-		FDreamCityPlace& Place = Places.AddDefaulted_GetRef();
-		Place.Point = Index;
-		Place.Location = Point.Location;
-		Place.Forward = Point.Forward;
-		Place.Tags = Point.Tags;
-		if (const int32* Lot = LotIndex.Find(Point.Lot))
+		const int32 Placed = Places.AddDefaulted();
+		FDreamCityPlace& Place = Places[Placed];
+		Place.Location = Location;
+		Place.Forward = Forward;
+		Place.Tags = Tags;
+		if (const int32* Lot = LotIndex.Find(OnLot))
 		{
 			Place.Lot = *Lot;
 			Place.Use = City.Lots[*Lot].Use;
 		}
 		// On foot: the nearest walkway at its level that is not a crossing.
-		double Best = TNumericLimits<double>::Max();
-		for (const int32 Edge : Walks.EdgesNear(Point.Location, WalkReach))
-		{
-			if (Edges[Edge].Kind == EDreamCityWalkwayKind::Crossing || Edges[Edge].Points.Num() < 2)
-			{
-				continue;
-			}
-			double Along = 0.0;
-			double Gap = 0.0;
-			NearestOn(Edges[Edge].Points, Edges[Edge].Distances, Point.Location, Along, Gap);
-			const FVector At = Walks.PointAt(Edge, Along);
-			if (Gap < Best && Gap <= WalkReach && FMath::Abs(At.Z - Point.Location.Z) <= LevelReach)
-			{
-				Best = Gap;
-				Place.WalkEdge = Edge;
-				Place.WalkDistance = Along;
-			}
-		}
+		FindWalk(Walks, Location, WalkReach, Place.WalkEdge, Place.WalkDistance);
 		// By road: a lot's, the nearest lane cars drive.
 		if (Place.Lot != INDEX_NONE)
 		{
-			const FDreamCityTrackPoint Lane = Lanes.FindNearest(Point.Location, LaneReach, true, /*bForCars*/ true);
+			const FDreamCityTrackPoint Lane = Lanes.FindNearest(Location, LaneReach, true, /*bForCars*/ true);
 			if (Lane.IsValid())
 			{
 				Place.Lane = Lane.Track;
 				Place.LaneDistance = Lane.Distance;
 			}
 		}
-		const int32 Placed = Places.Num() - 1;
 		if (!Place.Use.IsNone())
 		{
 			ByUse.FindOrAdd(Place.Use).Add(Placed);
@@ -134,6 +112,41 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 		if (Place.Lot != INDEX_NONE && !City.Lots[Place.Lot].Story.IsNone())
 		{
 			ByStory.FindOrAdd(City.Lots[Place.Lot].Story).Add(Placed);
+		}
+		return Place;
+	};
+	for (int32 Index = 0; Index < City.Points.Num(); ++Index)
+	{
+		const FDreamCityPoint& Point = City.Points[Index];
+		// A rail along a kerb is no place to go to, nor a signal head, nor a lamp: what NotPlaces lists.
+		if (!DreamCity::Places::IsPlace(Point))
+		{
+			continue;
+		}
+		AddPlace(Point.Location, Point.Forward, Point.Tags, Point.Lot).Point = Index;
+	}
+	// And every point someone uses -- a bench's seats, a ledge's, a shelter's, a machine's -- tagged its kind and its own tags,
+	// at the side it is come to from, facing as someone there faces.
+	TArray<FDreamCitySpot> Spots;
+	for (int32 Item = 0; Item < City.Interaction.Items.Num(); ++Item)
+	{
+		Spots.Reset();
+		DreamCity::Interaction::SpotsOf(City.Interaction, Item, Spots);
+		for (const FDreamCitySpot& Spot : Spots)
+		{
+			// A door's ways through are gone through, not gone to: a lot's way in is its door point's place.
+			if (Spot.Point && Spot.Point->Tags.Contains(TEXT("door")))
+			{
+				continue;
+			}
+			TArray<FName> Tags = { Spot.Kind };
+			for (const FString& Tag : Spot.Point->Tags)
+			{
+				Tags.AddUnique(FName(Tag));
+			}
+			FDreamCityPlace& Place = AddPlace(Spot.Transform.GetLocation(), Spot.Transform.GetUnitAxis(EAxis::X), Tags, City.Interaction.Items.Owners[Item]);
+			Place.Item = Item;
+			Place.Spot = Spot.Index;
 		}
 	}
 
@@ -309,6 +322,33 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 	}
 	WalkBases.Init(1.0f, Edges.Num());
 	WalkShops.Init(0, Edges.Num());
+	// The hours of the shops onto each side of each street, by the doors into them.
+	TMap<TPair<FDreamCityId, bool>, int32> Sides;
+	SideHours.Reset();
+	for (const FDreamCityShop& Shop : DreamCity::Life::ShopsOf(City))
+	{
+		TSet<int32> Onto;
+		for (const int32 Door : Shop.Doors)
+		{
+			if (!City.Connections.IsValidIndex(Door))
+			{
+				continue;
+			}
+			const FDreamCityConnection& Connection = City.Connections[Door];
+			int32& Side = Sides.FindOrAdd({ Connection.Road, Connection.bRight }, INDEX_NONE);
+			if (Side == INDEX_NONE)
+			{
+				Side = SideHours.AddDefaulted();
+			}
+			bool bAlready = false;
+			Onto.Add(Side, &bAlready);
+			if (!bAlready)
+			{
+				SideHours[Side].Add(Shop.Hours);
+			}
+		}
+	}
+	WalkSides.Init(INDEX_NONE, Edges.Num());
 	for (int32 Edge = 0; Edge < Edges.Num(); ++Edge)
 	{
 		const int32 Walkway = Edges[Edge].Walkway;
@@ -323,8 +363,10 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 		const int32 Piece = City.Network.FindSubEdge(Road);
 		const FDreamCityStreetDoors* Doors = nullptr;
 		const bool* Known = City.Lots.IsValidIndex(WalkLots[Edge]) ? SideOfLot.Find({ City.Lots[WalkLots[Edge]].Id, Road }) : nullptr;
+		bool bRight = false;
 		if (Known)
 		{
+			bRight = *Known;
 			Doors = City.DoorsAlong(Road, *Known);
 		}
 		else if (Piece != INDEX_NONE && City.Network.SubEdges[Piece].Points.Num() >= 2)
@@ -343,9 +385,11 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 			}
 			const FVector2D Way = FVector2D(Line[At + 1] - Line[At]);
 			const FVector2D Out = FVector2D(Middle - Line[At]);
-			Doors = City.DoorsAlong(Road, Way.X * Out.Y - Way.Y * Out.X > 0.0);
+			bRight = Way.X * Out.Y - Way.Y * Out.X > 0.0;
+			Doors = City.DoorsAlong(Road, bRight);
 		}
 		WalkShops[Edge] = Doors ? Doors->Shop : 0;
+		WalkSides[Edge] = Sides.FindRef({ Road, bRight }, INDEX_NONE);
 		WalkBases[Edge] = static_cast<float>(DreamCity::CrowdLevels::Base(Levels, LanesOf.FindRef(Road), Doors ? Doors->Per100m(Doors->Shop) : 0.0,
 			Doors ? Doors->Per100m(Doors->Home) : 0.0, Nearest(Stations, Middle), Nearest(Crossings, Middle)));
 	}
@@ -405,17 +449,52 @@ FDreamCityId FDreamCityPlaces::DistrictAlongLane(const int32 Lane) const
 	return LaneLots.IsValidIndex(Lane) && LotDistricts.IsValidIndex(LaneLots[Lane]) ? LotDistricts[LaneLots[Lane]] : FDreamCityId();
 }
 
+bool FDreamCityPlaces::FindWalk(const FDreamCityWalkGraph& Walks, const FVector& Location, const double Reach, int32& OutEdge, double& OutDistance)
+{
+	using namespace DreamCityPlacesPrivate;
+	const TArray<FDreamCityWalkEdge>& Edges = Walks.GetEdges();
+	double Best = TNumericLimits<double>::Max();
+	bool bFound = false;
+	for (const int32 Edge : Walks.EdgesNear(Location, Reach))
+	{
+		if (Edges[Edge].Kind == EDreamCityWalkwayKind::Crossing || Edges[Edge].Points.Num() < 2)
+		{
+			continue;
+		}
+		double Along = 0.0;
+		double Gap = 0.0;
+		NearestOn(Edges[Edge].Points, Edges[Edge].Distances, Location, Along, Gap);
+		const FVector At = Walks.PointAt(Edge, Along);
+		if (Gap < Best && Gap <= Reach && FMath::Abs(At.Z - Location.Z) <= LevelReach)
+		{
+			Best = Gap;
+			OutEdge = Edge;
+			OutDistance = Along;
+			bFound = true;
+		}
+	}
+	return bFound;
+}
+
 int32 FDreamCityPlaces::Choose(const TConstArrayView<int32> Candidates, const FVector& From, FDreamCityRandom& Random, const bool bByRoad, const double MinDistance,
 	const double MaxDistance, const int32 Nearest) const
+{
+	return ChooseAmong(Candidates, [this](const int32 Candidate) { return Places.IsValidIndex(Candidate) ? &Places[Candidate] : nullptr; }, From, Random, bByRoad,
+		MinDistance, MaxDistance, Nearest);
+}
+
+int32 FDreamCityPlaces::ChooseAmong(const TConstArrayView<int32> Candidates, const TFunctionRef<const FDreamCityPlace*(int32)> PlaceOf, const FVector& From,
+	FDreamCityRandom& Random, const bool bByRoad, const double MinDistance, const double MaxDistance, const int32 Nearest)
 {
 	TArray<TPair<double, int32>, TInlineAllocator<64>> Reached;
 	for (const int32 Candidate : Candidates)
 	{
-		if (!Places.IsValidIndex(Candidate))
+		const FDreamCityPlace* Found = PlaceOf(Candidate);
+		if (!Found)
 		{
 			continue;
 		}
-		const FDreamCityPlace& Place = Places[Candidate];
+		const FDreamCityPlace& Place = *Found;
 		if ((bByRoad ? Place.Lane : Place.WalkEdge) == INDEX_NONE)
 		{
 			continue;
@@ -485,7 +564,10 @@ FDreamCityDensity FDreamCityPlaces::Density(const TConstArrayView<FDreamCityDens
 	Out.Scale.Init(1.0f, Lots.Num());
 	for (int32 Way = 0; !bLanes && Way < Lots.Num() && Way < WalkBases.Num(); ++Way)
 	{
-		Out.Scale[Way] = static_cast<float>(WalkBases[Way] * DreamCity::CrowdLevels::AtHour(Levels, WalkShops[Way], Hour));
+		// As many of its shops as are open by their hours; a side the city's shops have no door onto, by the shops' fronts' table.
+		const int32 Side = WalkSides.IsValidIndex(Way) ? WalkSides[Way] : INDEX_NONE;
+		Out.Scale[Way] = static_cast<float>(WalkBases[Way] * (SideHours.IsValidIndex(Side) ? DreamCity::CrowdLevels::AtHour(Levels, SideHours[Side], Hour)
+			: DreamCity::CrowdLevels::AtHour(Levels, WalkShops[Way], Hour)));
 	}
 	Out.Sets.Init(INDEX_NONE, Lots.Num());
 	TMap<uint32, int32> SetOf;
@@ -530,10 +612,15 @@ FDreamCityDensity FDreamCityPlaces::Density(const TConstArrayView<FDreamCityDens
 
 FName FDreamCityPlaces::DrawGoal(const FDreamCityTripHours& Hours, FDreamCityRandom& Random) const
 {
+	return DrawGoal(Hours, Random, [](FName) { return false; });
+}
+
+FName FDreamCityPlaces::DrawGoal(const FDreamCityTripHours& Hours, FDreamCityRandom& Random, const TFunctionRef<bool(FName Goal)> AlsoHas) const
+{
 	TArray<FName, TInlineAllocator<16>> Goals;
 	for (const TPair<FName, float>& Goal : Hours.Goals)
 	{
-		if (Goal.Value > 0.0f && !OfGoal(Goal.Key).IsEmpty())
+		if (Goal.Value > 0.0f && (!OfGoal(Goal.Key).IsEmpty() || AlsoHas(Goal.Key)))
 		{
 			Goals.Add(Goal.Key);
 		}

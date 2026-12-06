@@ -5,6 +5,7 @@
 // machiya a door onto the street, one onto the garden behind and now and then a garage, each met to the street it faces.
 
 #include "DreamCityConnections.h"
+#include "DreamCityData.h"
 #include "DreamCityLayout.h"
 #include "DreamCityProject.h"
 #include "DreamCityYards.h"
@@ -133,7 +134,8 @@ bool FDreamCityLibraryMedievalDoorsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the town has houses"), Houses.Lots >= 300);
 	TestTrue(TEXT("nearly every house on a street has a door"), Houses.WithDoor >= Houses.OnStreets * 0.9);
 	TestTrue(TEXT("met to its street"), Houses.Met >= Houses.Lots * 0.8);
-	TestTrue(TEXT("and a door onto the yard behind it, its landing laid out"), Landings >= Houses.Lots / 3);
+	// Some three in ten: a back door on an arm of its lot narrower than a building goes with the arm (City.md, Setback).
+	TestTrue(TEXT("and a door onto the yard behind it, its landing laid out"), Landings >= Houses.Lots * 3 / 10);
 	TestTrue(TEXT("dressed with a bed either side"), Beds >= Landings);
 	TestEqual(TEXT("no garages in a medieval town"), Houses.Drives, 0);
 	TestEqual(TEXT("every doorway fits where it is put"), TooShort(Built), 0);
@@ -162,6 +164,72 @@ bool FDreamCityLibraryIslandDoorsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("some keep a garage"), Houses.Drives >= Houses.Lots / 10);
 	TestTrue(TEXT("most of their cars drive out onto the street"), Houses.DrivesMet >= Houses.Drives * 0.6);
 	TestEqual(TEXT("every doorway fits where it is put"), TooShort(Built), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryMedievalGapWallsTest, "DreamCity.Library.Medieval.AHouseBuildsABlindWallOfItsOwnAlongAGapADownpipeAtEachEnd",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDreamCityLibraryMedievalGapWallsTest::RunTest(const FString& Parameters)
+{
+	// A house beside a gap between lots (edge.gap) builds its side or back along it as a wall of its own, with no doorway in it,
+	// and a downpipe at each end; no other house has one.
+	using namespace DreamCityLibraryWaysOutTests;
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(DreamCity::Project::ResolveCity(TEXT("@dreamcity/cities/Medieval")));
+	TestFalse(TEXT("the town compiles"), City.HasErrors());
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const FDreamCityLayout& Layout = Built.Layout;
+	int32 Beside = 0;
+	int32 Piped = 0;
+	int32 Elsewhere = 0;
+	int32 DoorsOnGaps = 0;
+	for (int32 Index = 0; Index < Layout.Lots.Num() && Index < Built.Buildings.Num(); ++Index)
+	{
+		const FDreamCityLot& Lot = Layout.Lots[Index];
+		if (Lot.Grammar != TEXT("Medieval"))
+		{
+			continue;
+		}
+		// Its edges along a gap, as segments in plan.
+		TArray<TPair<FVector2D, FVector2D>> Gaps;
+		for (int32 Edge = 0; Edge < Lot.Edges.Num() && Edge < Lot.Polygon.Num(); ++Edge)
+		{
+			if (Lot.Edges[Edge].Tags.Contains(DreamCity::LotEdgeTags::Gap))
+			{
+				Gaps.Add({ Lot.Polygon[Edge], Lot.Polygon[(Edge + 1) % Lot.Polygon.Num()] });
+			}
+		}
+		int32 Pipes = 0;
+		for (const FDreamCityGrammarInstance& Piece : Built.Buildings[Index].Instances)
+		{
+			Pipes += Piece.Slot == TEXT("Downpipe") ? 1 : 0;
+		}
+		if (Gaps.IsEmpty())
+		{
+			Elsewhere += Pipes;
+			continue;
+		}
+		++Beside;
+		Piped += Pipes >= 2 ? 1 : 0;
+		// No door stands on its walls along a gap: none within half a metre of one of those edges, in from it as the house is.
+		for (const FDreamCityGrammarPoint& Point : Built.Buildings[Index].Points)
+		{
+			if (!Point.Tags.Contains(DreamCity::PointTags::Door))
+			{
+				continue;
+			}
+			const FVector2D At(Point.Transform.GetLocation());
+			for (const TPair<FVector2D, FVector2D>& Gap : Gaps)
+			{
+				const FVector2D Nearest = FMath::ClosestPointOnSegment2D(At, Gap.Key, Gap.Value);
+				DoorsOnGaps += FVector2D::Distance(At, Nearest) < 50.0 ? 1 : 0;
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("%d houses beside a gap, %d of them with downpipes"), Beside, Piped));
+	// But for one whose walls along a gap are all under a metre: no room for a downpipe either end.
+	TestTrue(FString::Printf(TEXT("the houses beside a gap (%d) have downpipes down their walls along it, nine in ten at least (%d)"), Beside, Piped), Beside > 10 && Piped * 10 >= Beside * 9);
+	TestEqual(TEXT("no other house has one"), Elsewhere, 0);
+	TestEqual(TEXT("no doorway opens onto a gap"), DoorsOnGaps, 0);
 	return true;
 }
 

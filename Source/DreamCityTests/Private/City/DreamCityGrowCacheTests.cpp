@@ -196,7 +196,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGrowCacheFieldsTest, "DreamCity.City.
 bool FDreamCityGrowCacheFieldsTest::RunTest(const FString& Parameters)
 {
 	// A lot's fingerprint (DreamCityProject.cpp) puts in the fields of a lot and of its edges one by one. A field added to
-	// either is one more to put there: then count it here.
+	// either is one more to put there: then count it here. Of a lot's 19, its Address is not put: it is written once the lot has
+	// grown, its doors met to their streets, and no grammar reads it.
 	const auto CountFields = [](const UScriptStruct* Type)
 	{
 		int32 Count = 0;
@@ -206,7 +207,7 @@ bool FDreamCityGrowCacheFieldsTest::RunTest(const FString& Parameters)
 		}
 		return Count;
 	};
-	TestEqual(TEXT("the fields of a lot"), CountFields(FDreamCityLot::StaticStruct()), 18);
+	TestEqual(TEXT("the fields of a lot"), CountFields(FDreamCityLot::StaticStruct()), 19);
 	TestEqual(TEXT("the fields of an edge of a lot"), CountFields(FDreamCityLotEdge::StaticStruct()), 8);
 	return true;
 }

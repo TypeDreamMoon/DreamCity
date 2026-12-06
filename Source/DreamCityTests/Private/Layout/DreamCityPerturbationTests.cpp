@@ -7,7 +7,9 @@
 // millimetre, a real move, few of its lots come or go, held to what it does today (Layout.md, A nudged input).
 
 #include "DreamCityCity.h"
+#include "DreamCityDcgCompiler.h"
 #include "DreamCityLayout.h"
+#include "DreamCityNamedStreets.h"
 #include "DreamCityProject.h"
 #include "DreamCityRoadNetwork.h"
 #include "Fixtures/DreamCityLayoutFixture.h"
@@ -174,6 +176,66 @@ namespace DreamCityPerturbationTests
 		return Report;
 	}
 
+	/** Whether two layouts name the same streets, each of the same parent edges in the same order (Layout.md, Named streets),
+	 *  by the same name (City.md, Streets and names); where not, the first that differs. */
+	bool SameStreets(const FDreamCityLayout& A, const FDreamCityLayout& B, FString& OutWhy)
+	{
+		if (A.NamedStreets.Num() != B.NamedStreets.Num())
+		{
+			OutWhy = FString::Printf(TEXT("%d streets, then %d"), A.NamedStreets.Num(), B.NamedStreets.Num());
+			return false;
+		}
+		for (int32 Index = 0; Index < A.NamedStreets.Num(); ++Index)
+		{
+			const FDreamCityNamedStreet& Was = A.NamedStreets[Index];
+			const FDreamCityNamedStreet& Now = B.NamedStreets[Index];
+			bool bSame = Was.Id == Now.Id && Was.Parents.Num() == Now.Parents.Num() && Was.Forward == Now.Forward;
+			for (int32 Parent = 0; bSame && Parent < Was.Parents.Num(); ++Parent)
+			{
+				bSame = A.Network.ParentEdges[Was.Parents[Parent]].Id == B.Network.ParentEdges[Now.Parents[Parent]].Id;
+			}
+			if (!bSame)
+			{
+				OutWhy = FString::Printf(TEXT("street %s, then %s"), *Was.Id.ToString(), *Now.Id.ToString());
+				return false;
+			}
+			if (Was.Name != Now.Name)
+			{
+				OutWhy = FString::Printf(TEXT("street %s named %s, then %s"), *Was.Id.ToString(), *Was.Name, *Now.Name);
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Of the doors and doorless lots two layouts both have -- by their addresses' identities -- how many are given another street
+	 *  or number (City.md, Addresses); the first of them in OutWhy. */
+	int32 AddressesChanged(const FDreamCityLayout& A, const FDreamCityLayout& B, int32& OutBoth, FString& OutWhy)
+	{
+		TMap<FDreamCityId, const FDreamCityAddress*> Then;
+		for (const FDreamCityAddress& Address : B.Addresses)
+		{
+			Then.Add(Address.Id, &Address);
+		}
+		int32 Changed = 0;
+		OutBoth = 0;
+		for (const FDreamCityAddress& Was : A.Addresses)
+		{
+			const FDreamCityAddress* const* Now = Then.Find(Was.Id);
+			if (!Now)
+			{
+				continue;
+			}
+			++OutBoth;
+			const bool bSame = A.NamedStreets[Was.Street].Id == B.NamedStreets[(*Now)->Street].Id && Was.Number == (*Now)->Number && Was.Sub == (*Now)->Sub;
+			if (!bSame && Changed++ == 0)
+			{
+				OutWhy = FString::Printf(TEXT("%s numbered %d-%d, then %d-%d"), *Was.Id.ToString(), Was.Number, Was.Sub, (*Now)->Number, (*Now)->Sub);
+			}
+		}
+		return Changed;
+	}
+
 	FDreamCityLayoutInput Nudged(FDreamCityLayoutInput Input, FNudge Nudge)
 	{
 		for (FDreamCityRoad& Road : Input.Roads)
@@ -259,6 +321,25 @@ namespace DreamCityPerturbationTests
 		}
 		return City;
 	}
+
+	/** The island, its streets named from a table of its own -- which the library's island names none of -- so that its names
+	 *  are nudged with it. */
+	FDreamCityCompiledCity Named(FDreamCityCompiledCity City)
+	{
+		const FDreamCityDcgResult Table = DreamCity::Dcg::Compile(TEXT(R"DCG(names Isle
+{
+    Stems = { "Alder", "Aspen", "Beech", "Birch", "Cedar", "Elm", "Fir", "Hawthorn", "Hazel", "Holly", "Juniper", "Larch",
+              "Linden", "Maple", "Oak", "Pine", "Poplar", "Rowan", "Spruce", "Willow", "Yew" };
+    Formats { Arterial = "{stem} Avenue"; Collector = "{stem} Street"; Local = "{parent} Lane {n}"; }
+}
+)DCG"), TEXT("Isle.dcg"));
+		if (Table.Grammars.Num() == 1 && Table.Diagnostics.IsEmpty())
+		{
+			City.Grammars.Add(Table.Grammars[0].Name, Table.Grammars[0]);
+			City.Definition.Names = Table.Grammars[0].Name;
+		}
+		return City;
+	}
 }
 
 namespace DreamCityPerturbationTests
@@ -276,8 +357,12 @@ bool FDreamCityPerturbedLayoutTest::RunTest(const FString& Parameters)
 		// Way 0 the last bit; the rest a tenth of a millimetre, each their own way.
 		const bool bLastBit = Way == 0;
 		const FString Name = bLastBit ? FString(TEXT("the last bit")) : FString::Printf(TEXT("a tenth of a millimetre, way %d"), Way);
-		const FReport Report = Compare(Layout, RunLayout(*this, Nudged(Input, bLastBit ? LastBit() : By(0.01, Way))));
+		const FDreamCityLayout Again = RunLayout(*this, Nudged(Input, bLastBit ? LastBit() : By(0.01, Way)));
+		const FReport Report = Compare(Layout, Again);
 		AddInfo(FString::Printf(TEXT("%s: %s"), *Name, *Report.Describe()));
+		FString StreetsWhy;
+		const bool bSameStreets = SameStreets(Layout, Again, StreetsWhy);
+		TestTrue(FString::Printf(TEXT("%s: every street keeps its identity and its parent edges (%s)"), *Name, *StreetsWhy), bSameStreets);
 		for (int32 Block = 0; Block < FMath::Min(Report.Blocks.Num(), 4); ++Block)
 		{
 			AddInfo(Report.Blocks[Block]);
@@ -308,14 +393,21 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPerturbedCityTest, "DreamCity.City.Pe
 
 bool FDreamCityPerturbedCityTest::RunTest(const FString& Parameters)
 {
-	const FDreamCityCompiledCity City = Island(*this);
+	const FDreamCityCompiledCity City = Named(Island(*this));
 	if (City.HasErrors())
 	{
 		return false;
 	}
 	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
 	AddInfo(CountsOf(Built.Layout));
+	TestTrue(TEXT("the island's streets are named"), Built.Layout.NamedStreets.ContainsByPredicate([](const FDreamCityNamedStreet& Each)
+	{
+		return Each.NameSource == EDreamCityStreetNameSource::Auto && Each.Name.Contains(TEXT(" Lane "));
+	}));
+	TestTrue(FString::Printf(TEXT("the island's doors are numbered (%d addresses)"), Built.Layout.Addresses.Num()), Built.Layout.Addresses.Num() > 100);
 	int32 Total = 0;
+	int32 Renumbered = 0;
+	int32 Numbered = 0;
 	for (int32 Way = 0; Way <= Ways; ++Way)
 	{
 		const bool bLastBit = Way == 0;
@@ -323,6 +415,23 @@ bool FDreamCityPerturbedCityTest::RunTest(const FString& Parameters)
 		const FDreamCityBuiltCity Again = DreamCity::Project::BuildCity(Nudged(City, bLastBit ? LastBit() : By(0.01, Way)));
 		const FReport Report = Compare(Built.Layout, Again.Layout);
 		AddInfo(FString::Printf(TEXT("%s: %s"), *Name, *Report.Describe()));
+		FString StreetsWhy;
+		const bool bSameStreets = SameStreets(Built.Layout, Again.Layout, StreetsWhy);
+		TestTrue(FString::Printf(TEXT("%s: every street keeps its identity and its parent edges (%s)"), *Name, *StreetsWhy), bSameStreets);
+		int32 Both = 0;
+		FString AddressWhy;
+		const int32 Otherwise = AddressesChanged(Built.Layout, Again.Layout, Both, AddressWhy);
+		AddInfo(FString::Printf(TEXT("%s: %d of the %d addresses both have numbered otherwise%s%s"), *Name, Otherwise, Both, Otherwise > 0 ? TEXT(": ") : TEXT(""), *AddressWhy));
+		if (bLastBit)
+		{
+			TestTrue(FString::Printf(TEXT("the last bit: every address kept, as it was (%d of %d, then %d)"), Both, Built.Layout.Addresses.Num(), Again.Layout.Addresses.Num()),
+				Otherwise == 0 && Both == Built.Layout.Addresses.Num() && Both == Again.Layout.Addresses.Num());
+		}
+		else
+		{
+			Renumbered += Otherwise;
+			Numbered += Both;
+		}
 		for (int32 Block = 0; Block < FMath::Min(Report.Blocks.Num(), 4); ++Block)
 		{
 			AddInfo(Report.Blocks[Block]);
@@ -344,6 +453,9 @@ bool FDreamCityPerturbedCityTest::RunTest(const FString& Parameters)
 	// so that worse shows.
 	TestTrue(FString::Printf(TEXT("a tenth of a millimetre: few lots come or go (%.1f of %d on average)"), double(Total) / Ways, Built.Layout.Lots.Num()),
 		Total * 100 <= Built.Layout.Lots.Num() * 3 * Ways);
+	// And the addresses kept keep their numbers, but where a lot come or gone beside them moves one.
+	TestTrue(FString::Printf(TEXT("a tenth of a millimetre: the addresses kept keep their numbers (%.1f of %.0f renumbered on average)"), double(Renumbered) / Ways,
+		double(Numbered) / Ways), Renumbered * 100 <= Numbered * 1);
 	return true;
 }
 }

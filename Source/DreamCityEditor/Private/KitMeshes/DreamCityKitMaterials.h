@@ -14,6 +14,7 @@ class UMaterialInterface;
 class UMaterialParameterCollection;
 class UTexture;
 class UTexture2D;
+class UTextureRenderTarget2D;
 
 namespace DreamCity::KitMeshes
 {
@@ -67,8 +68,14 @@ namespace DreamCity::KitMeshes
 		/** How many of the fallen leaves on the ground (DreamCity::Weather::Litter) gather on it, 0 for none (the master's static
 		 *  switch Littered and its LitterAmount): the ground's, a sidewalk's, a carriageway's. */
 		float Litter = 0.0f;
+
+		/** Whether it is pressed darker and flatter where something treads (the master's static switch Trampled): a lawn. */
+		bool bTrampled = false;
 		/** A road's: its fallen leaves only within this many cm of a kerb (the master's Gutter, DreamCity::KerbUV); 0 for anywhere. */
 		float Gutter = 0.0f;
+		/** Whether what of a piece hangs below its pivot is drawn up to it as its shop opens and down as it shuts, as its
+		 *  instance's light says (DreamCity::Life::ShownAt; the master's static switch ShownByShop): a shutter's slats. */
+		bool bShownByShop = false;
 	};
 
 	/** The master every library material instance is made from. */
@@ -103,6 +110,19 @@ namespace DreamCity::KitMeshes
 	 *  Colour, the colour it is lit in, white for no window. It reads the instance's custom data 4 to 7 and Parameters' Hour
 	 *  and Night. */
 	UMaterialFunction* CreateWindowFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
+	/** The trodden ground's (DreamCity::Trails; Environment.md, Trodden ground): the map the materials read, RGBA32F, its RGB
+	 *  T and Push and its A never used -- the canvas writes a material's A as 0 -- 512 cells across, read blended; the material
+	 *  the stamp pass adds a frame's feet and wheels up with; the one the merge pass moves the map and stamps it with; and the
+	 *  function a material reads it with, MF_DreamCityTrails -- Age, Direction, Weight, Inside -- of Parameters' Trails and
+	 *  TrailsNow. */
+	UTextureRenderTarget2D* CreateTrailsMap(UObject* Outer, FName Name);
+	UMaterialFunction* CreateTrailsFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UTexture* Map);
+
+	/** A plant bent over where it was trodden on, for its World Position Offset (MF_DreamCityTrailBend): Offset, what it is offset
+	 *  by already, with the bend added -- turned about Root the way the ground was trodden, pressed lower, springing back --
+	 *  of Trails read at Root; BendMax, Flatten, ReboundTime, Overshoot and BendSteps a material's to set. */
+	UMaterialFunction* CreateTrailBendFunction(UObject* Outer, FName Name, UMaterialFunction* Trails);
 
 	/**
 	 * A vehicle as the city paints it and lights its lamps (DreamCity::Traffic; Traffic.md, Paint and lights), at
@@ -142,6 +162,11 @@ namespace DreamCity::KitMeshes
 	 *  master, which hundreds of them would each sort and draw over (DreamCity::Traffic::VehicleGlassFarMasterPath). */
 	UMaterial* CreateVehicleGlassFarMaster(UObject* Outer, FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather);
 
+	/** A shop's front's glass as its room is shown behind it (DreamCity::Interiors::ShopGlassMaterial): an instance of the
+	 *  vehicle's near glass, a thin pane reflecting as glass does, letting nearly all the light through, no coat over it. The
+	 *  weather on it as on a vehicle's. */
+	UMaterialInstanceConstant* CreateShopGlassInstance(UObject* Outer, FName Name, UMaterialInterface* Glass);
+
 	/** Where any material -- the library's masters, a pack's own -- finds the weather the city is drawn in. */
 	inline constexpr const TCHAR* WeatherFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCityWeather");
 
@@ -177,7 +202,7 @@ namespace DreamCity::KitMeshes
 	 * Each step a lerp by how much of it there is, and the seasons held over the middle half of each: in the middle of summer
 	 * with no litter, as the collection is unless set, what is given is given back, to the bit.
 	 */
-	UMaterialFunction* CreateSeasonFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+	UMaterialFunction* CreateSeasonFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Trails);
 
 	/** The four seasons' weights at the collection's Season plus Shift, 0 to 1 each, together 1 -- each 1 over the middle half of
 	 *  its season -- and the season itself, made 0 to 4: for a material's own season, as Ultra Dynamic Weather's Sample Seasons. */
@@ -209,8 +234,17 @@ namespace DreamCity::KitMeshes
 
 	/** A sign's letters' master: the master's look and its light at night, made by the same code as it is (CreateMaster), its
 	 *  letters masked where its quad's corners say its word's glyphs are not (CreateWordsFunction, its WordsAtlas): clipped at
-	 *  the glyphs' edge, 0.5 of their distance, solid with no atlas. */
+	 *  the glyphs' edge, 0.5 of their distance, solid with no atlas. Drawn at any distance, or, as an instance's WordsNear says,
+	 *  only far: dithered in pixel by pixel over the WordsNearFade before it, each pixel a raised sign's letters leave there
+	 *  one it keeps (CreateRaisedMaster). */
 	UMaterial* CreateWordsMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Words, UTexture* NoWords);
+
+	/** A raised sign's letters' master (City.md, Raised signs): the master's look and its light at night, made by the same code
+	 *  as it is (CreateMaster), lit in its instance's tint where NightTint says; masked, dithered away pixel by pixel over the
+	 *  last RaisedFade before RaisedNear, where its instances are culled (DreamCity::ApplyCullDistance), each pixel the sign's
+	 *  quad keeps there one it leaves (CreateWordsMaster). */
+	constexpr const TCHAR* RaisedMasterPath = TEXT("/DreamCity/Materials/M_DreamCityRaised");
+	UMaterial* CreateRaisedMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Season);
 
 	/** The master a tiled roof is drawn flat with: the surface's look, and its tiles drawn into it. */
 	constexpr const TCHAR* RoofMasterPath = TEXT("/DreamCity/Materials/M_RoofTiles");
@@ -408,9 +442,48 @@ namespace DreamCity::KitMeshes
 	 * The master the crowd's baked walks are drawn with (DreamCity::Crowd::BakeWalk, DreamCity::Crowd::WalkMasterPath): each
 	 * vertex, numbered in the mesh's second texture coordinates, moved by its offset in the walk's texture at the frame of
 	 * the cycle how far the person has walked comes to, between two frames, by the stride -- the instance's first custom
-	 * data float -- and as it stands where they walk no faster than a shuffle -- its second; drawn in the walk's colour.
+	 * data float -- and as it stands where they walk no faster than a shuffle -- its second; or, its third a pose of those it
+	 * has frames for (Poses) -- sitting, leaning, lying -- at that frame; drawn in the walk's colour.
 	 */
 	UMaterial* CreateCrowdWalkMaster(UObject* Outer, FName Name);
+
+	/**
+	 * The master a baked city's far view draws its buildings' boxes with (DreamCity::Far::MasterPath, Far.md): each box
+	 * folded into its own origin where every cell it lies in is drawn now, as DrawnCells says of the cells its custom data
+	 * names; else a muted tint by its building's random, darker in a band at each storey its custom data gives -- none where
+	 * it gives none, a roof's -- both its faces drawn.
+	 */
+	UMaterial* CreateFarMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
+	/** The light far view's buildings' material (DreamCity::Far::LiteInstancePath): an instance of Master, its facades off --
+	 *  its boxes in bands, lit at night by the share of their windows (DreamCity::Far::LiteWindowsCode). */
+	UMaterialInstanceConstant* CreateFarLiteInstance(UObject* Outer, FName Name, UMaterialInterface* Master);
+
+	/**
+	 * The master a baked city's far view draws its ground with (DreamCity::Far::GroundMasterPath, Far.md): each cell's flat
+	 * patch lifted to the height GroundHeights gives where each vertex stands, folded into its corner where its cell is drawn
+	 * now, as DrawnCells says; coloured by what GroundKinds says the ground there is -- a road dark, a way people walk pale,
+	 * green, water, a railway's bed, bare earth.
+	 */
+	UMaterial* CreateFarGroundMaster(UObject* Outer, FName Name);
+
+	/**
+	 * The master a baked city's far view draws its lights with (DreamCity::Far::LightsMasterPath, Far.md): each a quad
+	 * turned to face the view, as large as its light, LeastPixels to MostPixels on screen, folded into its middle where its
+	 * cell is drawn now; round, fading to its edge, added over what is behind it, lit as it is near -- a street light by the
+	 * night, a shop's by its hours (DreamCity::Life::ShownCode), a sign as a raised sign's letters
+	 * (DreamCity::Night::WindowLitCode) -- by the collection's hour, night and glows. A light of a kind its far view's quality
+	 * does not draw is folded too (DreamCity::Far::Parameters::LightKinds).
+	 */
+	UMaterial* CreateFarLightsMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
+	/**
+	 * The master a baked city's far view draws its traffic with (DreamCity::Far::TrafficMasterPath, Far.md): each band of a
+	 * lane turned across to face the view, a metre and a half wide or a pixel and a half, onto its start by day or where the
+	 * vehicles about the players stand for it, faded in past them; its cars' lamps added over what is behind it, as
+	 * DreamCity::Far::TrafficCode lights them, as many as the tide of the collection's hour (TideTable) has out.
+	 */
+	UMaterial* CreateFarTrafficMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
 	/** The master the fallen leaves near the view are drawn with (DreamCityLeaves.h), a Niagara mesh's: both its faces, in the
 	 *  colour each leaf is given, darker and glossier as Parameters' Wetness says. It casts no shadow -- what draws it says so --

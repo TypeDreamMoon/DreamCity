@@ -63,6 +63,21 @@ struct DREAMCITYELEMENTS_API FDreamCitySettleLeft
 	TArray<FName> Tags;
 };
 
+/** One of a building's pieces to carry left out where it stood in the street's dressing (DreamCity::SettleCarried). */
+struct FDreamCitySettleCarried
+{
+	/** The lot the building is of, the piece's instance identity, and where it stood. */
+	FDreamCityId Lot;
+	FDreamCityId Id;
+	FVector At = FVector::ZeroVector;
+
+	/** The piece of dressing it stood in, by its instance identity, and its slot; or, bDoor, the door or the entry point it
+	 *  stood in the way of, and its tag. */
+	FDreamCityId Other;
+	FName OtherSlot;
+	bool bDoor = false;
+};
+
 /** The ground an occupant holds, as it is settled: what occupy held, less the walks, the ways out and what was held before. */
 struct FDreamCitySettleTerritory
 {
@@ -92,6 +107,10 @@ struct DREAMCITYELEMENTS_API FDreamCitySettleReport
 
 	/** Each occupant's ground as it was settled, in the order it was held. */
 	TArray<FDreamCitySettleTerritory> Territories;
+
+	/** The buildings' pieces to carry left out where they stood in the dressing as it was settled, building by building in
+	 *  the order of the lots, each's in the order it laid them (DreamCity::SettleCarried). */
+	TArray<FDreamCitySettleCarried> Carried;
 
 	double Seconds = 0;
 
@@ -137,6 +156,9 @@ namespace DreamCity
 	/** How far a piece looks for the lot -- its block and district -- it stands by, cm. */
 	inline constexpr double SettleLotReach = 2000.0;
 
+	/** How far from a door or an entry a building marked a piece to carry it laid keeps, in plan, cm (SettleCarried). */
+	inline constexpr double SettleDoorClear = 150.0;
+
 	/** How far a piece may reach into the ground a zone keeps clear, or into a walk, and only touch it, cm: what reaches no
 	 *  farther, across or along, takes none of it -- a piece flush with a zone's edge, a walk ending where a bench begins. */
 	inline constexpr double SettleTouch = 1.0;
@@ -148,6 +170,21 @@ namespace DreamCity
 	 */
 	DREAMCITYELEMENTS_API FDreamCitySettleReport Settle(TArray<FDreamCityDressedStreet>& Streets, const FDreamCityLayout& Layout, const FDreamCitySettleInputs& Inputs,
 		TFunctionRef<const FDreamCityKitSlot*(FName Profile, FName Slot)> SlotOf);
+
+	/**
+	 * Of what the buildings laid, each piece to carry (its slot's carry { ... }) that stands in a piece of the dressing as it
+	 * was settled -- their boxes meeting in plan, farther than SettleTouch, and from bottom to top -- or within SettleDoorClear
+	 * of a door or an entry any of the buildings marked, left out of its building, with what its rule said for settling it, and
+	 * said in Report.Carried: a building's grammar and the street's lay what they lay apart, the buildings' first, and a
+	 * carton by a shop's front sees no bike the street stands there, nor a building's rule every door another rule marks. A
+	 * piece's base is the face of its box square to whichever of its scope's axes stands up. The dressing keeps all of it; a
+	 * decal, and a piece that takes no ground, keeps nothing out. Lots are the buildings' lots, one each, by index;
+	 * BuildingSlotOf gives a building's piece's slot, by the building's index, SlotOf a piece of dressing's, by its profile.
+	 * How many were left out.
+	 */
+	DREAMCITYELEMENTS_API int32 SettleCarried(TArray<FDreamCityGrammarOutput>& Buildings, TConstArrayView<FDreamCityId> Lots, TConstArrayView<FDreamCityDressedStreet> Streets,
+		TFunctionRef<const FDreamCityKitSlot*(int32 Building, FName Slot)> BuildingSlotOf, TFunctionRef<const FDreamCityKitSlot*(FName Profile, FName Slot)> SlotOf,
+		FDreamCitySettleReport& Report);
 
 	/** The ground a zone of a table keeps clear in plan, each piece of it a ring; none for Painted, which a field paints. */
 	DREAMCITYELEMENTS_API TArray<TArray<FVector2D>> SettleZoneGround(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityDressedStreet> Streets,

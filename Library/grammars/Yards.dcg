@@ -1,8 +1,9 @@
 // The library's yards: what stands round a town's houses, over @dreamcity/kits/Yard. A district dresses the ground round its
 // buildings with it by Yard = Yards (City.md, Yards). Before a house, paving and a hedge along the street; beside the path to
-// its door a bed each side and a letter box by the street; along each of its lot's lines it owns a fence; in a gap wide
+// its door a bed each side and a letter box by the street; along each of its lot's lines it owns a fence; in a side yard wide
 // enough beside it an air conditioner on the wall and a bin; behind it a lawn, a drying rack and a bicycle shed; at a corner
-// lot's corner a tree; in a block's courtyard grass, rows of trees and benches and a play frame; grass on spare land.
+// lot's corner a tree; in a block's courtyard grass, rows of trees and benches and a play frame; grass on spare land; in a
+// gap between two lots, the blind walls of their buildings either side, gravel and air conditioners along one wall.
 grammar Yards(Kit = "@dreamcity/kits/Yard", Yard = true)
 {
     // The lines a yard is bounded by: a hedge along the street, a fence on the lot's line where this lot builds on it. Each
@@ -61,7 +62,8 @@ grammar Yards(Kit = "@dreamcity/kits/Yard", Yard = true)
     Grove      -> nil
     Spot(Size = 6m, Scalable) -> SpotTree SpotBench
     SpotTree   -> mesh(Kit.Tree, Fit = Center)
-    SpotBench  -> mesh(Kit.Bench, Fit = None, Place = 0)
+    // Beside its tree, in its shade.
+    SpotBench  -> mesh(Kit.Bench, Fit = None, Place = 0, Tags = "shade")
     Play(Size = 6m) when scope.inradius > 2.1m -> mesh(Kit.Play, Fit = Center)
     Play       -> nil
 
@@ -69,6 +71,15 @@ grammar Yards(Kit = "@dreamcity/kits/Yard", Yard = true)
     Spare when scope.inradius > 2.1m -> Lawn SpareTree
     Spare      -> Lawn
     SpareTree  -> mesh(Kit.Tree, Fit = Center)
+
+    // A gap between two lots, the blind walls of their buildings either side, X along its longest edge and Y across: nothing
+    // in one under 30 cm, gravel, and in one 80 cm across and 4 m long an air conditioner every few metres along one wall.
+    GapYard when yard.depth < 30cm -> nil
+    GapYard when yard.depth < 80cm || scope.size.x < 4m -> Gravel
+    GapYard    -> Gravel GapRoom
+    GapRoom    -> split(Y) "[GapUnits][Clear]"
+    GapUnits(Size = Kit.AirCon.Size.y) -> split(X) "[Space, Unit]*[Space]"
+    Gravel     -> poly(Material = "/DreamCity/Kits/Materials/MI_Stone")
 
     // A door's way: a bed either side of it, from 30 cm out from the door, and a letter box by the street.
     Door when yard.depth < 1.4m -> nil

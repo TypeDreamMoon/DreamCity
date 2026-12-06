@@ -152,6 +152,7 @@ namespace DreamCityHandEditsPrivate
 		Part.Pieces.Materials = Group.Pieces.Materials;
 		Part.Pieces.bDecal = Group.Pieces.bDecal;
 		Part.Pieces.Shown = Group.Pieces.Shown;
+		Part.Pieces.Collision = Group.Pieces.Collision;
 		Part.bResetMesh = Group.bResetMesh;
 		const auto AddNow = [&Group, &Part](const int32 Current)
 		{
@@ -310,6 +311,10 @@ namespace DreamCityHandEditsPrivate
 				Split.Pieces.bDecal = Old.bDecal;
 				Kept.Pieces.Shown = Old.Shown;
 				Split.Pieces.Shown = Old.Shown;
+				Kept.Pieces.Collision = Old.Collision;
+				Split.Pieces.Collision = Old.Collision;
+				Kept.Pieces.CullDistance = Old.CullDistance;
+				Split.Pieces.CullDistance = Old.CullDistance;
 				Split.Pieces.Mesh = bAdopt ? MeshOf(*Old.Component) : Old.Mesh;
 				Split.Pieces.Materials = bAdopt ? TArray<FString>() : Old.Materials;
 				Split.bResetMesh = true;

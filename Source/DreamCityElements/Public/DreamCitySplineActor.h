@@ -15,10 +15,12 @@ class USplineComponent;
  * spline("Island/Coast"); splines("Island/Arterials") reads every one in a folder. Its identity is SourceId, not its
  * name or its points: renaming, moving or reshaping it keeps every block and lot that hangs off it.
  *
- * A copy is a new road. The id is not copied (NonPIEDuplicateTransient): duplicated or pasted -- the editor duplicates
- * by pasting -- a road comes without one and is issued its own, and a copy that arrives with one anyway, made some other
- * way, is issued a new one when it registers. Either way the editor says so. Play-in-editor keeps the id: the copy
- * there stands for the same road.
+ * A copy of the road is a new road. Pasted or duplicated -- Ctrl+D and an Alt drag copy and paste too -- it comes
+ * without the id, which copying as text leaves out (TextExportTransient), and so does one duplicated alone by code
+ * (PostDuplicate clears it); it is issued its own, and a copy that arrives with one anyway, made some other way, is
+ * issued a new one when it registers. Either way the editor says so. A copy of the map -- duplicated, or saved under
+ * another name -- and play-in-editor keep the id: the road there stands for the same road, and a city reads the same
+ * blocks and lots from it.
  *
  * Read as a road, it can say what it is over what the .dct gives every road it reads (Road): another class, its own
  * widths, lanes, median or level, each only where its box is ticked.
@@ -34,7 +36,7 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
 	TObjectPtr<USplineComponent> Spline;
 
-	UPROPERTY(VisibleAnywhere, NonPIEDuplicateTransient, Category = "Dream City")
+	UPROPERTY(VisibleAnywhere, TextExportTransient, Category = "Dream City")
 	FGuid SourceId;
 
 	/** What this road says of itself over its .dct statement and its class, where a city reads it as a road. */

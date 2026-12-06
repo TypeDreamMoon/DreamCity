@@ -88,6 +88,10 @@ namespace DreamCity::KitMeshes
 			return TEXT("Pane");
 		case ESurface::Showcase:
 			return TEXT("Showcase");
+		case ESurface::Shutter:
+			return TEXT("Shutter");
+		case ESurface::ShutterDown:
+			return TEXT("ShutterDown");
 		default:
 			return TEXT("Surface");
 		}

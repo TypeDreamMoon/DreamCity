@@ -10,6 +10,7 @@
 #include "Curve/PolygonIntersectionUtils.h"
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
+#include "DreamCityDcgCompiler.h"
 #include "DreamCityDctCodes.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityLayout.h"
@@ -1189,6 +1190,88 @@ bool FDreamCityYardsLibraryTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the blocks have courtyards"), Kinds.FindRef(EDreamCityYardKind::Courtyard) >= 20);
 	TestTrue(TEXT("they are dressed"), Dressed >= 100 && Polygons >= 100);
 	TestEqual(TEXT("and the library's yards have nothing to say of them"), Said, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityYardsGapTest, "DreamCity.Library.Medieval.AGapBetweenLotsIsDressedAsAGap",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDreamCityYardsGapTest::RunTest(const FString& Parameters)
+{
+	// The old town's gaps between its lots (EDreamCityOpenLandWhy::Gap) are yards of their own, Gap, and no other land the lots
+	// leave is; the yards of the lots beside them say so on their edges along them; and the library's yards lay gravel in them.
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(DreamCity::Project::ResolveCity(TEXT("@dreamcity/cities/Medieval")));
+	if (!TestFalse(TEXT("the town compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const FDreamCityLayout& Layout = Built.Layout;
+	TArray<FPolygon> Gaps;
+	for (const FDreamCityOpenLand& Open : Layout.OpenLand)
+	{
+		if (Open.Why == EDreamCityOpenLandWhy::Gap)
+		{
+			Gaps.Add(PolygonOf(Open.Ring));
+		}
+	}
+	const auto OnGaps = [&Gaps](const TArray<FVector2D>& Ring)
+	{
+		const TArray<FPolygon> Piece = { PolygonOf(Ring) };
+		return AreaOf(Meet(Piece, Gaps)) * 2.0 >= AreaOf(Piece);
+	};
+	int32 GapYards = 0;
+	int32 Wrong = 0;
+	int32 Beside = 0;
+	TArray<TArray<FVector2D>> GapRings;
+	for (const FDreamCityYard& Yard : Layout.Yards)
+	{
+		if (Yard.Lot.IsValid())
+		{
+			Beside += Yard.Edges.ContainsByPredicate([](const FDreamCityLotEdge& Edge) { return Edge.Tags.Contains(DreamCity::YardEdgeTags::Gap); }) ? 1 : 0;
+			continue;
+		}
+		const bool bGap = Yard.Kind == EDreamCityYardKind::Gap;
+		GapYards += bGap ? 1 : 0;
+		Wrong += bGap != OnGaps(Yard.Polygon) ? 1 : 0;
+		if (bGap)
+		{
+			GapRings.Add(Yard.Polygon);
+		}
+	}
+	TestTrue(FString::Printf(TEXT("its gaps (%d) are yards of their own (%d), and no other land the lots leave is (%d wrong)"), Gaps.Num(), GapYards, Wrong),
+		Gaps.Num() > 0 && GapYards > 0 && Wrong == 0);
+	TestTrue(FString::Printf(TEXT("the lots' yards beside them say so (%d)"), Beside), Beside > 0);
+
+	// Gravel in them: what the yards dressed, of stone, standing in a gap.
+	int32 Gravel = 0;
+	for (const FDreamCityDressedStreet& Street : Built.Streets)
+	{
+		if (Street.Source != EDreamCityDressingSource::Yard)
+		{
+			continue;
+		}
+		for (const FDreamCityGrammarPolygon& Polygon : Street.Output.Polygons)
+		{
+			if (Polygon.Material != FName(TEXT("/DreamCity/Kits/Materials/MI_Stone")) || Polygon.Points.Num() < 3)
+			{
+				continue;
+			}
+			FVector2D Middle = FVector2D::ZeroVector;
+			for (const FVector& Point : Polygon.Points)
+			{
+				Middle += FVector2D(Point) / Polygon.Points.Num();
+			}
+			Gravel += GapRings.ContainsByPredicate([&Middle](const TArray<FVector2D>& Ring) { return PolygonOf(Ring).Contains(Middle); }) ? 1 : 0;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("gravel laid in them (%d)"), Gravel), Gravel > 0);
+
+	// A yard grammar of gaps alone is a yard grammar.
+	const FDreamCityDcgResult Gapped = DreamCity::Dcg::Compile(TEXT("grammar Gaps(Yard = true)\n{\n    GapYard -> poly(Material = \"/Game/M_Gravel\")\n}\n"), TEXT("Gaps.dcg"));
+	TestTrue(TEXT("a yard grammar with a rule for gaps alone compiles"), Gapped.Grammars.Num() == 1 && !Gapped.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each)
+	{
+		return Each.Severity == EDreamCityDiagnosticSeverity::Error;
+	}));
 	return true;
 }
 

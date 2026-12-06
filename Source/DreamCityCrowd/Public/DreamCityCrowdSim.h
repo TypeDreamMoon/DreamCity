@@ -13,6 +13,7 @@
 class FDreamCityCrossings;
 class FDreamCityVehicleSim;
 class FDreamCityWalkGraph;
+struct FDreamCityJaywalk;
 struct FDreamCityObstacle;
 
 // The city's people as numbers: each a place on a walkway and a speed, moved a fixed step at a time. Nothing here draws,
@@ -20,6 +21,13 @@ struct FDreamCityObstacle;
 // traffic: what a person is to the player -- drawn far off, an actor near, knocked down by a car -- is the crowd component's.
 
 /** What a kind of person is to the crowd: the room they take, and how often they come among the others. */
+/** What stands in the way on the walkways, still -- a piece of a city knocked over -- as a disc where it stands on the ground. */
+struct FDreamCityWalkBlock
+{
+	FVector Location = FVector::ZeroVector;
+	double Radius = 0.0;
+};
+
 struct FDreamCityPersonKind
 {
 	/** cm: the circle they stand in. */
@@ -63,6 +71,9 @@ struct FDreamCityCrowdSettings
 
 	/** How much faster than they walk they cross a road. */
 	double CrossingHurry = 1.15;
+
+	/** Nobody steps onto a crossing a vehicle with its siren on comes over within this long, s (Traffic.md, Duties). */
+	double SirenLead = 8.0;
 
 	// Away from its crossings people now and then cross a road straight over, between its sidewalks: going somewhere, where
 	// that saves them going round by a crossing; going nowhere in particular, from a stretch of sidewalk along the way. Never
@@ -132,6 +143,36 @@ struct FDreamCityPersonPlace
 	double Side = 0.0;
 };
 
+/** Where someone is with a point someone uses, off the walkway (FDreamCityCrowdSim::SitDown): on their way to it from where
+ *  they left the walkway, settling onto it, there, getting up, or on their way back; None, on the walkway. */
+enum class EDreamCityAtSpot : uint8
+{
+	None,
+	Going,
+	Settling,
+	There,
+	Rising,
+	Leaving,
+};
+
+/** Someone at a point someone uses: the point, where they step onto it from, how they are there, and how far into it. */
+struct FDreamCityPersonAtSpot
+{
+	EDreamCityAtSpot Stage = EDreamCityAtSpot::None;
+
+	/** Where they are there -- the point's reference, X the way they face, for someone lying the way their head is -- and the
+	 *  way onto it, on the ground. */
+	FTransform Point;
+	FVector Way = FVector::ZeroVector;
+
+	/** How they are there, as drawn far off: 1 sitting, 2 leaning, 3 lying; 0 standing. */
+	uint8 Pose = 0;
+
+	/** Seconds into the stage; and where they stood a step ago, for drawing between. */
+	double Time = 0.0;
+	FTransform Was;
+};
+
 /** One person of the crowd. */
 struct FDreamCityPerson
 {
@@ -189,6 +230,9 @@ struct FDreamCityPerson
 
 	/** Kept, however far from every viewer and however long they stand: someone of a story. */
 	bool bKept = false;
+
+	/** At a point someone uses, off the walkway: none of the walkway's to move, nor in anyone's way there. */
+	FDreamCityPersonAtSpot AtSpot;
 };
 
 /**
@@ -233,12 +277,30 @@ public:
 	 *  appears. */
 	void Populate(TConstArrayView<FDreamCityViewer> Viewers);
 
+	/**
+	 * Deals the walkways again, as after a jump of the time: everyone no viewer sees taken away -- not the kept, nor those whose
+	 * place is told from outside -- and the walkways round the viewers filled again where none sees, many a step until they are
+	 * full (IsRedealing). With bEvenSeen everyone else too, and the walkways filled again at once, seen or not.
+	 */
+	void Redeal(TConstArrayView<FDreamCityViewer> Viewers, bool bEvenSeen);
+
+	/** Whether the walkways are still being filled again after Redeal, and for how many steps they have been. */
+	bool IsRedealing() const
+	{
+		return RedealSteps >= 0;
+	}
+
+	int32 GetRedealSteps() const
+	{
+		return RedealSteps;
+	}
+
 	/** A person of Kind at Place, walking off at their pace. An invalid handle when the place is on no edge. */
 	FDreamCityAgentHandle Add(const FDreamCityPersonPlace& Place, int32 Kind = 0);
 
 	bool Remove(const FDreamCityAgentHandle& Person);
 
-	/** Makes a person's place told from outside, or the crowd's again. */
+	/** Makes a person's place told from outside, or the crowd's again: told from outside, at a point no more. */
 	bool SetExternal(const FDreamCityAgentHandle& Person, bool bExternal);
 
 	/** Keeps someone however far from every viewer and however long they stand, or lets them go as anyone. */
@@ -250,6 +312,11 @@ public:
 	/** How many come where, and of what kinds: per walk edge, a factor of the density and the kinds' weights there
 	 *  (FDreamCityPlaces::Density); empty, everywhere as the settings say. People already about stay. */
 	void SetDensity(FDreamCityDensity InDensity);
+
+	/** What stands in the way on the walkways, from the next step on, until told again: people keep round each as round
+	 *  someone standing there -- to whichever side there is room, nearer their own -- and slow short of it while it is in
+	 *  their way. */
+	void SetBlocks(TArray<FDreamCityWalkBlock> InBlocks);
 
 	/** The kinds' weights on a walk edge: as the density says there, else their own. */
 	TArray<double> KindWeightsAt(int32 Edge) const;
@@ -269,8 +336,33 @@ public:
 	/** Sends someone nowhere in particular: they walk on as they choose. */
 	bool ClearGoal(const FDreamCityAgentHandle& Person);
 
+	/** How long someone takes to sit down, lean or lie at a point, and to get up from it, s. */
+	static constexpr double SettleTime = 1.0;
+
+	/**
+	 * Takes someone off the walkway where they stand to a point someone uses: a straight walk to Way, the way onto it on the
+	 * ground, then SettleTime onto Point, there as Pose says -- 1 sitting, 2 leaning, 3 lying, 0 standing -- until GetUp. At
+	 * it they are moved by none of the walkway's, in nobody's way, and stood still only from when they are there. bThere puts
+	 * them there at once: someone come to the crowd as they were at it. False for someone gone, or told from outside.
+	 */
+	bool SitDown(const FDreamCityAgentHandle& Person, const FTransform& Point, const FVector& Way, uint8 Pose, bool bThere = false);
+
+	/** Gets someone up from the point they are at and back to where they left the walkway, walking on from there as they are
+	 *  told; at once, one only on their way to it. bAtOnce, what they were at gone from under them -- knocked over, taken,
+	 *  packed away: on their feet this step where they stepped onto it, walking back from there. False for someone at none. */
+	bool GetUp(const FDreamCityAgentHandle& Person, bool bAtOnce = false);
+
 	/** What the traffic must stop for: anyone on a crossing, or stepping onto it, stops every track over it short of it. */
 	void GatherObstacles(TArray<FDreamCityObstacle>& Out) const;
+
+	/** The walk edge someone is let over the road onto: the way over it away from the crossings, where they mean to cross so,
+	 *  else the crossing they go onto next; none where they are not let over, or let over nothing. What the traffic is kept
+	 *  off for them (GatherObstacles), and what a game or a test asks to know who is let over where. */
+	int32 ClearedOnto(const FDreamCityPerson& Person) const;
+
+	/** How long someone takes over the road by a walk edge, s: its length at the pace they hurry over roads at. What they are
+	 *  asked whether to cross with (FDreamCityCrossChoice::Takes). */
+	double CrossingTime(const FDreamCityPerson& Person, int32 Edge) const;
 
 	/** Sets the crowd's time, s. For a crowd just made, so that it runs on the city's clock. */
 	void SetTime(const double InTime)
@@ -320,8 +412,20 @@ public:
 	/** Where a place is, on the ground: its edge's middle there, Side to its right; and the way someone there walks. */
 	FVector LocationOf(const FDreamCityPersonPlace& Place, FVector* OutFacing = nullptr) const;
 
-	/** Where a person stands Alpha of the way from where they were a step ago to where they are, and the way they face. */
+	/** Where a person stands Alpha of the way from where they were a step ago to where they are, and the way they face; at a
+	 *  point someone uses, where they are with it. */
 	FTransform TransformOf(int32 Slot, double Alpha) const;
+
+	/** Where someone at a point someone uses is with it now, its stage as far as it has gone. */
+	FTransform AtSpotTransform(const FDreamCityPerson& Person) const;
+
+	/** Of those at a point someone uses, how they are there: 1 sitting, 2 leaning, 3 lying, from when they are settled on it
+	 *  until they rise; 0 otherwise. */
+	static uint8 PoseOf(const FDreamCityPerson& Person)
+	{
+		return Person.AtSpot.Stage == EDreamCityAtSpot::There || Person.AtSpot.Stage == EDreamCityAtSpot::Settling || Person.AtSpot.Stage == EDreamCityAtSpot::Rising
+			? Person.AtSpot.Pose : 0;
+	}
 
 	/** Seconds simulated. */
 	double GetTime() const
@@ -360,12 +464,39 @@ private:
 	/** Finds someone's way to their goal from where they are, and turns them to it. */
 	bool Route(FDreamCityPerson& Person, int32 Edge, double Distance);
 
-	/** Puts a person onto the start of Edge from Node, Over cm along it. */
-	void Enter(FDreamCityPerson& Person, int32 Edge, int32 Node, double Over);
+	/** Puts a person onto the start of Edge from Node, Over cm along it: on the same side of their way as they were on, or
+	 *  LandSide across it where set, as far over as there is room. EnterPlace is where, for someone of Kind from a place. */
+	void Enter(FDreamCityPerson& Person, int32 Edge, int32 Node, double Over, TOptional<double> LandSide = {});
+	FDreamCityPersonPlace EnterPlace(int32 Kind, const FDreamCityPersonPlace& From, int32 Edge, int32 Node, double Over, TOptional<double> LandSide) const;
+
+	/** Who goes before whom where their ways meet, the higher first: riding; over the road; let over it and stepping onto it,
+	 *  or just off it and leaving its kerb; walking; standing -- waiting at a kerb, told to, or come where they were going.
+	 *  Within each, whoever was made first; never two the same. Everyone gives way, and makes way, to whoever ranks higher,
+	 *  and only to them, so that none waits on anyone waiting on them. */
+	uint64 RankOf(const FDreamCityPerson& Person) const;
+
+	/** Where someone ends up moving Travel on, Side across their way (to its right as they walk), as the step moves them --
+	 *  coming onto another walkway LandSide across it where set; Travel cut short where the step would take them round more
+	 *  than one turn, or off a way over the road onto the far sidewalk. */
+	FDreamCityPersonPlace PlaceAfter(const FDreamCityPerson& Person, double Side, double& InOutTravel, TOptional<double> LandSide) const;
+
+	/** Whether someone in Slot may move to At this step: no nearer than the room both take to anyone on the walkway At is on
+	 *  -- those already moved this step where they are now, those still to move where they were -- or, as near already, no
+	 *  nearer than that. */
+	bool Fits(const FDreamCityPerson& Person, int32 Slot, const FDreamCityPersonPlace& At) const;
+
+	/** Someone's move this step, Side across their way and Travel on, cut to what fits: as they want; or, coming onto another
+	 *  walkway beside someone, onto it as near the side they would come onto it at as there is room (LandSide); or on but not
+	 *  across; or as far on as fits; or, as always fits, where they are. */
+	void FitMove(const FDreamCityPerson& Person, int32 Slot, double& Side, double& Travel, TOptional<double>& LandSide) const;
 
 	/** What someone stepping onto a crossing now has to go by, given what the traffic is doing: whether they may, as the crowd
 	 *  sees it. A way over the road away from its crossings too, from the sidewalk they are on. */
 	FDreamCityCrossChoice CrossingAhead(int32 Edge, const FDreamCityPerson& Person, const FDreamCityVehicleSim* Traffic);
+
+	/** Whether there is room to step off the road at the far side of Edge, a way over it, for someone about to go onto it
+	 *  (FDreamCityCrossChoice::bRoomOff): from where everyone stood at the step's start. */
+	bool RoomToStepOff(int32 Edge, const FDreamCityPerson& Person) const;
 
 	/** Whether a vehicle is over a crossing's place on Track, or coming to it too fast to stop short, or in the junction already
 	 *  on its way out over the place where that way begins; or, Within more than 0, reaching it within that many seconds at
@@ -376,11 +507,29 @@ private:
 	 *  who they are, the edge and how far they have walked, not from the crowd's stream, so that it reshuffles nothing else. */
 	void PlanJaywalk(FDreamCityPerson& Person);
 
-	/** Off the sidewalk onto their way over the road, where they stand; and off it onto the far sidewalk, walking on the way
-	 *  they walked, or on their way where they are going somewhere. */
-	void StartJaywalk(FDreamCityPerson& Person);
-	void EndJaywalk(FDreamCityPerson& Person);
+	/** Chooses again the way on from the end someone walks towards, and whether they cross a road away from its crossings:
+	 *  going on another way than before, no longer waiting to cross, nor let over. */
+	void ChooseOnward(FDreamCityPerson& Person);
 
+	/** Off the sidewalk onto their way over the road, where they stand; and off it onto the far sidewalk, walking on the way
+	 *  they walked, or on their way where they are going somewhere. JaywalkStartPlace is where on it, for someone of Kind
+	 *  stepping off From. */
+	void StartJaywalk(FDreamCityPerson& Person);
+	FDreamCityPersonPlace JaywalkStartPlace(int32 Kind, const FDreamCityJaywalk& Jaywalk, const FDreamCityPersonPlace& From) const;
+	FDreamCityPersonPlace JaywalkEndPlace(int32 Kind, const FDreamCityJaywalk& Jaywalk, const FDreamCityPersonPlace& From, const FVector2D& Heading,
+		TOptional<double> LandSide = {}) const;
+	void EndJaywalk(FDreamCityPerson& Person, TOptional<double> LandSide = {});
+
+public:
+	/**
+	 * The slots of those walking or standing about Center, within Radius and a little more, as they stood at the step's start,
+	 * by the cells they stood in then -- none told from outside, none at a point someone uses (AtSpot), whom the cells do not
+	 * hold. Read only, for what goes on about them (a stimulus they feel): where each is now is the caller's to say. Someone
+	 * come since the step began is not among them till the next.
+	 */
+	void PeopleAbout(const FVector& Center, double Radius, TArray<int32>& OutSlots) const;
+
+private:
 	/** Where everyone not told from outside stands and faces, and the cells they stand in, made afresh at the start of a step. */
 	void Locate();
 	FIntPoint CellOf(const FVector& Location) const;
@@ -396,6 +545,8 @@ private:
 		bool bWaiting = false;
 		bool bCleared = false;
 		bool bDropJaywalk = false;
+		/** Stepping back out of the way of someone who goes before them. */
+		bool bBack = false;
 		int32 Ask = INDEX_NONE;
 		double AskStop = 0.0;
 		double Cap = 0.0;
@@ -408,11 +559,14 @@ private:
 	void WorkOutMoves();
 	void WorkOutMove(FMove& Move) const;
 
-	/** The asks, in slot order, and every move finished. */
+	/** The asks, highest ranked first, and every move finished. */
 	void FinishMoves(double DeltaSeconds, const FDreamCityVehicleSim* Traffic);
 
 	/** Waits for a step begun ahead and drops it: what is about to be told the crowd changes where everyone is. */
 	void Settle();
+
+	/** Those at a point someone uses, a step on with it. */
+	void StepAtSpots(double DeltaSeconds);
 
 	void Despawn(TConstArrayView<FDreamCityViewer> Viewers);
 	void Spawn(TConstArrayView<FDreamCityViewer> Viewers, int32 Most, bool bSeenToo);
@@ -437,9 +591,21 @@ private:
 		FVector Location = FVector::ZeroVector;
 		FVector Facing = FVector::ForwardVector;
 		FVector Right = FVector::RightVector;
+		/** Who goes before whom (RankOf). */
+		uint64 Rank = 0;
 	};
 	TArray<FSpot> Spots;
 	TMap<FIntPoint, TArray<int32>> Cells;
+
+	/** Where each slot's person stands as the step moves them, one by one: moved, or still where they were. */
+	TArray<FVector> StepSpots;
+
+	/** The walk nodes a crossing begins or ends at. */
+	TBitArray<> Kerbs;
+
+	/** What stands in the way, and in which of the cells each stands. */
+	TArray<FDreamCityWalkBlock> Blocks;
+	TMap<FIntPoint, TArray<int32>> BlockCells;
 
 	/** The moves of the step under way, or of the one begun ahead; and that one, while it holds. */
 	TArray<FMove> Moves;
@@ -456,4 +622,7 @@ private:
 	FDreamCityDensity Density;
 	TArray<FVector> GatheredAt;
 	int32 Target = 0;
+
+	/** Steps since Redeal while the walkways are filled again; -1, none. */
+	int32 RedealSteps = -1;
 };

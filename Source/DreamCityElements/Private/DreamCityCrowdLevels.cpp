@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamCityCrowdLevels.h"
+#include "DreamCityLife.h"
 
 #include "DreamCityGrammarVM.h"
 #include "DreamCityNight.h"
@@ -26,5 +27,20 @@ namespace DreamCity::CrowdLevels
 	{
 		const double Goes = FMath::Clamp(static_cast<double>(Levels.Night), 0.0, 1.0);
 		return Shops > 0 ? (1.0 - Goes) + Goes * ShopsOpen(Hour) : 1.0;
+	}
+
+	double AtHour(const FDreamCityCrowdLevels& Levels, const TConstArrayView<uint32> Hours, const double Hour)
+	{
+		if (Hours.IsEmpty())
+		{
+			return 1.0;
+		}
+		int32 Open = 0;
+		for (const uint32 Code : Hours)
+		{
+			Open += DreamCity::Life::IsOpenAt(Code, Hour) ? 1 : 0;
+		}
+		const double Goes = FMath::Clamp(static_cast<double>(Levels.Night), 0.0, 1.0);
+		return (1.0 - Goes) + Goes * Open / Hours.Num();
 	}
 }

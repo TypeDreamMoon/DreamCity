@@ -99,8 +99,18 @@ namespace DreamCity::Dcg
 				{
 					if (!DreamCity::YardStarts::All().ContainsByPredicate([this](const FName& Kind) { return FindSymbol(Kind.ToString()) != INDEX_NONE; }))
 					{
-						Error(Codes::NoStartSymbol, GrammarAst.Pos, FString::Printf(TEXT("yard grammar %s has a rule for no kind of ground: it starts each as FrontYard, SideYard, BackYard, CornerYard, Courtyard, Spare, Door or Drive"),
+						Error(Codes::NoStartSymbol, GrammarAst.Pos, FString::Printf(TEXT("yard grammar %s has a rule for no kind of ground: it starts each as FrontYard, SideYard, BackYard, CornerYard, Courtyard, Spare, Door, Drive or GapYard"),
 							*GrammarAst.Name));
+					}
+					return;
+				}
+				// A room grammar starts its room as Room.
+				if (Out.bRoom)
+				{
+					Out.Start = FindSymbol(TEXT("Room"));
+					if (Out.Start == INDEX_NONE)
+					{
+						Error(Codes::RoomNoStart, GrammarAst.Pos, FString::Printf(TEXT("room grammar %s has no rule for Room, the symbol a room starts as"), *GrammarAst.Name));
 					}
 					return;
 				}
@@ -264,7 +274,7 @@ namespace DreamCity::Dcg
 					return Emit(EDreamCityExprOp::Vista);
 				}
 				else if (Expr.Text == TEXT("lot") || Expr.Text == TEXT("scope") || Expr.Text == TEXT("edge") || Expr.Text == TEXT("Kit") || Expr.Text == TEXT("road") || Expr.Text == TEXT("corner")
-					|| Expr.Text == TEXT("gore") || Expr.Text == TEXT("field") || Expr.Text == TEXT("yard") || Expr.Text == TEXT("dist") || Expr.Text == TEXT("season"))
+					|| Expr.Text == TEXT("gore") || Expr.Text == TEXT("field") || Expr.Text == TEXT("yard") || Expr.Text == TEXT("room") || Expr.Text == TEXT("dist") || Expr.Text == TEXT("season"))
 				{
 					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s needs a member, as in lot.height, road.width, corner.legs, gore.length, yard.depth, dist.Front, season.Autumn or scope.size.x"), *Expr.Text));
 				}
@@ -279,6 +289,7 @@ namespace DreamCity::Dcg
 			{
 				return IR && IR->bCorner ? TEXT("corner, field, season, near, dist, scope and Kit") : IR && IR->bGore ? TEXT("gore, field, season, near, dist, scope and Kit")
 					: IR && IR->bProfile ? TEXT("road, field, season, near, dist, scope and Kit") : IR && IR->bYard ? TEXT("yard, lot, field, season, near, dist, scope, edge and Kit")
+					: IR && IR->bRoom ? TEXT("room, lot, field, season, near, dist, scope, edge and Kit")
 					: TEXT("lot, field, season, near, dist, scope, edge and Kit");
 			}
 
@@ -411,7 +422,7 @@ namespace DreamCity::Dcg
 						return INDEX_NONE;
 					}
 					using namespace DreamCity::CornerValues;
-					const FName Lengths[] = { Length, Sidewalk };
+					const FName Lengths[] = { Length, Sidewalk, FirstLength, LastLength };
 					const FName Angles[] = { Angle };
 					const FName Counts[] = { Legs, Number, Signals, FirstRank, LastRank, FirstIn, LastIn, FirstTitled, LastTitled, FirstControl, LastControl, FirstDirections, LastDirections, Posts };
 					const auto Has = [&Parts](const TConstArrayView<FName> Names)
@@ -420,7 +431,7 @@ namespace DreamCity::Dcg
 					};
 					if (Parts.Num() != 2 || !(Has(Lengths) || Has(Angles) || Has(Counts)))
 					{
-						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a corner has length, sidewalk, legs, number, signals, angle, first_rank, last_rank, first_in, last_in, first_titled, last_titled, first_control, last_control, first_directions, last_directions and posts"), *Joined));
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a corner has length, sidewalk, legs, number, signals, angle, first_rank, last_rank, first_in, last_in, first_titled, last_titled, first_control, last_control, first_directions, last_directions, first_length, last_length and posts"), *Joined));
 						return INDEX_NONE;
 					}
 					Dim = Has(Lengths) ? EDim::Length : Has(Angles) ? EDim::Angle : EDim::Scalar;
@@ -450,6 +461,32 @@ namespace DreamCity::Dcg
 						return INDEX_NONE;
 					}
 					Dim = Has(Lengths) ? EDim::Length : Has(Areas) ? EDim::Area : EDim::Scalar;
+					const int32 Node = Emit(EDreamCityExprOp::RoadValue);
+					IR->Expressions[Node].Name = FName(Parts[1]);
+					return Node;
+				}
+
+				// A room's values, read as a yard's are, in a grammar that furnishes one.
+				if (Root.Equals(TEXT("room"), ESearchCase::CaseSensitive))
+				{
+					if (!Allowed.bRoom)
+					{
+						Error(Codes::RoomValueOutside, Pos, FString::Printf(TEXT("%s: room.* is a room grammar's, Room = true"), *Joined));
+						return INDEX_NONE;
+					}
+					using namespace DreamCity::RoomValues;
+					const FName Lengths[] = { Height, Width, Depth, DoorX, DoorWidth, Back };
+					const FName Counts[] = { Doors };
+					const auto Has = [&Parts](const TConstArrayView<FName> Names)
+					{
+						return Names.ContainsByPredicate([&Parts](const FName& Each) { return Each.ToString().Equals(Parts[1], ESearchCase::CaseSensitive); });
+					};
+					if (Parts.Num() != 2 || !(Has(Lengths) || Has(Counts)))
+					{
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a room has height, width, depth, door_x, door_width, doors and back"), *Joined));
+						return INDEX_NONE;
+					}
+					Dim = Has(Lengths) ? EDim::Length : EDim::Scalar;
 					const int32 Node = Emit(EDreamCityExprOp::RoadValue);
 					IR->Expressions[Node].Name = FName(Parts[1]);
 					return Node;
@@ -537,12 +574,17 @@ namespace DreamCity::Dcg
 							Op = EDreamCityExprOp::ScopeInradius;
 							Dim = EDim::Length;
 						}
+						else if (Name.Equals(TEXT("bend_in"), ESearchCase::CaseSensitive))
+						{
+							Op = EDreamCityExprOp::ScopeBendIn;
+							Dim = EDim::Angle;
+						}
 						if (Op != EDreamCityExprOp::Constant)
 						{
 							return Emit(Op);
 						}
 					}
-					Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a scope has size.x, size.y, size.z, index, count, level, first, last, elevation and inradius"), *Joined));
+					Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a scope has size.x, size.y, size.z, index, count, level, first, last, elevation, inradius and bend_in"), *Joined));
 					return INDEX_NONE;
 				}
 
@@ -713,7 +755,7 @@ namespace DreamCity::Dcg
 				}
 				const FAstCall& Call = File.Calls[GrammarAst.Header];
 				TArray<const FAstArg*> Bound;
-				Bind(Call, { TEXT("Kit"), TEXT("Modulus"), TEXT("Palette"), TEXT("MinFrontage"), TEXT("Yard") }, Bound);
+				Bind(Call, { TEXT("Kit"), TEXT("Modulus"), TEXT("Palette"), TEXT("MinFrontage"), TEXT("Yard"), TEXT("Room") }, Bound);
 				if (Bound[0])
 				{
 					ReadString(Bound[0], TEXT("Kit"), IR->Kit);
@@ -725,13 +767,13 @@ namespace DreamCity::Dcg
 				}
 				FAllowed Plain;
 				Plain.Where = TEXT("in the grammar's header, which takes plain values");
-				for (const int32 Slot : { 1, 3, 4 })
+				for (const int32 Slot : { 1, 3, 4, 5 })
 				{
 					if (!Bound[Slot])
 					{
 						continue;
 					}
-					const int32 Node = ReadValue(Bound[Slot], Plain, Slot == 4 ? EDim::Bool : EDim::Length, Slot == 1 ? TEXT("Modulus") : Slot == 3 ? TEXT("MinFrontage") : TEXT("Yard"));
+					const int32 Node = ReadValue(Bound[Slot], Plain, Slot >= 4 ? EDim::Bool : EDim::Length, Slot == 1 ? TEXT("Modulus") : Slot == 3 ? TEXT("MinFrontage") : Slot == 4 ? TEXT("Yard") : TEXT("Room"));
 					double Value = 0;
 					if (Node != INDEX_NONE && !FoldConstant(Node, Value))
 					{
@@ -740,6 +782,10 @@ namespace DreamCity::Dcg
 					if (Slot == 4)
 					{
 						IR->bYard = Value != 0;
+					}
+					else if (Slot == 5)
+					{
+						IR->bRoom = Value != 0;
 					}
 					else
 					{
@@ -750,6 +796,11 @@ namespace DreamCity::Dcg
 				if (IR->bYard && Bound[3])
 				{
 					Error(Codes::WrongArgument, Bound[3]->Pos, TEXT("a yard grammar dresses the ground round buildings, and has no MinFrontage"));
+				}
+				// A room is no lot, nor a yard.
+				if (IR->bRoom && (IR->bYard || Bound[3]))
+				{
+					Error(Codes::WrongArgument, Bound[5]->Pos, TEXT("a room grammar furnishes a shop's room: it is no yard grammar, and has no MinFrontage"));
 				}
 			}
 
@@ -827,6 +878,7 @@ namespace DreamCity::Dcg
 				Allowed.bCorner = IR->bCorner;
 				Allowed.bGore = IR->bGore;
 				Allowed.bYard = IR->bYard;
+				Allowed.bRoom = IR->bRoom;
 				Allowed.bRandom = true;
 				Allowed.bKit = true;
 				Allowed.Consts = MAX_int32;
@@ -834,7 +886,8 @@ namespace DreamCity::Dcg
 					: IR->bGore ? TEXT("in a gore profile, which dresses a gore where roads part and reads gore.* instead")
 					: IR->bProfile ? TEXT("in a profile, which dresses a road and reads road.* instead")
 					: IR->bYard ? TEXT("in a yard grammar, which dresses the ground round buildings and reads yard.* and lot.*")
-					: TEXT("in a grammar: road.* is a street profile's, corner.* a corner profile's, gore.* a gore profile's, yard.* a yard grammar's");
+					: IR->bRoom ? TEXT("in a room grammar, which furnishes a shop's room and reads room.* and its shop's lot.*")
+					: TEXT("in a grammar: road.* is a street profile's, corner.* a corner profile's, gore.* a gore profile's, yard.* a yard grammar's, room.* a room grammar's");
 				return Allowed;
 			}
 
@@ -946,6 +999,9 @@ namespace DreamCity::Dcg
 				case EAstTail::Occupy:
 					CompileOccupy(Ast, RuleIndex);
 					break;
+				case EAstTail::Lining:
+					CompileLining(Ast, RuleIndex);
+					break;
 				case EAstTail::Terminal:
 					CompileTerminal(Ast, RuleIndex);
 					break;
@@ -970,6 +1026,36 @@ namespace DreamCity::Dcg
 					for (int32 Slot = 0; Slot < 3; ++Slot)
 					{
 						Op.Args.Add(ReadValue(Bound[Slot], Allowed, EDim::Length, Slot == 0 ? TEXT("Street") : Slot == 1 ? TEXT("Sides") : TEXT("Rear")));
+					}
+					return true;
+				}
+				// keep(Door, Aisle): a room's ground kept clear before its doors and from its main door to its middle.
+				if (Name == TEXT("keep"))
+				{
+					Op.Kind = EDreamCityOpKind::Keep;
+					if (!Bind(Call, { TEXT("Door"), TEXT("Aisle") }, Bound))
+					{
+						return false;
+					}
+					if (!IR->bRoom)
+					{
+						Error(Codes::RoomOnlyOutside, Call.Pos, TEXT("keep keeps a room's ground clear before its doors: it is for a grammar that furnishes a room, Room = true"));
+						return false;
+					}
+					for (int32 Slot = 0; Slot < 2; ++Slot)
+					{
+						const FAstArg* Given = Bound[Slot];
+						const TCHAR* const What = Slot == 0 ? TEXT("Door") : TEXT("Aisle");
+						const int32 Node = Given ? ReadValue(Given, Allowed, EDim::Length, What) : INDEX_NONE;
+						// A plain value out of what keep keeps: said, and what keep keeps unsaid kept instead.
+						double Cm = 0.0;
+						if (Node != INDEX_NONE && FoldConstant(Node, Cm) && (Cm < 0.0 || Cm > DreamCity::GrammarIR::KeepMost))
+						{
+							Error(Codes::KeepOutOfRange, Given->Pos, FString::Printf(TEXT("keep's %s is how much it keeps clear, a length from nothing up to 5m"), What));
+							Op.Args.Add(INDEX_NONE);
+							continue;
+						}
+						Op.Args.Add(Node);
 					}
 					return true;
 				}
@@ -1327,6 +1413,56 @@ namespace DreamCity::Dcg
 				Rule.Successors.AddDefaulted_GetRef().Symbol = Symbol;
 			}
 
+			/** lining(Window = A, Door = B, Staff = C) Symbol: in a room grammar, Symbol on each piece of a wall of the room its holes
+			 *  leave, and the symbol named for each kind of hole in each hole of it: Successors[0] the lining's, then the holes',
+			 *  INDEX_NONE where none is named. */
+			void CompileLining(const FAstRule& Ast, const int32 RuleIndex)
+			{
+				const FAstCall& Call = File.Calls[Ast.TailCall];
+				FDreamCityGrammarRule& Rule = IR->Rules[RuleIndex];
+				Rule.Tail = EDreamCityRuleTail::Lining;
+				TArray<const FAstArg*> Bound;
+				const TCHAR* const Kinds[] = { TEXT("Window"), TEXT("Door"), TEXT("Staff") };
+				Bind(Call, Kinds, Bound);
+				if (!IR->bRoom)
+				{
+					Error(Codes::RoomOnlyOutside, Call.Pos, TEXT("lining lines a room's walls round their holes: it is for a grammar that furnishes a room, Room = true"));
+				}
+				if (Ast.Successors.Num() != 1)
+				{
+					return;
+				}
+				const FAstItem& Lined = Ast.Successors[0];
+				const int32 Symbol = ResolveSymbol(Lined.Name);
+				if (Symbol == INDEX_NONE)
+				{
+					Error(Codes::UnknownSymbol, Lined.Pos, FString::Printf(TEXT("%s has no rule"), *Lined.Name));
+					return;
+				}
+				Rule.Successors.AddDefaulted_GetRef().Symbol = Symbol;
+				for (int32 Kind = 0; Kind < UE_ARRAY_COUNT(Kinds); ++Kind)
+				{
+					int32& InHole = Rule.Successors.AddDefaulted_GetRef().Symbol;
+					InHole = INDEX_NONE;
+					const FAstArg* Given = Bound.IsValidIndex(Kind) ? Bound[Kind] : nullptr;
+					if (!Given)
+					{
+						continue;
+					}
+					const FAstExpr* Expr = !Given->bBraced && File.Exprs.IsValidIndex(Given->Expr) ? &ExprAt(Given->Expr) : nullptr;
+					if (!Expr || Expr->Kind != EAstExpr::Name)
+					{
+						Error(Codes::WrongArgument, Given->Pos, FString::Printf(TEXT("lining's %s names the symbol each hole of that kind grows: a symbol's name"), Kinds[Kind]));
+						continue;
+					}
+					InHole = ResolveSymbol(Expr->Text);
+					if (InHole == INDEX_NONE)
+					{
+						Error(Codes::UnknownSymbol, Given->Pos, FString::Printf(TEXT("%s has no rule"), *Expr->Text));
+					}
+				}
+			}
+
 			void CompileSplit(const FAstRule& Ast, const int32 RuleIndex)
 			{
 				const FAstCall& Call = File.Calls[Ast.TailCall];
@@ -1453,6 +1589,82 @@ namespace DreamCity::Dcg
 					if (Bind(Call, { TEXT("Min") }, Bound) && Bound[0])
 					{
 						Terminal.Min = ReadValue(Bound[0], Allowed, EDim::Length, TEXT("Min"));
+					}
+					return;
+				}
+				// A room the scope's polygon is the floor of -- a shop's -- as high as it says, its walls as thick (City.md, Rooms):
+				// a word and two plain lengths, nothing drawn.
+				if (Call.Name == TEXT("interior"))
+				{
+					if (IR->bProfile)
+					{
+						Error(Codes::NotInProfile, Call.Pos, TEXT("a profile dresses pieces of road, which hold no rooms: interior is for grammars"));
+						Rule.Tail = EDreamCityRuleTail::Nil;
+						return;
+					}
+					Terminal.Kind = EDreamCityTerminalKind::Interior;
+					static const TCHAR* const InteriorArgs[] = { TEXT("Kind"), TEXT("Height"), TEXT("Wall") };
+					if (!Bind(Call, InteriorArgs, Bound))
+					{
+						return;
+					}
+					const auto Arg = [&Bound](const TCHAR* Name) { return Bound[SlotOf(InteriorArgs, Name)]; };
+					const auto Plain = [this](const FAstArg* Given, double& OutCm)
+					{
+						const FAstExpr* Expr = !Given->bBraced && File.Exprs.IsValidIndex(Given->Expr) ? &ExprAt(Given->Expr) : nullptr;
+						if (!Expr || Expr->Kind != EAstExpr::Number || (Expr->Unit != EUnit::Meter && Expr->Unit != EUnit::Centimeter && Expr->Unit != EUnit::Millimeter))
+						{
+							return false;
+						}
+						OutCm = Expr->Number * (Expr->Unit == EUnit::Meter ? 100.0 : Expr->Unit == EUnit::Millimeter ? 0.1 : 1.0);
+						return true;
+					};
+					const TCHAR* const KindUsage = TEXT("interior says what the room is a room of in a word, as in interior(\"shop\")");
+					const FAstArg* KindArg = Arg(TEXT("Kind"));
+					const FAstExpr* KindExpr = KindArg && !KindArg->bBraced && File.Exprs.IsValidIndex(KindArg->Expr) ? &ExprAt(KindArg->Expr) : nullptr;
+					bool bWord = KindExpr && KindExpr->Kind == EAstExpr::String && !KindExpr->Text.IsEmpty();
+					if (bWord)
+					{
+						for (const TCHAR Char : KindExpr->Text)
+						{
+							bWord &= FChar::IsAlnum(Char) || Char == TEXT('_');
+						}
+					}
+					if (!KindArg)
+					{
+						Error(Codes::MissingArgument, Call.Pos, KindUsage);
+					}
+					else if (!bWord)
+					{
+						Error(Codes::InteriorOutOfRange, KindArg->Pos, KindUsage);
+					}
+					else
+					{
+						Terminal.RoomKind = FName(KindExpr->Text);
+					}
+					// Lengths, as expressions; one written plain is checked here, any other as the room is kept.
+					double Length = 0.0;
+					if (const FAstArg* Height = Arg(TEXT("Height")))
+					{
+						if (Plain(Height, Length) && (Length < DreamCity::GrammarIR::LowestRoom || Length > DreamCity::GrammarIR::HighestRoom))
+						{
+							Error(Codes::InteriorOutOfRange, Height->Pos, TEXT("a room's Height is how high it is, a length from 2m to 10m, as in Height = 4.5m"));
+						}
+						else
+						{
+							Terminal.RoomHeight = ReadValue(Height, Allowed, EDim::Length, TEXT("Height"));
+						}
+					}
+					if (const FAstArg* Wall = Arg(TEXT("Wall")))
+					{
+						if (Plain(Wall, Length) && (Length < 0.0 || Length > DreamCity::GrammarIR::ThickestWall))
+						{
+							Error(Codes::InteriorOutOfRange, Wall->Pos, TEXT("a room's Wall is how far in from its polygon its walls stand, a length up to 1m, as in Wall = 25cm"));
+						}
+						else
+						{
+							Terminal.RoomWall = ReadValue(Wall, Allowed, EDim::Length, TEXT("Wall"));
+						}
 					}
 					return;
 				}
@@ -1605,7 +1817,8 @@ namespace DreamCity::Dcg
 					// in the list, which moves when one is added.
 					static const TCHAR* const PointArgs[] = { TEXT("Tags"), TEXT("Place"), TEXT("Offset"), TEXT("Facing"), TEXT("Size"), TEXT("Word"), TEXT("Material"),
 						TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Rank"), TEXT("Ad"), TEXT("Lit"), TEXT("Takes"),
-						TEXT("Shine"), TEXT("Cone"), TEXT("Reach"), TEXT("Bright"), TEXT("Source"), TEXT("Shape") };
+						TEXT("Shine"), TEXT("Cone"), TEXT("Reach"), TEXT("Bright"), TEXT("Source"), TEXT("Shape"),
+						TEXT("Enter"), TEXT("Every"), TEXT("Width"), TEXT("Length"), TEXT("Touch"), TEXT("Users"), TEXT("Event"), TEXT("Anim"), TEXT("Raised"), TEXT("Bevel") };
 					if (!Bind(Call, PointArgs, Bound))
 					{
 						return;
@@ -1634,6 +1847,84 @@ namespace DreamCity::Dcg
 					{
 						ReadAxes(*Arg(TEXT("Facing")), EDim::Scalar, TEXT("a Facing"), TEXT("Facing is the way the point faces along the scope's axes, as in Facing = (1, 0, 0)"), Terminal.Facing);
 					}
+					// How someone uses it (Kits.md, Interaction): a point that is a seat, a lean, a lie, a use or a stand alone.
+					const bool bUsed = Terminal.Tags.ContainsByPredicate([](const FName& Tag) { return DreamCity::Interaction::IsKnownKind(Tag); });
+					for (const TCHAR* const Name : { TEXT("Enter"), TEXT("Every"), TEXT("Width"), TEXT("Length"), TEXT("Touch"), TEXT("Users"), TEXT("Event"), TEXT("Anim") })
+					{
+						if (Arg(Name) && !bUsed)
+						{
+							Error(Codes::WrongArgument, Arg(Name)->Pos, FString::Printf(TEXT("%s says how someone uses a point; only a point(\"seat\"), (\"lean\"), (\"lie\"), (\"use\") or (\"stand\") is used"), Name));
+							return;
+						}
+					}
+					if (const FAstArg* Enter = Arg(TEXT("Enter")))
+					{
+						// One direction, three numbers; or several, a tuple of them.
+						const TCHAR* const EnterUsage = TEXT("Enter is the sides the point is come to from along the scope's axes, a direction or several, as in Enter = (0, -1, 0) or Enter = ((0, -1, 0), (1, 0, 0))");
+						const FAstExpr* Value = !Enter->bBraced && File.Exprs.IsValidIndex(Enter->Expr) ? &ExprAt(Enter->Expr) : nullptr;
+						const bool bSeveral = Value && Value->Kind == EAstExpr::Tuple && !Value->Children.IsEmpty() && ExprAt(Value->Children[0]).Kind == EAstExpr::Tuple;
+						TArray<int32> Directions = !Value ? TArray<int32>() : bSeveral ? Value->Children : TArray<int32>{ Enter->Expr };
+						for (const int32 Direction : Directions)
+						{
+							const FAstExpr& Each = ExprAt(Direction);
+							if (Each.Kind != EAstExpr::Tuple || Each.Children.Num() != 3)
+							{
+								Error(Codes::WrongArgument, Enter->Pos, EnterUsage);
+								Terminal.Enter.Reset();
+								break;
+							}
+							for (const int32 Child : Each.Children)
+							{
+								Terminal.Enter.Add(CompileAs(Child, Allowed, EDim::Scalar, TEXT("an Enter")));
+							}
+						}
+						if (Directions.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Enter->Pos, EnterUsage);
+						}
+					}
+					if (Arg(TEXT("Every")))
+					{
+						Terminal.Every = ReadValue(Arg(TEXT("Every")), Allowed, EDim::Length, TEXT("Every"));
+					}
+					if (Arg(TEXT("Width")))
+					{
+						Terminal.Width = ReadValue(Arg(TEXT("Width")), Allowed, EDim::Length, TEXT("Width"));
+					}
+					if (Arg(TEXT("Length")))
+					{
+						Terminal.Length = ReadValue(Arg(TEXT("Length")), Allowed, EDim::Length, TEXT("Length"));
+					}
+					if (Arg(TEXT("Touch")))
+					{
+						ReadAxes(*Arg(TEXT("Touch")), EDim::Length, TEXT("a Touch"), TEXT("Touch is where a hand touches what is used, three lengths from the point along the scope's axes, as in Touch = (0, 30cm, 1m)"), Terminal.Touch);
+					}
+					if (Arg(TEXT("Users")))
+					{
+						// In the order EDreamCityPointUsers has them.
+						const int32 Users = ReadWord(Arg(TEXT("Users")), { TEXT("All"), TEXT("Players"), TEXT("People") }, TEXT("who may use a point"));
+						Terminal.Users = Users == INDEX_NONE ? EDreamCityPointUsers::All : static_cast<EDreamCityPointUsers>(Users);
+					}
+					if (Arg(TEXT("Event")))
+					{
+						FString Event;
+						if (ReadString(Arg(TEXT("Event")), TEXT("Event"), Event))
+						{
+							Terminal.Event = Event;
+						}
+					}
+					if (const FAstArg* Anim = Arg(TEXT("Anim")))
+					{
+						const FAstExpr* Value = !Anim->bBraced && File.Exprs.IsValidIndex(Anim->Expr) ? &ExprAt(Anim->Expr) : nullptr;
+						if (!Value || Value->Kind != EAstExpr::Name || Value->Text.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Anim->Pos, TEXT("Anim is a word a game chooses an animation by, as in Anim = Press"));
+						}
+						else
+						{
+							Terminal.Anim = FName(Value->Text);
+						}
+					}
 					// What a sign is written with: how wide and high its words run, which of the city's words, in what.
 					const TCHAR* const SizeUsage = TEXT("Size is how wide and how high the words written there run, their middle at the point, as in Size = (60cm, 2.4m)");
 					if (Arg(TEXT("Size")))
@@ -1654,6 +1945,10 @@ namespace DreamCity::Dcg
 					else if (Terminal.Tags.Contains(DreamCity::Grammar::SignTag) || Terminal.Tags.Contains(DreamCity::Grammar::DirectionsTag))
 					{
 						Error(Codes::MissingArgument, Call.Pos, FString::Printf(TEXT("a sign says how big its face is: %s"), SizeUsage));
+					}
+					else if (Terminal.Tags.Contains(DreamCity::Grammar::NumberTag))
+					{
+						Error(Codes::MissingArgument, Call.Pos, FString::Printf(TEXT("a number plate says how big it is: %s"), SizeUsage));
 					}
 					else if (Terminal.Tags.Contains(DreamCity::Grammar::AdTag))
 					{
@@ -1732,6 +2027,65 @@ namespace DreamCity::Dcg
 						if (ReadString(Arg(TEXT("Material")), TEXT("Material"), Material))
 						{
 							Terminal.Material = FName(Material);
+						}
+					}
+					// A sign's raised letters (Grammar.md, Signs): how far out of its face they stand, a plain length; their bevel, a
+					// plain length, or one and its steps.
+					const FAstArg* RaisedArg = Arg(TEXT("Raised"));
+					const FAstArg* BevelArg = Arg(TEXT("Bevel"));
+					if (RaisedArg || BevelArg)
+					{
+						const auto PlainLength = [](const FAstExpr& Expr, double& OutCm)
+						{
+							if (Expr.Kind != EAstExpr::Number || (Expr.Unit != EUnit::Meter && Expr.Unit != EUnit::Centimeter && Expr.Unit != EUnit::Millimeter))
+							{
+								return false;
+							}
+							OutCm = Expr.Number * (Expr.Unit == EUnit::Meter ? 100.0 : Expr.Unit == EUnit::Millimeter ? 0.1 : 1.0);
+							return true;
+						};
+						const FAstExpr* RaisedExpr = RaisedArg && !RaisedArg->bBraced && File.Exprs.IsValidIndex(RaisedArg->Expr) ? &ExprAt(RaisedArg->Expr) : nullptr;
+						const FAstExpr* BevelExpr = BevelArg && !BevelArg->bBraced && File.Exprs.IsValidIndex(BevelArg->Expr) ? &ExprAt(BevelArg->Expr) : nullptr;
+						double Raised = 0.0;
+						if (!Terminal.Tags.Contains(DreamCity::Grammar::SignTag))
+						{
+							Error(Codes::RaisedNotOnSign, (RaisedArg ? RaisedArg : BevelArg)->Pos, TEXT("Raised stands a sign's letters out of its face; only a point(\"sign\") writes any"));
+						}
+						else if (!RaisedArg)
+						{
+							Error(Codes::RaisedNotOnSign, BevelArg->Pos, TEXT("Bevel rounds raised letters' front edge over: say how far they stand out too, as in Raised = 4cm"));
+						}
+						else if (!RaisedExpr || !PlainLength(*RaisedExpr, Raised) || Raised < 0.5 || Raised > 30.0)
+						{
+							Error(Codes::RaisedOutOfRange, RaisedArg->Pos, TEXT("Raised is how far a sign's letters stand out of its face, a length from 0.5cm to 30cm, as in Raised = 4cm"));
+						}
+						else
+						{
+							Terminal.Raised = static_cast<float>(Raised);
+							if (BevelArg)
+							{
+								// A length, or a length and how many steps round it takes.
+								const bool bPair = BevelExpr && BevelExpr->Kind == EAstExpr::Tuple && BevelExpr->Children.Num() == 2;
+								const FAstExpr* Width = bPair ? &ExprAt(BevelExpr->Children[0]) : BevelExpr;
+								const FAstExpr* Steps = bPair ? &ExprAt(BevelExpr->Children[1]) : nullptr;
+								double Bevel = 0.0;
+								const bool bWidth = Width && PlainLength(*Width, Bevel) && Bevel > 0.0;
+								const bool bSteps = !Steps || (Steps->Kind == EAstExpr::Number && Steps->Unit == EUnit::None && Steps->Number >= 1.0 && Steps->Number <= 4.0
+									&& FMath::IsNearlyEqual(Steps->Number, FMath::RoundToDouble(Steps->Number)));
+								if (!bWidth || !bSteps)
+								{
+									Error(Codes::RaisedOutOfRange, BevelArg->Pos, TEXT("Bevel is how far in raised letters' front edge is rounded over, a length, and, if it says, in how many steps from 1 to 4, as in Bevel = (1cm, 2)"));
+								}
+								else if (Bevel > Raised)
+								{
+									Error(Codes::BevelTooDeep, BevelArg->Pos, FString::Printf(TEXT("a Bevel of %gcm is wider than the letters stand out, %gcm: it rounds over no more than they stand"), Bevel, Raised));
+								}
+								else
+								{
+									Terminal.Bevel = static_cast<float>(Bevel);
+									Terminal.BevelSteps = Steps ? FMath::RoundToInt32(Steps->Number) : 2;
+								}
+							}
 						}
 					}
 					// How a light shines: down in its cone or all round, how far, how bright, from how big a source; what it does not
@@ -1888,7 +2242,7 @@ namespace DreamCity::Dcg
 				if (Bound[15])
 				{
 					// In the order EDreamCityShown has them.
-					const int32 Shown = ReadWord(Bound[15], { TEXT("Always"), TEXT("Day"), TEXT("Night") }, TEXT("when it is shown"));
+					const int32 Shown = ReadWord(Bound[15], { TEXT("Always"), TEXT("Day"), TEXT("Night"), TEXT("Closed"), TEXT("Open") }, TEXT("when it is shown"));
 					Terminal.Shown = Shown == INDEX_NONE ? EDreamCityShown::Always : static_cast<EDreamCityShown>(Shown);
 				}
 			}
@@ -2657,6 +3011,294 @@ namespace DreamCity::Dcg
 		};
 
 		/**
+		 * names Name { Stems = { "Qingshi", "Yingqiao" }; Formats { Local = "{stem} Street"; Lane = "{parent} Lane {n}"; }
+		 * Numbers { Format = "{n} {street}"; Sub = "{n}-{sub}"; Odd = Left; Step = 10m; } Skip = { Lane }; } (Names): the stems a
+		 * city's streets are named from, how each class's are named from a stem, and how their doors are numbered.
+		 */
+		class FNamesChecker final : public FTableChecker
+		{
+		public:
+			FNamesChecker(const FStatementFile& InFile, TArray<FDreamCityDiagnostic>& InDiagnostics)
+				: FTableChecker(InFile, InDiagnostics, TEXT("a names table"))
+			{
+			}
+
+			void Run(FDreamCityNameTable& Out)
+			{
+				for (const int32 Top : File.Top)
+				{
+					const FStatement& Block = File.Statements[Top];
+					TSet<FString> Seen;
+					bool bStems = false;
+					for (const int32 Child : Block.Children)
+					{
+						const FStatement& Statement = File.Statements[Child];
+						if (!Once(Statement, Seen))
+						{
+							continue;
+						}
+						if (Statement.Kind == EStatement::Property && Statement.Name == TEXT("Stems"))
+						{
+							bStems = Stems(Statement, Out.Stems);
+						}
+						else if (Statement.Kind == EStatement::Property && Statement.Name == TEXT("Skip"))
+						{
+							Skip(Statement, Out.Skip);
+						}
+						else if (Statement.Kind == EStatement::Block && Statement.Keyword == TEXT("Formats") && Statement.Name.IsEmpty())
+						{
+							Formats(Statement, Out.Formats);
+						}
+						else if (Statement.Kind == EStatement::Block && Statement.Keyword == TEXT("Numbers") && Statement.Name.IsEmpty())
+						{
+							Numbers(Statement, Out);
+						}
+						else if (Statement.Kind == EStatement::Block && Statement.Keyword == TEXT("Stops") && Statement.Name.IsEmpty())
+						{
+							Stops(Statement, Out);
+						}
+						else
+						{
+							Unknown(Statement, TEXT("a names table"), TEXT("Stems = { ... }, Skip = { ... }, and blocks Formats { ... }, Numbers { ... } and Stops { ... }"));
+						}
+					}
+					if (!bStems)
+					{
+						Error(Codes::NamesWithoutStems, Block.Pos, TEXT("a names table names its streets from Stems, as in Stems = { \"Qingshi\", \"Yingqiao\" }"));
+					}
+				}
+			}
+
+		private:
+			/** Whether every {placeholder} of a format is one of Known; each that is not is said. */
+			bool Placeholders(const FString& Format, const FSourcePos& Pos, const TConstArrayView<const TCHAR*> Known)
+			{
+				bool bGood = true;
+				for (int32 Open = Format.Find(TEXT("{")); Open != INDEX_NONE; Open = Format.Find(TEXT("{"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Open + 1))
+				{
+					const int32 Close = Format.Find(TEXT("}"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Open + 1);
+					const FString Word = Close == INDEX_NONE ? Format.Mid(Open + 1) : Format.Mid(Open + 1, Close - Open - 1);
+					if (Close == INDEX_NONE || !Known.ContainsByPredicate([&Word](const TCHAR* Each) { return Word.Equals(Each, ESearchCase::CaseSensitive); }))
+					{
+						FString Fills;
+						for (const TCHAR* Each : Known)
+						{
+							Fills += Fills.IsEmpty() ? FString::Printf(TEXT("{%s}"), Each) : FString::Printf(TEXT(", {%s}"), Each);
+						}
+						Error(Codes::NamesUnknownPlaceholder, Pos, FString::Printf(TEXT("%s holds {%s}, which a names table does not fill here: it fills %s"), *Format, *Word, *Fills));
+						bGood = false;
+					}
+				}
+				return bGood;
+			}
+
+			/** A string property's value; empty, said, where it is no string with something in it. */
+			FString Text(const FStatement& Statement, const TCHAR* What)
+			{
+				const FAstExpr* Expr = Statement.Kind == EStatement::Property && !Statement.bSet && Statement.Value != INDEX_NONE ? &ExprAt(Statement.Value) : nullptr;
+				if (Expr && Expr->Kind == EAstExpr::String && !Expr->Text.TrimStartAndEnd().IsEmpty())
+				{
+					return Expr->Text;
+				}
+				Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("%s is %s, a string"), *Statement.Name, What));
+				return FString();
+			}
+
+			/** True where Stems was given, rightly or not: what is wrong of it is said here. */
+			bool Stems(const FStatement& Statement, TArray<FString>& Out)
+			{
+				if (!Statement.bSet)
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Stems is a braced set of strings, as in Stems = { \"Qingshi\", \"Yingqiao\" }"));
+					return true;
+				}
+				for (const FSetItem& Item : Statement.Items)
+				{
+					if (!Item.bQuoted || Item.Value != INDEX_NONE || Item.Args != INDEX_NONE || Item.Name.TrimStartAndEnd().IsEmpty())
+					{
+						Error(Codes::WrongArgument, Item.Pos, TEXT("a stem is a string with something in it, as in Stems = { \"Qingshi\", \"Yingqiao\" }"));
+						continue;
+					}
+					if (Out.Contains(Item.Name))
+					{
+						Warning(Codes::NamesStemTwice, Item.Pos, FString::Printf(TEXT("the stem \"%s\" is given twice: it is drawn once"), *Item.Name));
+						continue;
+					}
+					Out.Add(Item.Name);
+				}
+				if (Out.IsEmpty())
+				{
+					Error(Codes::NamesWithoutStems, Statement.ValuePos, TEXT("Stems holds no stem: a names table names its streets from them"));
+				}
+				return true;
+			}
+
+			void Skip(const FStatement& Statement, TArray<FName>& Out)
+			{
+				if (!Statement.bSet)
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Skip is a braced set of road classes, as in Skip = { Lane }"));
+					return;
+				}
+				for (const FSetItem& Item : Statement.Items)
+				{
+					if (Item.Value != INDEX_NONE || Item.Args != INDEX_NONE || Item.Name.IsEmpty())
+					{
+						Error(Codes::WrongArgument, Item.Pos, TEXT("Skip is a braced set of road classes, as in Skip = { Lane }"));
+						continue;
+					}
+					Out.AddUnique(FName(Item.Name));
+				}
+			}
+
+			void Formats(const FStatement& Block, TArray<TPair<FName, FString>>& Out)
+			{
+				static const TCHAR* const Known[] = { TEXT("stem"), TEXT("parent"), TEXT("n"), TEXT("seq") };
+				TSet<FString> Seen;
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Each = File.Statements[Child];
+					if (!Once(Each, Seen))
+					{
+						continue;
+					}
+					if (Each.Kind != EStatement::Property)
+					{
+						Unknown(Each, TEXT("Formats"), TEXT("one Class = \"...\" for each class of road"));
+						continue;
+					}
+					const FString Format = Text(Each, TEXT("how a street of the class is named"));
+					if (!Format.IsEmpty() && Placeholders(Format, Each.ValuePos, Known))
+					{
+						Out.Emplace(FName(Each.Name), Format);
+					}
+				}
+			}
+
+			/** Stops { Cross = "{street}{cross}口"; Along = "{street}站"; Station = "{district}站"; }: how a stop or a station the city
+			 *  gives no title is called. */
+			void Stops(const FStatement& Block, FDreamCityNameTable& Out)
+			{
+				TSet<FString> Seen;
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Each = File.Statements[Child];
+					if (!Once(Each, Seen))
+					{
+						continue;
+					}
+					if (Each.Kind == EStatement::Property && Each.Name == TEXT("Cross"))
+					{
+						static const TCHAR* const Known[] = { TEXT("street"), TEXT("cross") };
+						const FString Format = Text(Each, TEXT("how a stop is called by the street crossing its own near it"));
+						if (!Format.IsEmpty() && Placeholders(Format, Each.ValuePos, Known))
+						{
+							Out.StopCross = Format;
+						}
+					}
+					else if (Each.Kind == EStatement::Property && Each.Name == TEXT("Along"))
+					{
+						static const TCHAR* const Known[] = { TEXT("street") };
+						const FString Format = Text(Each, TEXT("how a stop is called along its own street"));
+						if (!Format.IsEmpty() && Placeholders(Format, Each.ValuePos, Known))
+						{
+							Out.StopAlong = Format;
+						}
+					}
+					else if (Each.Kind == EStatement::Property && Each.Name == TEXT("Station"))
+					{
+						static const TCHAR* const Known[] = { TEXT("district"), TEXT("street") };
+						const FString Format = Text(Each, TEXT("how a rail station is called"));
+						if (!Format.IsEmpty() && Placeholders(Format, Each.ValuePos, Known))
+						{
+							Out.StopStation = Format;
+						}
+					}
+					else
+					{
+						Unknown(Each, TEXT("Stops"), TEXT("Cross, Along and Station"));
+					}
+				}
+			}
+
+			void Numbers(const FStatement& Block, FDreamCityNameTable& Out)
+			{
+				TSet<FString> Seen;
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Each = File.Statements[Child];
+					if (!Once(Each, Seen))
+					{
+						continue;
+					}
+					if (Each.Kind != EStatement::Property)
+					{
+						Unknown(Each, TEXT("Numbers"), TEXT("Format, Sub, Plate, Odd and Step"));
+					}
+					else if (Each.Name == TEXT("Format"))
+					{
+						static const TCHAR* const Known[] = { TEXT("street"), TEXT("n") };
+						const FString Format = Text(Each, TEXT("how a door's address is written"));
+						if (!Format.IsEmpty() && Placeholders(Format, Each.ValuePos, Known))
+						{
+							Out.NumberFormat = Format;
+						}
+					}
+					else if (Each.Name == TEXT("Sub"))
+					{
+						static const TCHAR* const Known[] = { TEXT("n"), TEXT("sub") };
+						const FString Format = Text(Each, TEXT("how a second door's number is written"));
+						if (!Format.IsEmpty() && Placeholders(Format, Each.ValuePos, Known))
+						{
+							Out.SubFormat = Format;
+						}
+					}
+					else if (Each.Name == TEXT("Plate"))
+					{
+						static const TCHAR* const Known[] = { TEXT("n") };
+						const FString Format = Text(Each, TEXT("what the plate by a door says"));
+						if (!Format.IsEmpty() && Placeholders(Format, Each.ValuePos, Known))
+						{
+							Out.PlateFormat = Format;
+						}
+					}
+					else if (Each.Name == TEXT("Odd"))
+					{
+						const FAstExpr* Expr = !Each.bSet && Each.Value != INDEX_NONE ? &ExprAt(Each.Value) : nullptr;
+						if (Expr && Expr->Kind == EAstExpr::Name && (Expr->Text == TEXT("Left") || Expr->Text == TEXT("Right")))
+						{
+							Out.bOddLeft = Expr->Text == TEXT("Left");
+						}
+						else
+						{
+							Error(Codes::NamesNumbersWrong, Each.ValuePos, TEXT("Odd is the side the odd numbers are on, looking along a street from where it starts: Left or Right"));
+						}
+					}
+					else if (Each.Name == TEXT("Step"))
+					{
+						// A length; nothing or less is no step.
+						double Step = 0.0;
+						if (Number(Each, EDim::Length, TEXT("how far along a street one pair of numbers runs, a length"), 0.0, Step))
+						{
+							if (Step > 0.0)
+							{
+								Out.Step = Step;
+							}
+							else
+							{
+								Error(Codes::NamesNumbersWrong, Each.ValuePos, TEXT("Step is how far along a street one pair of numbers runs: more than nothing, as in Step = 10m"));
+							}
+						}
+					}
+					else
+					{
+						Unknown(Each, TEXT("Numbers"), TEXT("Format, Sub, Plate, Odd and Step"));
+					}
+				}
+			}
+		};
+
+		/**
 		 * adverts Name { Brands = Town; Atlas = "/Game/Ads/T_Ads"; Grid = (8, 4); Pad = 16; ad Lumen { Cells = (0, 1);
 		 * Shape = (2, 3); Words = (0.08, 0.05, 0.84, 0.2); Ink = "#5A4433"; } ... } (Adverts): the pictures of one atlas, each a
 		 * brand's, in the cells of its grid.
@@ -3218,7 +3860,7 @@ namespace DreamCity::Dcg
 			if (Result.Find(FName(Grammar.Name)))
 			{
 				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Grammar.Pos,
-					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables and adverts tables share one set of names"), *Grammar.Name));
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables, adverts tables and names tables share one set of names"), *Grammar.Name));
 				continue;
 			}
 			FDreamCityGrammarIR& IR = Result.Grammars.AddDefaulted_GetRef();
@@ -3248,7 +3890,7 @@ namespace DreamCity::Dcg
 			if (Result.Find(FName(Settle.Name)))
 			{
 				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Settle.Pos,
-					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables and adverts tables share one set of names"), *Settle.Name));
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables, adverts tables and names tables share one set of names"), *Settle.Name));
 				continue;
 			}
 			FDreamCityGrammarIR& IR = Result.Grammars.AddDefaulted_GetRef();
@@ -3274,7 +3916,7 @@ namespace DreamCity::Dcg
 			if (Result.Find(FName(Brands.Name)))
 			{
 				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Brands.Pos,
-					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables and adverts tables share one set of names"), *Brands.Name));
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables, adverts tables and names tables share one set of names"), *Brands.Name));
 				continue;
 			}
 			FDreamCityGrammarIR& IR = Result.Grammars.AddDefaulted_GetRef();
@@ -3300,7 +3942,7 @@ namespace DreamCity::Dcg
 			if (Result.Find(FName(Adverts.Name)))
 			{
 				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Adverts.Pos,
-					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables and adverts tables share one set of names"), *Adverts.Name));
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables, adverts tables and names tables share one set of names"), *Adverts.Name));
 				continue;
 			}
 			FDreamCityGrammarIR& IR = Result.Grammars.AddDefaulted_GetRef();
@@ -3312,6 +3954,32 @@ namespace DreamCity::Dcg
 			{
 				FAdvertsChecker Checker(Adverts.Statements, Result.Diagnostics);
 				Checker.Run(IR.Adverts);
+			}
+		}
+
+		// A names table too.
+		for (const FAstTable& Names : File.Names)
+		{
+			if (Names.Name.IsEmpty())
+			{
+				AddDiagnostic(Result.Diagnostics, Codes::MissingArgument, EDreamCityDiagnosticSeverity::Error, Names.Pos, TEXT("a names table has a name, as in names Harbour { ... }"));
+				continue;
+			}
+			if (Result.Find(FName(Names.Name)))
+			{
+				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Names.Pos,
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables, adverts tables and names tables share one set of names"), *Names.Name));
+				continue;
+			}
+			FDreamCityGrammarIR& IR = Result.Grammars.AddDefaulted_GetRef();
+			IR.Name = FName(Names.Name);
+			IR.bNames = true;
+			IR.SourceFile = FileName;
+			Result.GrammarPositions.Add(IR.Name, { Names.Pos.Line, Names.Pos.Column });
+			if (bParsed)
+			{
+				FNamesChecker Checker(Names.Statements, Result.Diagnostics);
+				Checker.Run(IR.Names);
 			}
 		}
 

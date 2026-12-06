@@ -8,6 +8,7 @@
 #include "DreamCityDctCompiler.h"
 #include "DreamCityDecks.h"
 #include "DreamCityLayout.h"
+#include "DreamCityMegastructures.h"
 #include "DreamCityPolygon.h"
 #include "DreamCityProject.h"
 #include "Fixtures/DreamCityProjectFixture.h"
@@ -64,13 +65,16 @@ bool FDreamCityMegastructureTest::RunTest(const FString& Parameters)
 	const FDreamCityLandmark* Podium = City.Definition.Landmarks.FindByPredicate([](const FDreamCityLandmark& Each) { return Each.Name == TEXT("Hive/podium"); });
 	TestTrue(TEXT("its podium under it, arching over the avenue"), Podium && Podium->bUnderDeck && FMath::IsNearlyEqual(Podium->Arch, 700.0));
 	TestEqual(TEXT("its towers"), City.Definition.Landmarks.FilterByPredicate([](const FDreamCityLandmark& Each) { return Each.Name.ToString().StartsWith(TEXT("Hive/tower/")); }).Num(), 2);
-	const TArray<FDreamCityRoad> Stairs = City.Definition.Roads.FilterByPredicate([](const FDreamCityRoad& Road) { return Road.Class == TEXT("Stair"); });
-	TestTrue(FString::Printf(TEXT("stairs from the sidewalks up to it (%d)"), Stairs.Num()), Stairs.Num() >= 2 && !Stairs.ContainsByPredicate([](const FDreamCityRoad& Road)
-	{
-		return Road.Layer <= 0 || !FMath::IsNearlyEqual(Road.Points[0].Z, 15.0) || !FMath::IsNearlyEqual(Road.Points.Last().Z, 1500.0);
-	}));
+	TestTrue(TEXT("its stairs asked for, laid once the streets are"), City.Definition.MegastructureStairs.Num() == 1
+		&& !City.Definition.Roads.ContainsByPredicate([](const FDreamCityRoad& Road) { return Road.Class == TEXT("Stair"); }));
 
 	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const TArray<FDreamCityParentEdge> Stairs = Built.Layout.Network.ParentEdges.FilterByPredicate([](const FDreamCityParentEdge& Edge) { return Edge.Class == TEXT("Stair"); });
+	TestTrue(FString::Printf(TEXT("stairs from the sidewalks up to it (%d)"), Stairs.Num()), Stairs.Num() >= 2 && !Stairs.ContainsByPredicate([](const FDreamCityParentEdge& Edge)
+	{
+		return Edge.Layer <= 0 || Edge.Points.IsEmpty() || !FMath::IsNearlyEqual(FMath::Min(Edge.Points[0].Z, Edge.Points.Last().Z), 15.0)
+			|| !FMath::IsNearlyEqual(FMath::Max(Edge.Points[0].Z, Edge.Points.Last().Z), 1500.0);
+	}));
 	const TArray<FDreamCityLot>& Lots = Built.Layout.Lots;
 	int32 Beside = 0;
 	int32 Over = 0;
@@ -213,8 +217,7 @@ city MegaFill(Seed = 3)
 		return Lot.Values.Contains(DreamCity::LotValues::Landmark) && Lot.Values.Contains(DreamCity::LotValues::Over);
 	}));
 
-	// Its stairs give way to the grid's streets: one is kept where no street the grid laid comes within 3 m of it near the
-	// ground, and only there.
+	// Its stairs, laid once the grid is, keep clear of its streets: none comes within 3 m of one near the ground.
 	// The grid's streets: the lanes but the four drawn round the block.
 	TArray<const FDreamCityParentEdge*> Grid;
 	for (const FDreamCityParentEdge& Street : Built.Layout.Network.ParentEdges)
@@ -227,7 +230,7 @@ city MegaFill(Seed = 3)
 		}
 	}
 	TestTrue(FString::Printf(TEXT("a grid laid (%d streets)"), Grid.Num()), Grid.Num() > 0);
-	const auto NearAStreet = [&Grid](const FDreamCityRoad& Stair)
+	const auto NearAStreet = [&Grid](const FDreamCityParentEdge& Stair)
 	{
 		for (int32 Index = 0; Index + 1 < Stair.Points.Num(); ++Index)
 		{
@@ -255,27 +258,132 @@ city MegaFill(Seed = 3)
 	};
 	int32 Stairs = 0;
 	int32 Wrong = 0;
-	for (const FDreamCityRoad& Stair : City.Definition.Roads)
+	for (const FDreamCityParentEdge& Stair : Built.Layout.Network.ParentEdges)
 	{
 		if (Stair.Class != TEXT("Stair"))
 		{
 			continue;
 		}
 		++Stairs;
-		const bool bKept = Built.Layout.Network.ParentEdges.ContainsByPredicate([&Stair](const FDreamCityParentEdge& Edge)
-		{
-			return Edge.Points.Num() > 0 && Edge.Points[0].Equals(Stair.Points[0], 1.0);
-		});
-		const bool bNear = NearAStreet(Stair);
-		if (bKept == bNear)
+		if (NearAStreet(Stair))
 		{
 			++Wrong;
-			AddInfo(FString::Printf(TEXT("stair from %s to %s %s, %s a street"), *Stair.Points[0].ToString(), *Stair.Points.Last().ToString(),
-				bKept ? TEXT("kept") : TEXT("left out"), bNear ? TEXT("near") : TEXT("clear of")));
+			AddInfo(FString::Printf(TEXT("stair from %s to %s near a street"), *Stair.Points[0].ToString(), *Stair.Points.Last().ToString()));
 		}
 	}
 	TestTrue(FString::Printf(TEXT("stairs up to its roof on the streets' sidewalks (%d)"), Stairs), Stairs > 0);
-	TestEqual(TEXT("each kept where no street the grid laid is in its way, and only there"), Wrong, 0);
+	TestEqual(TEXT("each clear of the grid's streets"), Wrong, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMegastructureGridStairsTest, "DreamCity.Lots.Megastructure.ItsStairsClimbFromTheSidewalksOfTheStreetsAFillLaysToo",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityMegastructureGridStairsTest::RunTest(const FString& Parameters)
+{
+	// A megastructure built along a grid's streets, none of them drawn -- as Xindu's stands along its centre's grid: its stairs
+	// climb from their sidewalks, laid once the grid is. One along no street says why it has none, edge by edge.
+	const auto GridTown = [](const FString& Megastructures)
+	{
+		return FString(TEXT(R"DCT(import "@dreamcity/grammars/Box.dcg";
+
+city GridHive(Seed = 5)
+{
+    Boundary = rect(Size = (400m, 400m), Center = (0m, 0m));
+    network {
+        North = line((-210m, 190m), (210m, 190m), Class = Lane);
+        South = line((-210m, -190m), (210m, -190m), Class = Lane);
+        West  = line((-190m, -210m), (-190m, 210m), Class = Lane);
+        East  = line((190m, -210m), (190m, 210m), Class = Lane);
+        class Lane  { Width = 8m; Sidewalk = 3m; }
+        class Stair { Width = 1.6m; Sidewalk = 0m; Foot = true; Piers = 12m; }
+    }
+)DCT")) + Megastructures + TEXT(R"DCT(
+    district All { Fill = grid(Cell = (90m, 90m), Class = Lane); Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m, MinArea = 60m2); Height = 12m; Grammar = Box; }
+}
+)DCT");
+	};
+	const auto Build = [this](const FString& Text, FDreamCityBuiltCity& Out)
+	{
+		DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+		Files.Texts.Add(TEXT("Cities/GridHive.dct"), Text);
+		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/GridHive.dct"), DreamCityTests::SmallSources(Files));
+		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+		{
+			AddError(Diagnostic.ToString());
+		}
+		if (City.HasErrors())
+		{
+			return false;
+		}
+		Out = DreamCity::Project::BuildCity(City);
+		return true;
+	};
+
+	// The grid alone: a stretch of one of its streets running north, between two of its crossings, well inside.
+	FDreamCityBuiltCity Plain;
+	if (!Build(GridTown(FString()), Plain))
+	{
+		return false;
+	}
+	const FDreamCitySubEdge* Along = nullptr;
+	for (const FDreamCitySubEdge& Edge : Plain.Layout.Network.SubEdges)
+	{
+		const FDreamCityParentEdge* Parent = Plain.Layout.Network.ParentEdges.IsValidIndex(Edge.ParentIndex) ? &Plain.Layout.Network.ParentEdges[Edge.ParentIndex] : nullptr;
+		if (!Parent || Parent->Class != TEXT("Lane") || Parent->Layer != 0 || Edge.Points.Num() < 2)
+		{
+			continue;
+		}
+		const FVector2D From(Edge.Points[0]);
+		const FVector2D To(Edge.Points.Last());
+		const bool bNorth = FMath::Abs(To.X - From.X) < 50.0 && FMath::Abs(To.Y - From.Y) >= 6000.0;
+		const bool bInside = FMath::Max(FMath::Abs(From.X), FMath::Abs(To.X)) < 15000.0 && FMath::Max(FMath::Abs(From.Y), FMath::Abs(To.Y)) < 15000.0;
+		if (bNorth && bInside)
+		{
+			Along = &Edge;
+			break;
+		}
+	}
+	if (!TestNotNull(TEXT("a street the grid laid, running north between two crossings"), Along))
+	{
+		return false;
+	}
+	const double X = Along->Points[0].X;
+	const double Low = FMath::Min(Along->Points[0].Y, Along->Points.Last().Y);
+	const double High = FMath::Max(Along->Points[0].Y, Along->Points.Last().Y);
+	// Beside it to the east, its west edge on the street's line -- 4 m of half width and 3 m of sidewalk off its middle -- and
+	// clear of the crossings at its ends by their street lines and 3 m; a second far from every street.
+	const double West = X + 700.0;
+	const double Bottom = Low + 1300.0;
+	const double Top = High - 1300.0;
+	const FString Hives = FString::Printf(TEXT("    megastructure Hive { Footprint = polygon((%.1fm, %.1fm), (%.1fm, %.1fm), (%.1fm, %.1fm), (%.1fm, %.1fm)); Podium = 8m; Arch = 4m; Grammar = Box; Towers = none; Stairs = Stair; Entrances = 20m; }\n    megastructure Lone { Footprint = rect(Size = (30m, 30m), Center = (%.1fm, %.1fm)); Podium = 8m; Arch = 4m; Grammar = Box; Towers = none; Stairs = Stair; Entrances = 20m; }\n"),
+		West / 100.0, Bottom / 100.0, (West + 2000.0) / 100.0, Bottom / 100.0, (West + 2000.0) / 100.0, Top / 100.0, West / 100.0, Top / 100.0,
+		(X - 4500.0) / 100.0, (Low + High) * 0.5 / 100.0);
+	FDreamCityBuiltCity Built;
+	if (!Build(GridTown(Hives), Built))
+	{
+		return false;
+	}
+	int32 Climbing = 0;
+	for (const FDreamCityParentEdge& Stair : Built.Layout.Network.ParentEdges)
+	{
+		if (Stair.Class == TEXT("Stair") && Stair.Points.Num() >= 2)
+		{
+			// Its foot on the grid street's sidewalk, beside the west edge, half its width and the gap off it.
+			const FVector Foot = Stair.Points[0].Z < Stair.Points.Last().Z ? Stair.Points[0] : Stair.Points.Last();
+			Climbing += FMath::Abs(Foot.X - (West - DreamCity::MegastructureStairGap - 80.0)) < 5.0 ? 1 : 0;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("its stairs climb from the grid street's sidewalk (%d)"), Climbing), Climbing >= 1);
+	const FDreamCityDiagnostic* Said = Built.Diagnostics.FindByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Code == TEXT("DCT5306") && Diagnostic.Message.Contains(TEXT("megastructure Lone"));
+	});
+	TestTrue(TEXT("the one along no street says why it has no stairs"), Said && Said->Message.Contains(TEXT("its edge from")));
+	TestFalse(TEXT("nothing said of the one along the grid's street"), Built.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Code == TEXT("DCT5306") && Diagnostic.Message.Contains(TEXT("megastructure Hive"));
+	}));
 	return true;
 }
 

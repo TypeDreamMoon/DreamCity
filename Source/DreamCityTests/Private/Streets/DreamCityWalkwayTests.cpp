@@ -231,6 +231,29 @@ bool FDreamCityWalkwayCityTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(FString::Printf(TEXT("the walkways stand on columns (%d)"), Columns), Columns > 4);
 	TestEqual(TEXT("slender ones, none a road's pier"), Heavy, 0);
+	// Each to one side of the sidewalk under it, flush with its walkway's edge: none on the line people walk below, a
+	// column's half and 60 cm off it.
+	int32 OnTheLine = 0;
+	for (const FDreamCityPier& Pier : DreamCity::PlacePiers(Layout))
+	{
+		for (const FDreamCityWalkway& Walk : Layout.Traffic.Walkways)
+		{
+			if (!Pier.bFoot || Walk.Kind != EDreamCityWalkwayKind::Sidewalk || Walk.Points.Num() < 2 || Walk.Points[0].Z > 100.0)
+			{
+				continue;
+			}
+			double Nearest = TNumericLimits<double>::Max();
+			for (int32 Index = 0; Index + 1 < Walk.Points.Num(); ++Index)
+			{
+				const FVector2D A(Walk.Points[Index]);
+				const FVector2D AB = FVector2D(Walk.Points[Index + 1]) - A;
+				const double T = AB.SizeSquared() > 0.0 ? FMath::Clamp(FVector2D::DotProduct(FVector2D(Pier.Foot) - A, AB) / AB.SizeSquared(), 0.0, 1.0) : 0.0;
+				Nearest = FMath::Min(Nearest, FVector2D::Distance(FVector2D(Pier.Foot), A + AB * T));
+			}
+			OnTheLine += Nearest < 60.0 + DreamCity::FootColumn * 0.5 - 1.0 ? 1 : 0;
+		}
+	}
+	TestEqual(TEXT("no column on a sidewalk's line"), OnTheLine, 0);
 
 	// Baked, it meets.
 	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));

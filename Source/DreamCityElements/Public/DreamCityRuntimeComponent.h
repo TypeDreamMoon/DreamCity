@@ -6,6 +6,7 @@
 #include "Components/SceneComponent.h"
 #include "DreamCityBuildings.h"
 #include "DreamCityCellActor.h"
+#include "DreamCityLotCollision.h"
 #include "Tasks/Task.h"
 #include "DreamCityRuntimeComponent.generated.h"
 
@@ -36,6 +37,11 @@ struct DREAMCITYELEMENTS_API FDreamCityRuntimeCell
 	UPROPERTY()
 	TArray<FDreamCityCellPieces> StreetPieces;
 
+	/** Its pieces that are used, and where it draws each, as a baked cell keeps them (ADreamCityCellActor::Items): once it is
+	 *  grown. */
+	UPROPERTY()
+	TArray<FDreamCityCellItem> Items;
+
 	/** Its streets and ground once drawn, then a mesh for each update's worth of its lots' polygons; the decals of each --
 	 *  the streets' paint -- a mesh of their own, drawn as decals are. */
 	UPROPERTY()
@@ -50,6 +56,15 @@ struct DREAMCITYELEMENTS_API FDreamCityRuntimeCell
 	/** The triangles of its surfaces drawn so far, as the asset has them. */
 	int32 Triangles = 0;
 
+	/** It has been told drawn (DreamCity::Drawn), grown and its pieces all in its instanced meshes. */
+	bool bTold = false;
+
+	/** The bodies of its lots' merged pieces, as a baked cell's (ADreamCityCellActor::LotCollision): made once it is grown and
+	 *  its pieces are all in its instanced meshes, before it is told drawn. */
+	UPROPERTY()
+	TArray<TObjectPtr<UDreamCityLotCollisionComponent>> LotCollision;
+	bool bMerged = false;
+
 	bool IsGrown() const
 	{
 		return Placed == Lots.Num();
@@ -57,13 +72,12 @@ struct DREAMCITYELEMENTS_API FDreamCityRuntimeCell
 };
 
 /** What one update spent where, seconds: dropping the cells out of range, queueing those coming in, drawing a cell's
- *  streets, making or dropping proxies, setting lots growing, and placing the grown ones. */
+ *  streets, setting lots growing, and placing the grown ones. */
 struct FDreamCityRuntimePhases
 {
 	double Drop = 0;
 	double Queue = 0;
 	double Streets = 0;
-	double Proxies = 0;
 	double Grow = 0;
 	double Place = 0;
 	double Add = 0;
@@ -88,12 +102,9 @@ struct FDreamCityRuntimeStats
 	int32 LotsPlaced = 0;
 	double TotalSeconds = 0;
 
-	/** Updates that placed lots, added pieces to instanced meshes or took them out, drew a cell's streets and what stands
-	 *  along them, or made a cell's proxy: the frames a cell streaming in or out is felt in. */
+	/** Updates that placed lots, added pieces to instanced meshes or took them out, or drew a cell's streets and what stands
+	 *  along them: the frames a cell streaming in or out is felt in. */
 	int32 Busy = 0;
-
-	/** Cells' proxies made. */
-	int32 Proxies = 0;
 
 	/** The dearest update: what it cost, how many lots it placed, whether it drew a cell's streets, and where the time
 	 *  went. */
@@ -144,13 +155,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City", meta = (ClampMin = 0))
 	double LoadingRange = 25600.0;
 
-	/** Out to this far from a streaming source, cm, a cell with lots that is not grown is drawn as a proxy -- each lot's
-	 *  footprint raised to its height, one mesh a cell, of the boxes' muted material, without collision -- until the
-	 *  cell is grown, or is further than this and half a cell. One cell's proxy is made per update, nearest first. 0
-	 *  draws none. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City", meta = (ClampMin = 0))
-	double FarRange = 0.0;
-
 	/** At most this many lots are placed per update; the rest wait their turn. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City", meta = (ClampMin = 1))
 	int32 LotsPerFrame = 4;
@@ -191,12 +195,6 @@ public:
 		return Stats;
 	}
 
-	/** The cells drawn as proxies, each its mesh; none for a cell whose lots have no height. */
-	const TMap<FIntPoint, TObjectPtr<UDynamicMeshComponent>>& GetProxies() const
-	{
-		return Proxies;
-	}
-
 	void ResetStats()
 	{
 		Stats = FDreamCityRuntimeStats();
@@ -232,9 +230,19 @@ private:
 	void DropCell(const FIntPoint& Cell);
 	/** False when the cell has no streets to draw. */
 	bool DrawStreets(FDreamCityRuntimeCell& Cell);
-	/** An instanced mesh for a group's mesh and materials, the box's material on a slot drawn as a box; null when its
-	 *  mesh does not load. */
-	UInstancedStaticMeshComponent* NewPieces(const FDreamCityInstanceGroup& Group);
+	/** An instanced mesh for a group's mesh and materials, the box's material on a slot drawn as a box -- of pieces that move,
+	 *  bMoves, drawn as they are (DreamCity::Drawn::ApplyMoving), colliding as Mode says (DreamCity::Collision::ApplyMode); null
+	 *  when its mesh does not load. */
+	UInstancedStaticMeshComponent* NewPieces(const FDreamCityInstanceGroup& Group, bool bMoves, EDreamCityCollision Mode);
+
+	/** How a group of pieces it draws collides (DreamCity::Collision::FinalModeOf). */
+	EDreamCityCollision ModeOf(const FDreamCityInstanceGroup& Group, bool bMoves);
+
+	/** What of each mesh its cells' merged collision reads, once. */
+	DreamCity::Collision::FMeshShapesCache CollisionShapes;
+
+	/** Each cell grown whose pieces are all in its instanced meshes told drawn (DreamCity::Drawn), once. */
+	void TellDrawn();
 	void Place(TArray<TPair<FIntPoint, FDreamCityBuilding>>& Finished, FDreamCityRuntimePhases& Phases);
 
 	/** Adds up to Budget of the queued pieces to their instanced meshes, in order; how many it added. */
@@ -257,18 +265,11 @@ private:
 	 *  last first, each mesh destroyed once empty; how many it took out. */
 	TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>> Doomed;
 	int32 RemoveDoomed(int32 Budget);
-	/** Drops the proxies of cells grown or out of FarRange and makes the nearest one missing; true when it made one. */
-	bool UpdateProxies(const TArray<FVector>& Points);
-	UDynamicMeshComponent* NewProxy(const FIntPoint& Cell);
-	void DropProxies();
 	UStaticMesh* MeshFor(const FString& Mesh);
 	UMaterialInterface* MaterialFor(uint8 Kind, const FString& Material);
 
 	UPROPERTY(Transient)
 	TMap<FIntPoint, FDreamCityRuntimeCell> Cells;
-
-	UPROPERTY(Transient)
-	TMap<FIntPoint, TObjectPtr<UDynamicMeshComponent>> Proxies;
 
 	/** The mutable asset, and the revision copied before any workers were started. */
 	UPROPERTY(Transient)
@@ -286,6 +287,11 @@ private:
 	/** What Prepared's lots grow with: the source's expansion at PreparedRevision, shared with whatever else grows
 	 *  from that revision. Prepared keeps none of its own. */
 	TSharedPtr<const struct FDreamCityExpansion> PreparedExpansion;
+
+	/** Prepared's source's items by their pieces' identities, for each cell grown to keep where it draws its own; and those of
+	 *  them that move, drawn apart. */
+	TMap<FDreamCityId, int32> PreparedItems;
+	TSet<FDreamCityId> PreparedMoving;
 
 	UPROPERTY(Transient)
 	TMap<FString, TObjectPtr<UStaticMesh>> Meshes;

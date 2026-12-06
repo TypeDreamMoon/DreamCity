@@ -29,6 +29,37 @@ namespace DreamCityBrandsPrivate
 	{
 		return A.Kind != B.Kind ? A.Kind < B.Kind : A.Value < B.Value;
 	}
+
+	/** What all the brands sell, in the order of their names: what a shop whose district says nothing draws from. */
+	TArray<FName> SoldBy(const TConstArrayView<FDreamCityBrand> Brands)
+	{
+		TArray<FName> Everything;
+		for (const FDreamCityBrand& Brand : Brands)
+		{
+			Everything.AddUnique(Brand.Category);
+		}
+		Everything.Sort(FNameLexicalLess());
+		return Everything;
+	}
+
+	/** What a shop's lot draws to sell: from its district's Shops by weight, H(its seed, "brand/category"), or, where it says
+	 *  none, from Everything alike; none where there is nothing to draw. */
+	FName Drawn(const FDreamCityLot& Lot, const TConstArrayView<FName> Everything, const DreamCity::Brands::FShopsOf ShopsOf)
+	{
+		FDreamCityRandom Random(DreamCity::SeedFor(Lot.Seed, TEXT("brand/category")));
+		const TArray<TPair<FName, double>>* Shops = ShopsOf(Lot);
+		if (Shops && !Shops->IsEmpty())
+		{
+			TArray<double> Weights;
+			for (const TPair<FName, double>& Shop : *Shops)
+			{
+				Weights.Add(Shop.Value);
+			}
+			const int32 Chosen = Random.Weighted(Weights);
+			return Shops->IsValidIndex(Chosen) ? (*Shops)[Chosen].Key : NAME_None;
+		}
+		return Everything.IsEmpty() ? NAME_None : Everything[Random.RangeInt(0, Everything.Num() - 1)];
+	}
 }
 
 namespace DreamCity::Brands
@@ -37,12 +68,7 @@ namespace DreamCity::Brands
 	{
 		using namespace DreamCityBrandsPrivate;
 		// What all the brands sell, for a shop whose district says nothing.
-		TArray<FName> Everything;
-		for (const FDreamCityBrand& Brand : Brands)
-		{
-			Everything.AddUnique(Brand.Category);
-		}
-		Everything.Sort(FNameLexicalLess());
+		const TArray<FName> Everything = SoldBy(Brands);
 
 		// The shops, each with what it sells, on its side of its street.
 		TMap<FSide, TArray<int32>> Sides;
@@ -59,21 +85,8 @@ namespace DreamCity::Brands
 			}
 			Lot.Values.Add(DreamCity::LotValues::Shops, 1.0);
 			Sides.FindOrAdd({ Lot.FrontageEdge, Lot.Face }).Add(Index);
-			FDreamCityRandom Random(DreamCity::SeedFor(Lot.Seed, TEXT("brand/category")));
-			if (bSaid)
-			{
-				TArray<double> Weights;
-				for (const TPair<FName, double>& Shop : *Shops)
-				{
-					Weights.Add(Shop.Value);
-				}
-				const int32 Drawn = Random.Weighted(Weights);
-				Sells[Index] = Shops->IsValidIndex(Drawn) ? (*Shops)[Drawn].Key : NAME_None;
-			}
-			else if (!Everything.IsEmpty())
-			{
-				Sells[Index] = Everything[Random.RangeInt(0, Everything.Num() - 1)];
-			}
+			// What it sells, drawn as CategoryOf draws it for a shop of no brand.
+			Sells[Index] = DreamCityBrandsPrivate::Drawn(Lot, Everything, ShopsOf);
 		}
 
 		// Side by side, in the order of their identities; along each, in the lots' order along their road.
@@ -154,6 +167,20 @@ namespace DreamCity::Brands
 	{
 		const int32 Index = FMath::RoundToInt32(Lot.Values.FindRef(DreamCity::LotValues::Brand)) - 1;
 		return Brands.IsValidIndex(Index) ? &Brands[Index] : nullptr;
+	}
+
+	FName CategoryOf(const FDreamCityLot& Lot, const TConstArrayView<FDreamCityBrand> Brands, const FShopsOf ShopsOf)
+	{
+		using namespace DreamCityBrandsPrivate;
+		if (Lot.Values.FindRef(DreamCity::LotValues::Shops) <= 0.0)
+		{
+			return NAME_None;
+		}
+		if (const FDreamCityBrand* Brand = BrandOf(Lot, Brands))
+		{
+			return Brand->Category;
+		}
+		return DreamCityBrandsPrivate::Drawn(Lot, SoldBy(Brands), ShopsOf);
 	}
 
 	FString FontFile(const EDreamCityBrandFont Font)

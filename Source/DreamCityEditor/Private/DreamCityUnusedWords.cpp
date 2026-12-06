@@ -23,17 +23,27 @@ namespace DreamCityEditor
 			return Dropped;
 		}
 		const FString City = Owner->GetName();
-		const FString Atlas = City + TEXT("_Words");
-		const FString Children = Atlas + TEXT("_");
+		// Its words' atlas and children, its plates', and its raised words' meshes ("<city>_Raised_<fingerprint>").
+		const FString Atlases[] = { City + TEXT("_Words"), City + DreamCity::Words::PlatesSuffix, City + TEXT("_Raised") };
 		// What it uses now.
 		TSet<FString> Used;
-		for (const FDreamCityWordMaterial& Each : Data.Expansion.WordMaterials)
+		for (const FDreamCityRaisedWord& Word : Data.Expansion.RaisedWords)
 		{
-			Used.Add(Each.Words);
+			Used.Add(Word.Mesh);
 		}
-		if (!Data.WordAtlas.IsNull())
+		for (const TArray<FDreamCityWordMaterial>* Materials : { &Data.Expansion.WordMaterials, &Data.Expansion.PlateMaterials })
 		{
-			Used.Add(Data.WordAtlas.ToSoftObjectPath().GetLongPackageName());
+			for (const FDreamCityWordMaterial& Each : *Materials)
+			{
+				Used.Add(Each.Words);
+			}
+		}
+		for (const TSoftObjectPtr<UTexture2D>* Kept : { &Data.WordAtlas, &Data.PlateAtlas })
+		{
+			if (!Kept->IsNull())
+			{
+				Used.Add(Kept->ToSoftObjectPath().GetLongPackageName());
+			}
 		}
 
 		// What lies beside it of its words, loaded or on disk, that it does not use.
@@ -43,9 +53,12 @@ namespace DreamCityEditor
 		TArray<FString> Unused;
 		const auto Consider = [&](const FString& Package)
 		{
-			if ((Package == Atlas || Package.StartsWith(Children, ESearchCase::CaseSensitive)) && !Used.Contains(Package))
+			for (const FString& Atlas : Atlases)
 			{
-				Unused.AddUnique(Package);
+				if ((Package == Atlas || Package.StartsWith(Atlas + TEXT("_"), ESearchCase::CaseSensitive)) && !Used.Contains(Package))
+				{
+					Unused.AddUnique(Package);
+				}
 			}
 		};
 		for (const FAssetData& Asset : Beside)

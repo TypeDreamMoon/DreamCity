@@ -2,8 +2,10 @@
 
 #include "DreamCityChaosVehicle.h"
 
+#include "ChaosVehicleWheel.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "DreamCityChaosSteering.h"
 #include "DreamCityChaosWheels.h"
 #include "DreamCityLog.h"
 #include "Engine/SkeletalMesh.h"
@@ -320,6 +322,68 @@ double ADreamCityChaosVehicle::GetTrafficWheelBase() const
 	return WheelBase;
 }
 
+const DreamCity::Traffic::ChaosSteering::FSteering* ADreamCityChaosVehicle::HowSteered()
+{
+	using namespace DreamCity::Traffic::ChaosSteering;
+	UChaosWheeledVehicleMovementComponent* Movement = GetWheeledMovement();
+	const USkeletalMeshComponent* Body = GetMesh();
+	if (!Movement || !Body || !Body->GetSkeletalMeshAsset() || Movement->Wheels.IsEmpty() || Movement->Wheels.Num() != Movement->WheelSetups.Num() || !Movement->Wheels[0])
+	{
+		return nullptr;
+	}
+	// The engine reads how it is set as it makes its physics, and makes its wheels anew with it, whoever has it made: worked
+	// out again as they are others.
+	if (Steered && SteeredWheel.Get() == Movement->Wheels[0])
+	{
+		return Steered.Get();
+	}
+	TArray<FWheel> Wheels;
+	for (int32 Index = 0; Index < Movement->Wheels.Num(); ++Index)
+	{
+		const UChaosVehicleWheel* Wheel = Movement->Wheels[Index];
+		const FChaosWheelSetup& Setup = Movement->WheelSetups[Index];
+		if (!Wheel || !Setup.WheelClass)
+		{
+			return nullptr;
+		}
+		FWheel& Each = Wheels.AddDefaulted_GetRef();
+		Each.bSteered = Wheel->bAffectedBySteering;
+		Each.Most = Wheel->MaxSteerAngle;
+		// Where it stands at rest, as the engine places it.
+		Each.At = Movement->LocateBoneOffset(Setup.BoneName, Setup.WheelClass.GetDefaultObject()->Offset + Setup.AdditionalOffset);
+	}
+	Steered = MakePimpl<FSteering>(Movement->SteeringInputRate, Movement->SteeringSetup, Wheels, GetTrafficMaxSteerAngle());
+	SteeredWheel = Movement->Wheels[0];
+	return Steered.Get();
+}
+
+float ADreamCityChaosVehicle::SteeringFor(const float Asked)
+{
+	using namespace DreamCity::Traffic::ChaosSteering;
+	EWhy Why = EWhy::None;
+	float Given = 0.0f;
+	if (!FMath::IsFinite(Asked))
+	{
+		Why = EWhy::Asked;
+	}
+	else if (const FSteering* How = HowSteered())
+	{
+		Given = How->Give(Asked, FVector::DotProduct(GetMesh()->GetPhysicsLinearVelocity(), GetActorForwardVector()), Why);
+	}
+	else
+	{
+		// Not made yet: as it is this once, with nothing to say of it.
+		Given = FMath::Clamp(Asked, -1.0f, 1.0f);
+	}
+	const uint32 Said = 1u << uint32(Why);
+	if (Why != EWhy::None && !(SteeringSaid & Said))
+	{
+		SteeringSaid |= Said;
+		UE_LOG(LogDreamCity, Warning, TEXT("%s: %s (Traffic.md, Wheeled vehicles)."), *GetName(), Say(Why));
+	}
+	return Given;
+}
+
 void ADreamCityChaosVehicle::SetDriveInputs(const FDreamCityDriveInputs& Inputs)
 {
 	UChaosWheeledVehicleMovementComponent* Movement = GetWheeledMovement();
@@ -329,7 +393,7 @@ void ADreamCityChaosVehicle::SetDriveInputs(const FDreamCityDriveInputs& Inputs)
 	}
 	Movement->SetThrottleInput(FMath::Clamp(Inputs.Throttle, 0.0f, 1.0f));
 	Movement->SetBrakeInput(FMath::Clamp(Inputs.Brake, 0.0f, 1.0f));
-	Movement->SetSteeringInput(FMath::Clamp(Inputs.Steering, -1.0f, 1.0f));
+	Movement->SetSteeringInput(SteeringFor(Inputs.Steering));
 	Movement->SetHandbrakeInput(Inputs.bHandbrake);
 }
 

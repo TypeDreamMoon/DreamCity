@@ -367,6 +367,79 @@ bool FDreamCityCornerNamesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("read"), Avenue && Avenue->Corners == FName(TEXT("Posts")) && Avenue->Profile == FName(TEXT("Plain")));
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCornerBeyondTest, "DreamCity.Streets.Corners.PastItsEndsACornerRunsOnAlongEachRoadsKerb",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCornerBeyondTest::RunTest(const FString& Parameters)
+{
+	// What a corner profile stands back along a road from its corner -- a direction sign 12 m before the junction, 80 cm in
+	// from the kerb -- stands on that road's sidewalk, as far in from its kerb: not off the end of the corner's curve, whose
+	// first stretch leans from the road, carried on.
+	FCornered City;
+	if (!Dress(*this, City))
+	{
+		return false;
+	}
+	const FDreamCityLayout& Layout = City.Layout;
+	const int32 Cross = CrossNode(Layout);
+	TArray<bool> Controlled;
+	const TMap<int32, TArray<int32>> Signalled = DreamCity::SignalledJunctions(Layout.Traffic, Controlled);
+	const auto FromCentre = [&Layout](const int32 SubEdge, const FVector& At)
+	{
+		TArray<FVector2D> Line;
+		for (const FVector& Point : Layout.Network.SubEdges[SubEdge].Points)
+		{
+			Line.Add(FVector2D(Point));
+		}
+		return DistanceTo(Line, FVector2D(At));
+	};
+	// How long each road runs between its junctions' crossings, as its street piece is.
+	const auto RoadLength = [&Layout, &City](const int32 SubEdge)
+	{
+		const FName Class = Layout.Network.SubEdges[SubEdge].Class;
+		const FDreamCityRoadClass* Of = City.Definition.Classes.FindByPredicate([Class](const FDreamCityRoadClass& Each) { return Each.Name == Class; });
+		FDreamCityStreetPiece Road;
+		return Of && DreamCity::StreetPiece(Layout, SubEdge, *Of, false, Road) ? Road.Section.Length : -1.0;
+	};
+	int32 Corners = 0;
+	int32 Lengths = 0;
+	double WorstBefore = 0.0;
+	double WorstAfter = 0.0;
+	for (const FDreamCityCornerPiece& Corner : DreamCity::CornerPieces(Layout, City.Definition.Classes, Signalled))
+	{
+		if (Corner.Node != Cross)
+		{
+			continue;
+		}
+		++Corners;
+		const TMap<FName, double>& Values = Corner.Piece.Section.Values;
+		Lengths += Values.FindRef(DreamCity::CornerValues::FirstLength) == RoadLength(Corner.First) && Values.FindRef(DreamCity::CornerValues::LastLength) == RoadLength(Corner.Last)
+			&& Values.FindRef(DreamCity::CornerValues::FirstLength) > 1000.0 ? 1 : 0;
+		const double Across = Corner.Piece.Section.Width - 80.0;
+		const FVector Back = Corner.Piece.Bend(FTransform(FVector(Across, -1200.0, 0.0))).GetLocation();
+		const FVector On = Corner.Piece.Bend(FTransform(FVector(Across, Corner.Piece.Section.Length + 1240.0, 0.0))).GetLocation();
+		// The avenues are 12 m kerb to kerb: 6.8 m from the centreline is 80 cm in from the kerb.
+		WorstBefore = FMath::Max(WorstBefore, FMath::Abs(FromCentre(Corner.First, Back) - 680.0));
+		WorstAfter = FMath::Max(WorstAfter, FMath::Abs(FromCentre(Corner.Last, On) - 680.0));
+	}
+	TestEqual(TEXT("four corners where the avenues cross"), Corners, 4);
+	TestTrue(FString::Printf(TEXT("12 m back along the first road, 80 cm in from its kerb (off by %.1f cm at most)"), WorstBefore), WorstBefore < 2.0);
+	TestTrue(FString::Printf(TEXT("12.4 m on along the last road, 80 cm in from its kerb (off by %.1f cm at most)"), WorstAfter), WorstAfter < 2.0);
+	TestEqual(TEXT("each reads how long its two roads run between their junctions, as road.length does"), Lengths, 4);
+
+	// A profile reads them as lengths: a sign only where its road runs far enough back.
+	const FDreamCityDcgResult Reads = DreamCity::Dcg::Compile(TEXT(R"DCG(profile Signs(Kit = "@test/kits/Street", Corner = true)
+{
+    Section -> split(Y) "[Start][Rest]"
+    Rest(Size = 1m, Scalable) -> nil
+    Start(Size = 40cm) when corner.first_length > 13m && corner.last_length > 13m -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (10cm, -12m, 0))
+    Start -> nil
+}
+)DCG"), TEXT("Signs.dcg"));
+	TestFalse(TEXT("corner.first_length and corner.last_length read as lengths"), Reads.HasErrors());
+	return true;
+}
 }
 
 #endif

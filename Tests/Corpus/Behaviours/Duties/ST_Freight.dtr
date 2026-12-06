@@ -1,0 +1,14 @@
+{
+    Parameters = { float Dwell = 120; }
+
+    State Root {
+        -> Root
+        State Unloading {
+            if Chance(0.3)
+            do StopAt("Industry", Params.Dwell, Deviation = 60, Hazards = true)
+            -> NextSelectable on Failed
+        }
+        State ByDay   { if Hour(6, 22)  do TurnRule(MinRank), Drive(), Wait(60) }
+        State ByNight { do Drive(), Wait(60) }
+    }
+}

@@ -245,11 +245,21 @@ bool FDreamCityLotQualityCeilingTest::RunTest(const FString& Parameters)
 	// since the steps the cuts across sharp tips leave are folded as well, the island has one fewer again and the medieval
 	// town six fewer: each the lot whose tip was cut, what is left past the cut of the edge it shares with the lot beside it,
 	// 0.05 to 1.42 m, turning at once. And since a lot less wide than MinWidth and a fold's depth gives up a notch of its own
-	// where what the fold leaves it is still wide enough, the medieval town has three fewer.
+	// where what the fold leaves it is still wide enough, the medieval town has three fewer. Since a hairline the mesh pinches off
+	// a lot goes to a lot beside it, the island has one fewer, six, and the medieval town one more, 34: a hairline at the tip of a
+	// jagged boundary two lots share back to back goes to the lot whose notches it takes from three to two, and once that boundary
+	// is straightened the lot is left a step of 1.3 m (about 237, -75 m). And since a scrap no lot takes whole is shared among the
+	// lots round it, one more again, 35: the lots round a triangle left between the backs of two rows of lots (about 67, -164 m)
+	// take their columns of it, and once the boundaries there are straightened one of them is left a wall of 1.8 m at its back.
+	// Since a cut landing within Notch of a corner of land claimed before is turned onto it, the medieval town has two fewer, 33.
+	// And since a cut landing sharper than MinCorner is turned to land at it, the island and the medieval town have one more each,
+	// 7 and 34, and a tip fewer between their lots each, and two fewer again in the medieval town: a lot each whose side a turned
+	// cut moves is left a wall under 2 m beside a corner of the lots behind it (the island's about 89, -138 m, 1.9 m; the
+	// medieval town's about 79, -190 m, 2 m).
 	const FBar Bars[] = {
 		{ TEXT("the test town"), 0, 3, 1, 0.454 },
 		{ TEXT("@dreamcity/cities/Island"), 0, 7, 0, 0.600 },
-		{ TEXT("@dreamcity/cities/Medieval"), 1, 33, 0, 0.864 } };
+		{ TEXT("@dreamcity/cities/Medieval"), 1, 34, 0, 0.864 } };
 	for (const FBar& Bar : Bars)
 	{
 		const FDreamCityLayout Layout = FCString::Strcmp(Bar.City, TEXT("the test town")) == 0

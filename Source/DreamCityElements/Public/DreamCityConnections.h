@@ -8,8 +8,10 @@
 #include "DreamCityConnections.generated.h"
 
 struct FDreamCityLayout;
+struct FDreamCityNetwork;
 struct FDreamCityRoadClass;
 struct FDreamCityFieldStamp;
+class UDreamCityData;
 
 // How a building's ways out meet the streets: a garage's door, marked point("drive") by its grammar, by a driveway across
 // the sidewalk to the nearest carriageway it can reach; a door, point("door"), by a path to the nearest street line. The
@@ -165,4 +167,27 @@ namespace DreamCity::Connections
 	 *  the nearest edge of its road's carriageway, or of the kerb round a corner of the junction at either end of it -- a door
 	 *  by a corner comes to the corner's; its end, at the street line, where its road has none. */
 	DREAMCITYELEMENTS_API FVector Kerb(const FDreamCityLayout& Layout, const FDreamCityConnection& Connection);
+}
+
+namespace DreamCity
+{
+	/**
+	 * A lot's doors, as indices into Connections, in the order its doors are numbered by (City.md, Addresses) and its shops'
+	 * doors are listed in: its doors for people alone -- a garage's way out is no door -- those that meet a street first, by
+	 * the identity of the parent edge of the road each meets, the smallest first, and along that edge the way it is drawn;
+	 * then those that meet none, the westmost first, then the southmost. They are ordered by where they are, not by their
+	 * points' identities: a grammar whose rules are put in another order marks its points afresh, where they stood. Network
+	 * is the one the connections were made on.
+	 */
+	DREAMCITYELEMENTS_API TArray<int32> DoorsOf(const FDreamCityNetwork& Network, TConstArrayView<FDreamCityConnection> Connections, const FDreamCityId& Lot);
+
+	/** A baked city's lot's doors, in that order. */
+	DREAMCITYELEMENTS_API TArray<int32> DoorsOf(const UDreamCityData& City, const FDreamCityId& Lot);
+
+	/** Every lot's doors, each lot's in that order: what DoorsOf gives each, at once. */
+	DREAMCITYELEMENTS_API TMap<FDreamCityId, TArray<int32>> DoorsByLot(const FDreamCityNetwork& Network, TConstArrayView<FDreamCityConnection> Connections);
+
+	/** Of a lot's doors in that order, its main door: the first that opens into a shop, else the first into a home, else the
+	 *  first; INDEX_NONE for a lot with none. An index into Connections. */
+	DREAMCITYELEMENTS_API int32 MainDoor(TConstArrayView<FDreamCityConnection> Connections, TConstArrayView<int32> Doors);
 }

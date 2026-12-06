@@ -12,6 +12,7 @@
 #include "DreamCityRiders.h"
 #include "DreamCityTrafficVehicle.h"
 #include "DreamCityVehicleLook.h"
+#include "Tasks/Task.h"
 #include "GameplayTagContainer.h"
 #include "StateTreeReference.h"
 #include "DreamCitySignalLamps.h"
@@ -25,6 +26,8 @@ class UMaterialInterface;
 class UPrimitiveComponent;
 class UStaticMesh;
 struct FHitResult;
+struct FDreamCityTurnRule;
+struct FDreamCityStopAtRule;
 
 /** What a kind of vehicle is to the traffic. */
 UENUM(BlueprintType)
@@ -38,6 +41,50 @@ enum class EDreamCityVehicleRole : uint8
 
 	/** Runs the city's tram lines; made for them alone. */
 	Tram,
+};
+
+/** What a kind of vehicle is out on the roads for (Traffic.md, Duties): each but None with a behaviour of the library's to
+ *  start from, where its type gives none of its own. */
+UENUM(BlueprintType)
+enum class EDreamCityDuty : uint8
+{
+	/** A car of the city's people's: as the traffic drives. */
+	None,
+
+	/** To the shops' doors, standing there a while with its hazard lights on. */
+	Delivery,
+
+	/** Along the lanes by the kerb, slowly, early in the morning and late at night: a street sweeper. */
+	Sweeper,
+
+	/** Between the factories and the edge of the city, on the main roads by day. */
+	Freight,
+
+	/** Sent: where the game says, or now and then of its own, its siren on and the way made for it. Never made otherwise. */
+	Emergency,
+
+	/** Round its zone, slowly, standing at its gates: kept, as many as its type says, however far from the players. */
+	Patrol,
+};
+
+/** What a vehicle on duty tells with its events (DreamCity.Event.Vehicle.Siren, .Delivering, .Swept): which vehicle, whether
+ *  what it tells of is over, the lane, and the lot it stands at. */
+USTRUCT(BlueprintType)
+struct DREAMCITYTRAFFIC_API FDreamCityDutyEvent
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	int32 Number = INDEX_NONE;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	bool bEnd = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	int32 Track = INDEX_NONE;
+
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	FDreamCityId Lot;
 };
 
 /** How a kind of vehicle is painted (DreamCityVehicleLook.h): from a palette, or in its own livery. */
@@ -79,6 +126,17 @@ struct DREAMCITYTRAFFIC_API FDreamCityVehicleType
 	/** What it looks like: one mesh, its front along +X. Its size is the mesh's, its wheels on the bottom of its bounds. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
 	TObjectPtr<UStaticMesh> Mesh;
+
+	/** What it is out for (Traffic.md, Duties): with no Behaviour of its own, the library's for its duty. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	EDreamCityDuty Duty = EDreamCityDuty::None;
+
+	/** A patrol's zone: the district it keeps within, and how many of it are about, made where they are none and kept. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (EditCondition = "Duty == EDreamCityDuty::Patrol"))
+	FName Zone;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (ClampMin = "0", EditCondition = "Duty == EDreamCityDuty::Patrol"))
+	int32 Stay = 1;
 
 	/** How often it comes among the others. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (ClampMin = "0"))
@@ -275,6 +333,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "s", ClampMin = "0"))
 	float YieldTime = 3.0f;
 
+	/** Where no lights stand, one that has waited at its line this long is let go by those with the way over it: a stream of
+	 *  traffic never keeps one turning across it, or one on a side street, waiting for ever (Traffic.md, Junctions without
+	 *  lights). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "s", ClampMin = "0"))
+	float YieldPatience = 12.0f;
+
 	/** At a stop sign, how long a vehicle stands at the line before it goes on when the way is clear. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "s", ClampMin = "0"))
 	float StopTime = 1.0f;
@@ -320,6 +384,11 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lane Changes", meta = (Units = "s", ClampMin = "0"))
 	float ChangeCooldown = 5.0f;
+
+	/** How long a vehicle signals before it moves over of its own choosing: it moves then only where there is still room, and
+	 *  else gives up. One whose way moves over signals as soon as its way says, and moves as soon as there is room. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lane Changes", meta = (Units = "s", ClampMin = "0"))
+	float SignalLead = 1.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lane Changes", meta = (Units = "cm/s^2", ClampMin = "0"))
 	float ChangeGain = 20.0f;
@@ -376,6 +445,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "s", ClampMin = "0"))
 	float HitTime = 10.0f;
 
+	/** How fast a vehicle near the players has to come together with another, or with what does not move, for it to be a
+	 *  crash (DreamCity.Event.Vehicle.Crashed; Life.md, Reactions), and how long after one the same vehicle crashes again, s. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "cm/s", ClampMin = "0"))
+	float CrashSpeed = 600.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "s", ClampMin = "0"))
+	float CrashTime = 2.0f;
+
+	/** Whether two things moving at Mine and Theirs, cm/s, touching across Normal, come together as fast as Speed or faster. */
+	static bool IsCrash(const FVector& Mine, const FVector& Theirs, const FVector& Normal, double Speed);
+
 	/** A player this near a vehicle's side, beyond half its length, has it made a body. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "cm", ClampMin = "0"))
 	float SideReach = 300.0f;
@@ -405,19 +485,87 @@ public:
 	float FarThinkRate = 1.0f;
 
 	/** Of the vehicles the traffic makes, how many drive somewhere -- an office, a shop, home -- by the shortest way, and park
-	 *  there, rather than wander: a share. Those whose behaviour sends them somewhere, or turns them, go as it says. */
+	 *  there, rather than wander: a share. Where to is the city's people's routines' at the hour (Life.md, Routines): to work
+	 *  in the morning, home in the evening. Those whose behaviour sends them somewhere, or turns them, go as it says. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (ClampMin = "0", ClampMax = "1"))
 	float TripShare = 0.5f;
 
-	/** Where vehicles go at each hour of the city's clock: lots' uses and places' tags, by weight; the first that holds the
-	 *  hour. A goal the city has no place for is left out. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips")
-	TArray<FDreamCityTripHours> Trips;
+	/** Whether how many vehicles are about follows the tide of the city's routines by the hour (DreamCity::Life::TideAt): fewer
+	 *  at night, more as people go to work and come home -- a factor of Density. Off, as many at any hour as the density rules say. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles")
+	bool bLifeDensity = true;
+
+	/** Whether how many spots are taken by the hour follows the city's life (DreamCity::Life::ParkedShare): by the use of the lots
+	 *  beside each spot, homes' full at night and empty by day, shops' and offices' the other way about -- dealt again, as the
+	 *  hour goes on, only where no player is near. Off, ParkedShare at any hour. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Parked")
+	bool bLifeParking = true;
 
 	/** How many vehicles come where and when, and of what types: by what the lots along the way are for, their districts and the
 	 *  hour of the city's clock, each a factor of Density and of the types' weights; every rule that holds counts. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles")
 	TArray<FDreamCityDensityRule> DensityRules;
+
+	/** Whether how often each duty's vehicles come follows the hour (Traffic.md, Duties): deliveries most in the morning and
+	 *  few at night, street sweepers early and late alone, freight more at night -- over DensityRules. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Duties")
+	bool bDutyDensity = true;
+
+	/** How often, on the city's clock, an emergency vehicle of the traffic's comes by within EmergencyReach of a player of its
+	 *  own, its siren on: about once in this, s; 0 never. Only of a type whose duty is Emergency. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Duties", meta = (Units = "s", ClampMin = "0"))
+	float EmergencyEvery = 600.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Duties", meta = (Units = "cm", ClampMin = "0"))
+	float EmergencyReach = 30000.0f;
+
+	/** Whether an emergency vehicle is sent to a crash near the players (DreamCity.Event.Vehicle.Crashed), or to someone thrown,
+	 *  between MinDispatchDelay and MaxDispatchDelay after it, s. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Duties")
+	bool bDispatchOnCrash = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Duties", meta = (Units = "s", ClampMin = "0"))
+	float MinDispatchDelay = 60.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Duties", meta = (Units = "s", ClampMin = "0"))
+	float MaxDispatchDelay = 120.0f;
+
+	/**
+	 * Sends a vehicle of a type whose duty is Duty to To (Traffic.md, Duties): made where no player sees it, as far off as
+	 * vehicles come, it drives there -- its behaviour as it says, the library's emergency one with its siren on -- pulls over
+	 * nearest it, stands Dwell seconds and goes. Its number, or INDEX_NONE where there is no such type, or no way there.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	int32 Dispatch(EDreamCityDuty Duty, FVector To, float Dwell = 90.0f);
+
+	/** Whether the vehicle of Number was sent somewhere and is not done there yet; and how many lanes it has swept. */
+	bool HasCall(int32 Number) const
+	{
+		return Calls.Contains(uint32(Number));
+	}
+	int32 GetSwept(int32 Number) const
+	{
+		const int32* Count = Swept.Find(uint32(Number));
+		return Count ? *Count : 0;
+	}
+
+	/** What a kind of vehicle is out for, and a patrol's zone, as the traffic was made. */
+	EDreamCityDuty GetDuty(int32 Kind) const
+	{
+		return KindDuties.IsValidIndex(Kind) ? KindDuties[Kind] : EDreamCityDuty::None;
+	}
+	FName GetZone(int32 Kind) const
+	{
+		return KindZones.IsValidIndex(Kind) ? KindZones[Kind] : NAME_None;
+	}
+
+	/** Where a Stop At pulls its vehicle over (DreamCityVehicleBehaviour.h): its place, lane and distance along it filled in.
+	 *  False where there is none. */
+	bool ChooseStoppingPlace(FDreamCityStopAtRule& Rule, FDreamCityRandom& Random) const;
+
+	/** The lanes along a district, by name, and those starting within Margin of one of them; empty where there is no such
+	 *  district. Worked out once for each. */
+	const TBitArray<>& GetLanesWithin(FName District, float Margin);
 
 	/** How far a vehicle goes at most, and at least, in a straight line. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "cm", ClampMin = "0"))
@@ -443,6 +591,42 @@ public:
 	/** What comes up against a parked car faster than this makes it a body. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Parked", meta = (Units = "cm/s", ClampMin = "0"))
 	float UnparkSpeed = 100.0f;
+
+	/** How long a car takes to slide into a spot by the road from beside it, or out of one, where a player sees it, s
+	 *  (Traffic.md, Parking). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Parked", meta = (Units = "s", ClampMin = "0.1"))
+	float SlideTime = 3.0f;
+
+	/**
+	 * The vehicle of Number parks in a free spot by the road within ParkReach of Where, on its way: it signals, pulls over
+	 * beside it and slides in, a parked car from then on -- where a player sees it as where none does. False where there is
+	 * no such spot, or no such vehicle.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	bool ParkVehicle(int32 Number, FVector Where);
+
+	/** The car parked in a spot, by its index in the city's parking, drives off: once the lane beside it has room -- whoever comes
+	 *  behind able to stop short of it -- it slides out beside it, signalling, the lane's traffic stopping for it, and goes back
+	 *  into it once there is room. False where none stands there, or its spot is by no lane. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	bool LeaveSpot(int32 Spot);
+
+	/** Whether a car slides into or out of a spot now; and where the car parked in it stands as it does, or stands. */
+	bool IsSliding(int32 Spot) const
+	{
+		return Slides.Contains(Spot);
+	}
+	FTransform ParkedFrameOf(int32 Spot) const;
+
+	/** The lane by each spot -- INDEX_NONE where none goes its way beside it -- and how far along it its middle is, cm. */
+	int32 GetSpotLane(int32 Spot) const
+	{
+		return SpotLanes.IsValidIndex(Spot) ? SpotLanes[Spot] : INDEX_NONE;
+	}
+	double GetSpotAlong(int32 Spot) const
+	{
+		return SpotAlongs.IsValidIndex(Spot) ? SpotAlongs[Spot] : 0.0;
+	}
 
 	/** How many parked cars stand where the players are: drawn, or actors. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
@@ -486,8 +670,13 @@ public:
 	bool IsParked(int32 Spot) const;
 
 	/** The look a vehicle is drawn with (DreamCityVehicleLook.h): its paint from its identity -- a palette's, or its livery --
-	 *  its position lights on and its headlights with the night; none where none lives, or of a kind that carries none. */
+	 *  its position lights on and its headlights with the night, its brake lights and turn signals as the traffic has them on
+	 *  (FDreamCityVehicle::Lamps); none where none lives, or of a kind that carries none. */
 	DreamCity::Traffic::FDreamCityVehicleLook GetVehicleLook(int32 Slot) const;
+
+	/** How many times a vehicle's look was written again for its lamps alone -- an instance's or an actor's, only when they
+	 *  changed. */
+	int32 GetLampWrites() const { return LampWrites; }
 
 	/** The look the car parked in a spot is drawn with: its paint from its spot, no light on; none where none stands, or of a
 	 *  kind that carries none. */
@@ -563,6 +752,12 @@ public:
 	 */
 	bool Board(UObject* From, int32 Kind, FName Who, const FDreamCityId& Stop, uint64 Draw, int32 Off = INDEX_NONE);
 
+	/** Whether a bus or tram stands at the stop of identity Stop now with room aboard: what Board would get someone on. */
+	bool HasRoomAt(const FDreamCityId& Stop) const
+	{
+		return VehicleWithRoomAt(Stop) != INDEX_NONE;
+	}
+
 	/** How many have got off a bus or tram since the traffic was made. */
 	int32 NumCarried() const
 	{
@@ -626,6 +821,9 @@ public:
 #endif
 
 private:
+	/** The line vehicle standing at the stop of identity Stop now with room aboard; INDEX_NONE for none. */
+	int32 VehicleWithRoomAt(const FDreamCityId& Stop) const;
+
 	UDreamCityData* SourceCity() const;
 
 	/** Makes the traffic for the city as it is now. False when there is no city, or it has no lanes. */
@@ -649,6 +847,13 @@ private:
 
 	/** What is in the lanes besides the traffic: the players, and the bodies the traffic let go of or a player took. */
 	TArray<FDreamCityObstacle> GatherObstacles() const;
+
+	/** What stands in the way in its lanes as the world's agents say (UDreamCityAgentsSubsystem::GetBlockers): each lane a blocker lies
+	 *  across, as long as it lies along it; made again as they change. */
+	const TArray<FDreamCityObstacle>& BlockerObstacles(const class UDreamCityAgentsSubsystem* Agents);
+	TArray<FDreamCityObstacle> Blocked;
+	int32 BlockedRevision = INDEX_NONE;
+	const FDreamCityVehicleSim* BlockedSim = nullptr;
 
 	/** Where each lane of a road crosses a rail line on the ground, the line a closed crossing holds it at: the crossing, the
 	 *  lane, how far along it the line is, and how thick, cm. */
@@ -693,7 +898,7 @@ private:
 	/** Lets go of a slot's body: the traffic drives it no more. */
 	void Lose(int32 Slot);
 
-	/** The pawns the local players control. */
+	/** The pawns the local players control that collide: one that collides with nothing the traffic goes through. */
 	TArray<APawn*> PlayerPawns() const;
 
 	/** The frame the traffic places a vehicle in -- its middle on the road, facing its way -- of an actor. */
@@ -728,6 +933,9 @@ private:
 	/** The round of the city's clock the traffic was made in. */
 	int32 PreparedRound = INDEX_NONE;
 
+	/** The jump of the city's time last caught up with (FDreamCityTimeJump::Serial). */
+	int32 SeenJump = 0;
+
 	/** Tells the city's agents what happened. */
 	void Tell(const FGameplayTag& Tag, AActor* Actor, AActor* Other, double Speed) const;
 
@@ -752,6 +960,66 @@ private:
 	/** The movement a vehicle's behaviour takes, by its index in the choice; INDEX_NONE where it leaves it to the traffic. */
 	int32 ChooseTurnByBehaviour(const FDreamCityVehicleSim& Traffic, const FDreamCityTurnChoice& Choice, FDreamCityRandom& Random);
 
+public:
+	/** Which of Choice's movements a turn rule takes, by its index, with what the traffic knows of its roads: Sweep by when its
+	 *  sweepers last went along each lane, Within by the districts along them, MinRank by their roads' ranks; any other mode as
+	 *  DreamCity::Traffic::ChooseTurn has it. */
+	int32 ChooseTurnByRule(const FDreamCityTurnChoice& Choice, FDreamCityRandom& Random, const FDreamCityTurnRule& Rule);
+
+private:
+	/** When a sweeper last turned onto each lane, the sim's time; below 0 never. And the lanes along each district or within
+	 *  some way of it, by the district's name and that way, worked out as first asked. */
+	TArray<double> SweptAt;
+	TMap<TPair<FName, int32>, TBitArray<>> LanesWithin;
+
+	/** Each kind's duty and zone, the library's behaviours for the duties of kinds that have none of their own, and the density
+	 *  rules of the duties by the hour (bDutyDensity), as the traffic was made. */
+	TArray<EDreamCityDuty> KindDuties;
+	TArray<FName> KindZones;
+	UPROPERTY(Transient)
+	TArray<FStateTreeReference> DutyBehaviours;
+	TArray<FDreamCityDensityRule> DutyRules;
+
+	/** The rules of how many come where and when: DensityRules, and the duties'. */
+	TArray<FDreamCityDensityRule> AllDensityRules() const;
+
+	/** Where each vehicle sent was sent: the lane and how far along it, how long it stands there, and whether it has stood. */
+	struct FCall
+	{
+		int32 Track = INDEX_NONE;
+		double Distance = 0.0;
+		double Dwell = 0.0;
+		bool bStood = false;
+	};
+	TMap<uint32, FCall> Calls;
+
+	/** How many lanes each sweeper has swept. */
+	TMap<uint32, int32> Swept;
+
+	/** Of each vehicle on duty, as last seen: its siren on, standing pulled over, and when it was last heard near the players. */
+	struct FOnDuty
+	{
+		bool bSiren = false;
+		bool bStanding = false;
+		double HeardAt = -1.0e9;
+	};
+	TMap<uint32, FOnDuty> OnDuty;
+
+	/** When an emergency vehicle next comes by of its own, the sim's time; and those to be sent to crashes, when and where. */
+	double NextEmergency = -1.0;
+	TArray<TPair<double, FVector>> CrashCalls;
+	uint64 DutySeed = 0;
+	uint32 Dispatched = 0;
+
+	/** A step's worth of duties: sirens told on and off and heard about, standing at a door told, sent vehicles done, patrols
+	 *  kept as many as their types say, emergency vehicles sent of their own and to crashes. After the behaviours. */
+	void TendDuties(TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** A vehicle of Kind made where no player sees it, on a lane of Lanes -- any where empty -- between Near and Far of From,
+	 *  with a way to Toward where that is a track; null handle where there is none. */
+	FDreamCityAgentHandle AddUnseen(int32 Kind, const FVector& From, double Near, double Far, const TBitArray<>* Lanes, int32 Toward, TConstArrayView<FDreamCityViewer> Viewers,
+		FDreamCityRandom& Random);
+
 	/** What happens to the city's agents: what happens to a vehicle near the players its behaviour hears. */
 	void HearEvent(const FDreamCityAgentEvent& Event);
 
@@ -763,6 +1031,9 @@ private:
 		bool bPark = true;
 		bool bTold = false;
 		int32 Leg = 0;
+
+		/** To where a Stop At pulls it over, not a place: done with as it comes. */
+		bool bStop = false;
 	};
 
 	/** Newcomers sent on their trips, and those come where they were going parked, or left to go. After each step's
@@ -806,9 +1077,40 @@ private:
 	 *  made, where it was written for other roads or lines, or any of it is amiss. */
 	bool SerializeMoving(FArchive& Ar);
 
-	/** What the density rules make of the ways, as the hour last had them: which rules held. */
+	/** What the density rules make of the ways, as the hour last had them: which rules held; and the hour it was worked out for
+	 *  as the tide goes on, its working out ahead. */
 	TArray<int32> DensityHeld;
 	bool bDensityMade = false;
+	double DensityHour = -1.0;
+	UE::Tasks::TTask<FDreamCityDensity> DensityTask;
+	bool bDensityTask = false;
+
+	/** The use of the lots beside each parking spot, for how full it is by the hour; and the hour the spots no player is near were
+	 *  dealt for. */
+	TArray<FName> SpotUses;
+	double ParkedHour = -1.0;
+
+	/** The hour of the city's clock: noon where the world has none. */
+	double HourNow() const;
+
+	/** The share of a spot taken at Hour (bLifeParking), and the spots no player is near dealt again for it. */
+	float ParkedShareAt(int32 Spot, double Hour) const;
+	void TendParkedHours();
+
+	/** The lanes within SlowReach of a stimulus that scares, or makes panic -- the vehicles there no faster than SlowSpeed
+	 *  until it is over (Life.md, Reactions) -- worked out again every half a second while there are any. */
+	void TendSlowSpans();
+	double SlowAt = -1.0;
+	bool bSlowing = false;
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Reactions", meta = (Units = "cm", ClampMin = "0"))
+	float SlowReach = 4000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Reactions", meta = (Units = "km/h", ClampMin = "1"))
+	float SlowSpeed = 20.0f;
+
+private:
 
 	/** The density rules that hold now, told to the traffic as they change. */
 	void TendDensity();
@@ -853,6 +1155,9 @@ private:
 		uint32 Number = MAX_uint32;
 		int32 Kind = INDEX_NONE;
 		int32 Instance = INDEX_NONE;
+
+		/** The lamps its instance was last given. */
+		uint16 Lamps = 0;
 	};
 	TArray<FDrawn> Drawn;
 
@@ -897,12 +1202,18 @@ private:
 	/** Turns the headlights on or off with the night; true when it did. */
 	bool TendHeadlights();
 
-	/** The look of the traffic's vehicle Number, of Kind: none where its kind carries none. */
-	DreamCity::Traffic::FDreamCityVehicleLook LookOf(uint32 Number, int32 Kind) const;
+	/** The look of the traffic's vehicle Number, of Kind, its Lamps (FDreamCityVehicle::Lamps) on: none where its kind carries none. */
+	DreamCity::Traffic::FDreamCityVehicleLook LookOf(uint32 Number, int32 Kind, uint16 Lamps = 0) const;
+
+	/** How many times a vehicle's look was written again for its lamps alone: an instance's or an actor's whose lamps changed. */
+	int32 LampWrites = 0;
 
 	/** Whether vehicles of Kind carry the look (EDreamCityVehicleLookRule); and an actor of Kind given Look, where they do. */
 	bool CarriesLook(int32 Kind) const;
 	void ApplyLook(AActor& Actor, int32 Kind, const DreamCity::Traffic::FDreamCityVehicleLook& Look) const;
+
+	/** A body the traffic lets go of, none taking it, its hazard lights on: both turn signals, over the look it had. */
+	void ShowHazards(AActor& Actor, int32 Kind) const;
 
 	/** Each slot's actor: the vehicle it is for, by number, and what it is. */
 	struct FNear
@@ -912,10 +1223,14 @@ private:
 		TWeakObjectPtr<AActor> Actor;
 		EDreamCityVehicleMode Mode = EDreamCityVehicleMode::Stored;
 
-		/** Until when, in the traffic's time, it stays a body whatever its distance. */
+		/** Until when, in the traffic's time, it stays a body whatever its distance; and until when it crashes no more. */
 		double ForcedUntil = -1.0;
+		double CrashedUntil = -1.0;
 
 		FDreamCityPID Speed;
+
+		/** The lamps its actor was last given. */
+		uint16 Lamps = 0;
 	};
 	TArray<FNear> Near;
 
@@ -949,7 +1264,40 @@ private:
 		bool bGone = false;
 		TWeakObjectPtr<AActor> Actor;
 		int32 Instance = INDEX_NONE;
+
+		/** Kept for a car coming to park in it. */
+		bool bComing = false;
 	};
+
+	/** The lane by each spot and how far along it its middle is, as the traffic was made (ParkVehicle, LeaveSpot). */
+	TArray<int32> SpotLanes;
+	TArray<double> SpotAlongs;
+
+	/** A car sliding into a spot or out of it: where it stands beside its lane, since when, the sim's time, and which way. */
+	struct FSlide
+	{
+		FTransform Lane;
+		double Start = 0.0;
+		bool bIn = true;
+	};
+	TMap<int32, FSlide> Slides;
+
+	/** Spots whose cars are to leave as soon as the lane beside them has room; starting one's slide out. */
+	TSet<int32> Leaving;
+	void StartLeaving(int32 Spot);
+
+	/** The cars sliding out of their spots, as obstacles where they come out onto their lanes. */
+	TArray<FDreamCityObstacle> SlideObstacles() const;
+
+	/** Vehicles on their way to park in a spot: who, and the spot. */
+	TMap<uint32, int32> Parkings;
+
+	/** Where a vehicle of Kind stands pulled over beside a spot's lane at its middle, as the traffic draws it. */
+	FTransform BesideSpot(int32 Spot, int32 Kind) const;
+
+	/** A step's worth of parking where the players are: those come to stand beside their spot sliding in, those slid out put
+	 *  back on the road, and the lamps of those sliding. */
+	void TendSlides();
 	TArray<FParked> Parked;
 
 	/** Where a car parked in each spot stands, as the traffic places a vehicle. */

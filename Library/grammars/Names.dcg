@@ -1,0 +1,31 @@
+// A names table to start from (City.md, Streets and names): the stems a city's streets are named from, how a street of each
+// class of road is named from one, how its doors are numbered, and how a stop the city gives no title is called. No city of the library takes it, so their streets go
+// unnamed; a city that does is named from it the same each time it is built.
+//
+// A city takes it with:  import "@dreamcity/grammars/Names.dcg";  and  Names = Example;  -- or a district of it, with
+// Names = Example; among the district's own. A city whose classes of road are called otherwise copies the table and writes
+// a format for each of its own; a lane may be named by the street it branches off, as in  Lane = "{parent}{n}巷";
+names Example
+{
+    Stems = {
+        "青石", "樱桥", "柳河", "白沙", "松岭", "云栖", "石泉", "竹溪", "枫林", "桂园",
+        "梧桐", "清波", "晓月", "望山", "听雨", "落霞", "鹤鸣", "兰亭", "杏坛", "荷塘",
+        "银杏", "南屏", "北岸", "东篱", "西渡", "春晖", "秋实", "长堤", "翠微", "金沙"
+    };
+    Formats {
+        Arterial = "{stem}大道";
+        Collector = "{stem}路";
+        Local = "{stem}街";
+    }
+    Numbers {
+        Format = "{street}{n}号";
+        Sub = "{n}之{sub}";
+        Odd = Left;
+        Step = 10m;
+    }
+    Stops {
+        Cross = "{street}{cross}口";
+        Along = "{street}站";
+        Station = "{district}站";
+    }
+}

@@ -31,6 +31,7 @@ A slot is measured in its scope's axes: X along the face, Y up it, Z out of it.
 | `Mesh` | the static mesh's path; none leaves the slot a box of its size |
 | `Size` | `auto`, a length along X, `(x, y)` or `(x, y, z)`; what is not given comes from the mesh's bounds |
 | `Pivot` | `auto` or `(x, y, z)`: where the mesh's origin sits, from the box's minimum corner; the bounds say it when not given |
+| `Footprint` | a length, a square's side, or `(x, y)`; `0` for none: the ground a piece of the slot takes as the city settles its dressing, along X and Y, centred on the mesh's origin and placed, turned and scaled as the mesh is, where the rule placing it gives no `Footprint` of its own -- a tree its trunk, not its crown, so that trees in a park closer together than their crowns are not left out for standing too near one another (`Grammar.md`, Settling; `DreamCity.Settle.Footprint.ATreeTakesTheGroundItsSlotSaysOnAGridCloserThanItsCrown`); unsaid, the base of its box. A lot is placed as it was whatever it says, its cache kept, as one baked before a slot could say it is (`DreamCity.City.BakeCache.AGrammarAKitOrAMeshChangedMakesTheLotsThatReadItAgain`). The library's `Life` and `Street` kits' `Tree`s take a metre's |
 | `Forward`, `Up` | the mesh's axes that run along the face and up it: `X`, `Y`, `Z`, `-X`, `-Y` or `-Z` (default `X` and `Z`); out of the face is Forward x Up |
 | `Materials` | one per material slot of the mesh, in order: a material's path, one of the kit's palettes, or `""` to keep the mesh's own; slots after the last keep theirs |
 | `Material` | the first of `Materials`, alone |
@@ -39,6 +40,7 @@ A slot is measured in its scope's axes: X along the face, Y up it, Z out of it.
 | `Scalable` | `true` lets the piece stretch or shrink to fill what a fit leaves over: a grammar symbol sized from the slot is Scalable by default (below) |
 | `Tileable`, `Mirrorable` | `true` says the piece tiles a surface, or may be placed mirrored: kept on the slot for tools, which the grammar does not read |
 | `Decal` | `true` says the piece is a decal on the ground -- a flat piece in a decal material, oil or a puddle: nothing collides with it and it casts no shadow, and it is tagged `decal` too (below) |
+| `Collision` | `Own`, `Merged`, `Apart` or `None`: how the piece collides -- a body of its own, its mesh's simple shapes merged into its lot's body, merged but kept apart from its neighbours', or nothing; unsaid, as where it stands says (How a piece collides, below) |
 | `Tags` | a word or a list of them, `Tags = ("window", "glass")`, kept on the slot for tools; what a piece of the slot is when the city settles its dressing, with what its rule's `Tags` add (`Grammar.md`, Settling); `tree` says it is a tree, its leaves falling from it in their season: the bake marks where every piece of the slot's meshes stands -- a point tagged `tree` at its root, its crown's width and height its `Size` -- of the kind another of its tags names, `Deciduous`, `Gold`, `Evergreen` or `Grass` (`Environment.md`, The season it is drawn in), `Deciduous` if none does (`DreamCity.Streets.Trees.TheBakeMarksWhereEachTreeStands`) |
 
 `Size = auto` and `Pivot = auto` read the mesh's bounds turned into the scope's axes, so a mesh modelled lying down
@@ -82,7 +84,8 @@ pack CafeSet
 `At` is where the piece's slot's pivot stands, three lengths in the pack's axes -- the scope's it is laid in, as a slot's
 box is measured; `Rotation` how it is turned, pitch, yaw and roll, kept as written; `Scale` one factor or three; `Shown`
 when it is drawn, `Day` or `Night` alone or `Always`, whatever the rule laying the pack says unless `Always` -- a parasol up
-by day and furled by night in one pack; a slot as often as it stands there. `Tags` are what each of its pieces is besides what its own slot says. Its box is its pieces'
+by day and furled by night in one pack, the points of a piece off while it is not drawn (`Interaction.md`, A city's); a
+slot as often as it stands there. `Tags` are what each of its pieces is besides what its own slot says. Its box is its pieces'
 boxes taken together as they stand -- a mesh by its path measured where meshes can be read, a point elsewhere -- and its
 pivot where its own origin is from that box's minimum corner, so a grammar reads `Kit.CafeSet.Size.x` as of any slot. A
 grammar lays it with `mesh(Kit.CafeSet, Fit = None)` or `Center`: the pack is placed as a slot of its box would be,
@@ -127,8 +130,8 @@ Tree { Mesh = "/DreamCity/Kits/Street/SM_Tree"; Size = (400cm, 400cm, 760cm); Up
 
 A city dressed for that season draws the slot so, and in any other season, or none, as the slot itself says
 (`DreamCity::Kit::InSeason`): the kit the city keeps in its asset is the one it draws, so a city grown at run time draws what
-the bake drew. A season changes only how the piece is drawn, never where it stands or what it is: its `Size`, `Pivot`, axes,
-`Scalable`, `Decal` and `Tags` are the slot's alone (`DCK2008`), so a city dressed for another season lays every piece where it
+the bake drew. A season changes only how the piece is drawn, never where it stands or what it is: its `Size`, `Pivot`, `Footprint`, axes,
+`Scalable`, `Decal`, `Collision` and `Tags` are the slot's alone (`DCK2008`), so a city dressed for another season lays every piece where it
 lay. A season's mesh is drawn in the slot's box as the slot's own is, so it is modelled to the same size. A season said twice
 is `DCK2002`. `FDreamCityKitSlot::Seasons` keeps what each says (`FDreamCityKitSeason`), none once the kit is drawn for one.
 
@@ -159,6 +162,22 @@ A bake groups pieces by mesh and materials: an instanced mesh per mesh and the m
 Building node writes each piece's materials as `DC/Material0`, `DC/Material1` and on, for a static mesh spawner's
 material overrides by attribute. A material that is not there is an error with something to look it up in
 (`DCK8003`); without, it is drawn with the mesh's own.
+
+### A pack's material on a Nanite mesh
+
+The library's meshes are Nanite (The library's meshes below). A material a kit puts on one must be made to be used with
+Nanite, or the game says it lacks it -- `missing usage flag Nanite! Default Material will be used in game` in its log, not
+in the editor's, which sets the usage in memory -- and draws the whole instanced mesh without Nanite: a mirrored piece then
+inside out. A pack's materials are seldom made so, and the pack is not the city's to change. Make the city its own:
+
+```text
+UnrealEditor-Cmd <project> -run=DreamCityNaniteMaterials -Materials=/Game/Pack/MI_Panel_White,/Game/Pack/M_Glass [-Out=/Game/DreamCity/Nanite] [-DryRun]
+```
+
+makes, for each, `<name>_Nanite` in `Out`, an instance of it the same but for its usage, Nanite as well as its parent's --
+its own shaders, the pack left as it is (`UDreamCityNaniteMaterialsCommandlet`). The kit names the instance where it named
+the material; the cities drawn with the kit are baked again to take it, as for any change of a kit's materials. Only the
+slots on the library's meshes need it: a pack's own meshes that are not Nanite take the pack's materials as they are.
 
 ## Colours
 
@@ -212,7 +231,7 @@ A building's window is a piece whose kit slot or rule says `window` among its `T
 | 4 | how high its origin stands over its building's foot, cm: its floor, to a material that knows how high a storey is |
 | 5 | what the part of its building it is in is for: 1 a home -- a home's, or a shop's floors over its front -- 2 a shop's front, 3 an office, 4 anything else or nothing |
 | 6 | a random of its building's, 0 to 1: `H(seed, building, "night/building")` -- the same for every window of it, and of every piece of a building a way passes through |
-| 7 | a random of its own, 0 to 1: `H(seed, instance, "night/window")` |
+| 7 | a random of its own, 0 to 1: `H(seed, instance, "night/window")` -- a home's its household's, of its building's random (6), its floor and which 8 m of the city's plan it stands in, in 32-bit integers a shader can work out as well (`DreamCity::Windows::HouseholdOf`, `HouseholdRandom`, the formula in `DreamCityGrammarVM.h`; as material code, `DreamCity::Night::HouseholdCode`); a shop's front's its shop's hours once the city keeps them, 1 and up (`DreamCity::Life::HoursCode`; `Life.md`, Windows and signs) |
 
 A window is a shop's front where its building has shops -- its lot is for `Shop`, or says `lot.shops` -- and it stands lower
 than 4.5 m over the building's foot (`DreamCity::Windows::ShopFront`); else it is as its lot is for, `Home`, `Shop` -- its
@@ -222,7 +241,9 @@ and a group of pieces none of which is a window, nothing more than before
 (`DreamCity.Night.Windows.AWindowCarriesWhatItsBuildingIsForAndRandomsOfItsOwn`,
 `DreamCity.Night.Windows.TheBakeKeepsEachWindowsLightAndRiseForItsMaterial`). A material of a pack's own -- a room seen
 through the glass -- reads them as these indices with a Per Instance Custom Data node, default 0. The library's kits say
-`window` of their glass and their shop fronts.
+`window` of their glass and their shop fronts. A shop's room seen through its front clears the glass of a mesh, its material
+slots of glass (`Runtime.md`, The shops' rooms): a window of no mesh, a box of its size, it leaves as it is drawn, and is said
+(`DCK2312`, a warning) -- a pane wants a mesh, the library's `SM_WallPanel` stretched to it as much as any.
 
 The library's masters light a window at night as the hour (`Runtime.md`, By night) and what it is for say
 (`DreamCity::Night::WindowShare`, `WindowLit`, `DreamCityNight.h`): of the windows of a use, the share its table gives for the
@@ -231,8 +252,8 @@ the next, times `Night`:
 
 | | Lit |
 | --- | --- |
-| A home | from dusk: three in ten at five, most at eight and nine (72 % and 70 %), fewer through the night (7 % at four), a third again at seven in the morning |
-| A shop's front | while it is open, ten to ten (97 %), few after |
+| A home | from dusk: three in ten at five, most at eight and nine (72 % and 70 %), fewer through the night (7 % at four), a third again at seven in the morning -- household by household, as the routine each keeps has it at home (`Life.md`, Windows and signs) |
+| A shop's front | while its shop is open, by its hours, every window of it, and a tenth of the shut ones' still; a city baked before its shops kept hours, ten to ten (97 %), few after |
 | An office | through the working day (90 %), few after; and whole floors stay lit into the evening -- a fifth to a quarter of them from six to nine, fewer into the small hours -- every window of a floor, by its building's random and the floor, 3.2 m a storey (`StoreyHeight`) |
 | Anything else | as a home, fewer |
 
@@ -272,11 +293,135 @@ rule's tagged `window` (above), so they carry their light; a piece that carries 
 level's -- is never lit. The function and the masters are made from the same code (`WindowLitCode`, `WindowColourCode`,
 `GlowCode`), so they light a window alike (`DreamCity.Night.TheMastersLightWindowsAsTheLibraryWorksThemOut`).
 
+## How a piece collides
+
+A city of a few thousand buildings lays close on a million pieces, and a body of their own each is more than the physics
+takes in as the city streams: a cell coming in stalls the game while every piece of it is added. So the pieces of a lot that
+stand still -- its walls, windows, balconies, shop fronts -- give their meshes' simple shapes to one body of the lot's, what
+the street profiles place that stands still -- trees, posts, railings, drains -- to its stretch of road's, and only what must
+stand alone keeps a body of its own (`Runtime.md`, A lot's collision). A slot says which its pieces are:
+
+```text
+Wall    { Mesh = "/Game/Kit/SM_Wall";    Collision = Merged; }
+Front   { Mesh = "/Game/Kit/SM_Front";   Collision = Apart; }
+Statue  { Mesh = "/Game/Kit/SM_Statue";  Collision = Own; }
+AirCon  { Mesh = "/Game/Kit/SM_AirCon";  Collision = None; }
+```
+
+- `Own`: a body of its own, as every piece once had. For what must collide just as its mesh does, in triangles.
+- `Merged`: its mesh's simple shapes -- boxes, spheres, capsules, a convex shape as its box -- moved into its lot's body, or
+  its stretch of road's, where they may be made one with its neighbours' -- a wall's panels one box.
+- `Apart`: merged as `Merged` is, but its shapes are never made one with another piece's, nor left out within one, nor leave
+  another's out: for what is hidden or changed alone -- a shop's front a room opens to the street -- whose collision then goes
+  with it, in its lot's body still.
+- `None`: nothing collides with it -- what nobody stands on or bumps into, an air conditioner high on a wall, a vent.
+
+A slot that says nothing (`EDreamCityCollision::Unsaid`, `FDreamCityKitSlot::Collision`) collides as where it stands says
+(`DreamCity::Collision::ModeOf`), the first of these that holds:
+
+1. a decal: `None`;
+2. a piece that moves -- one that reacts, is carried or is a door (How a piece is used, below): `Own`, whatever its slot says;
+3. what its slot says;
+4. a piece drawn by day or by night alone (`Grammar.md`, Terminals: Shown): `Own`;
+5. any other: `Merged` -- a lot's piece into its lot's bodies, what the street profiles place into its stretch of road's (the
+   sub-edge it keeps as its lot). A street's piece that is to be knocked flying says how in a `react` block, and so keeps its own.
+
+A piece to be merged that cannot be keeps a body of its own, said once for its mesh as the city is baked: a mesh that collides
+as its triangles do, with no simple shapes (`DCK8006`), and one whose convex shape fills too little of its box to stand as one
+(`DCK8007`) -- a wall with a door open through it, say, whose box would shut the door. A mesh with no simple shapes that does
+not collide as its triangles do either gives nothing to merge, and collides with nothing.
+
+`Collision` is a slot's alone, not a season's (`DCK2008`), and one of the four words, anything else being a wrong kind of
+value (`DCK2006`). A pack collides as its pieces do, each as its own slot says, so a pack's `Collision` is left unread
+(`DCK2350`); a piece that moves said to be `Merged` or `Apart` keeps a body of its own (`DCK2351`); and a decal said to collide
+collides with nothing still (`DCK2352`). The three are warnings. The library's shop fronts -- the tower's ground-floor bay, the
+medieval shop, the Kyoto shoji -- are `Apart`.
+
+## How a piece is used
+
+A slot says how the pieces of it are used -- sat on, leant on, lain on, used, knocked over, carried, opened -- in four blocks
+of its own, so that wherever a grammar lays the piece the city knows it, and a street of benches has somewhere to sit
+(`FDreamCityKitSlot::Interaction`, `FDreamCityKitInteraction`):
+
+```text
+Bench { Mesh = "/DreamCity/Kits/Street/SM_Bench"; Size = (70cm, 180cm, 80cm); Pivot = (35cm, 90cm, 0); Up = Y;
+        point Seat { At = (38cm, 90cm, 46cm); Facing = X; Every = 60cm; Along = Y; }
+        point Lie  { At = (38cm, 90cm, 46cm); Facing = Y; Length = 170cm; Enter = X; Blocks = Seat; }
+        react { Knock = Tip; Mass = 45kg; Speed = 25km/h; } }
+Bin   { ...;
+        point Use { At = (-20cm, 25cm, 0); Facing = X; Touch = (25cm, 25cm, 90cm); Tags = "bin"; Anim = Drop; }
+        react { Knock = Fly; Kick = Tip; Mass = 12kg; Speed = 1.5m/s; }
+        carry { Hands = 2; } }
+Door  { ...; door { Hinge = Start; Swing = Both; } }
+```
+
+Places and ways are in the slot's axes -- X along its face, Y up it, Z out of it, from its box's minimum corner, as `Pivot` is;
+a direction is `X`, `-X`, `Y`, `-Y`, `Z` or `-Z`, as `Forward` and `Up` are written, or three numbers. They go wherever the
+piece goes, stretched, mirrored, turned and bent onto a road with it, by the transform it is drawn with. A piece that says none
+of it is only seen. None of it changes where a piece stands or how it is drawn: a city's lots are placed as they were, their
+cache kept (`DreamCityBake.cpp`, `KitFingerprint`), and a season cannot say it (`DCK2008`). A pack says none of its own: its
+pieces are used as their own slots say (`DCK2308`).
+
+**point Kind { ... }** is where someone uses the piece, and what for: `Seat`, `Lean`, `Lie`, `Use`, `Stand`, or a game's own
+word -- a kind is compared without case, so a kit's `Seat` and a grammar's `point("seat")` are one (`DreamCity::Interaction`).
+A slot has as many as it is used at.
+
+| | |
+| --- | --- |
+| `At` | its point of reference: where someone sitting sits, on the seat; the small of a back leaning, where it touches; the middle of someone lying; the feet of someone using it or standing by it. Given always (`DCK2005`); more than a metre outside the slot's box is said (`DCK2301`, a warning) |
+| `Facing` | the way someone there faces; for someone lying, the way their head is (`X`) |
+| `Enter` | the sides it is come to from and left by, a direction or several, `Enter = (-Y, X, -X)`: by default a seat's and a lean's front, the way someone there faces; a lie's two sides; a use's, a stand's and a game's kind's back, someone there facing what they use (`DreamCity::Interaction::EnterOf`) |
+| `Width`, `Length` | how much room it takes across -- a seat 55 cm, a lean and a stand 60, a use 70 -- and how long someone lying lies, 180 cm (`WidthOf`, `LieLength`) |
+| `Touch` | where a hand touches it in using it, for a game's hands to reach for |
+| `Tags` | words the city's people and a game choose it by: `cafe`, `shade`, `view`, `sheltered`; what a grammar tags the pieces it places with, `mesh(Street.Bench, Tags = "view")`, every point of them has too (`Grammar.md`) |
+| `Users` | `All`, `Players` or `People`: who may use it |
+| `Blocks` | the kinds of the piece's other points someone here takes too: a bench lain on takes its seats. A kind no other point of it is is `DCK2302` |
+| `Event` | a gameplay tag's name that using it tells a game, besides the city's own |
+| `Anim` | a word a game chooses an animation by: `Press`, `Insert`, `Drop`, `Pull` |
+| `Every`, `Along` | laid again every `Every` along `Along`, one of the slot's axes (`X` where it says none), as many as fit along the piece as it stands -- one stretched longer has more -- half a step in from each end; its own place along that axis left to the row. Closer than it is wide is said (`DCK2303`, a warning); `Along` without `Every`, `DCK2005` |
+
+**react { ... }** is what the piece does when something hits it (`Knock`, a vehicle or anything fast) or kicks or pushes it
+(`Kick`, someone on foot): `Fixed`, `Tip`, `Fly`, `Slide`, `Bend` -- drawn with its `Bent` mesh once bent (`DCK2304` without one)
+-- or `Break`: drawn with its `Broken` mesh where it stood, what is left of it, and its `Pieces` flung from there --
+static meshes, `Pieces = ("/Game/Kit/SM_Rail_A", "/Game/Kit/SM_Rail_B")`, six at most (`DCK2310`), or one path that is a
+mesh; one that is a geometry collection's, `Pieces = "/Game/Kit/GC_Shelter"`, is for what breaks a geometry collection to
+break it so, none of DreamCity's own. Neither `Broken` nor `Pieces` is `DCK2305`; a `Broken` not there, or no mesh,
+`DCK2309`; a `Bent` or a piece not there `DCK8004`, where assets can be read. A door reacts `Fixed` or `Break`, broken
+open (`DCK2311` otherwise). `Mass` is how heavy it is, `Speed` how fast what comes at it must be to move it, and
+`Restore` when it is put back as it was: `Never`, `Round` -- a load, or the city's round begun again -- or `Unseen(10min)`, once
+nobody has seen it so long; by default a piece knocked over, bent or broken is put back once unseen ten minutes, and one moved
+or carried off stays as it is until the next round. As the game runs a piece so said is set going by the world's
+interaction as it is hit or kicked, and drawn where it comes to rest (`Interaction.md`, Knocked over); its slot's pieces are
+drawn apart from the rest, movable and no part of the navigation. One bent onto a curve (`Fit = Deform`) does not move
+(`DCG5082`).
+
+**carry { ... }** is a piece that may be picked up: in `Hands = 1` or `2`, held at `Grip` (its middle where none is given),
+`Mass`, and whether it may be thrown, `Throw` (`true`). As the game runs it is taken up into a hand, put down where it is
+set, thrown, or put away into a game's keeping and placed again, and kept so until a new round (`Interaction.md`,
+Carrying); what stands on it and reacts falls as it is taken away -- pieces stacked to be carried should react. The
+library's life kit's carton and cone are carried. **door { ... }** is a door: one that swings on its `Hinge`, `Start` or
+`End` of the slot's X, opening `Out` of its face, `In` or either way, `Both`, as far as `Angle` (95deg); one that slides,
+`Kind = Slide`, or a curtain gone through that does not move, `Kind = Pass` -- neither of which has a hinge to say (`DCK2307`);
+taking `Time` to open or close (0.8s) and closing of itself after `Close` (6s; 0 for never). Its two ways through are points of
+its own, a use either side of it, tagged `door` -- the first in front of its face, outside -- found as any other point is.
+Opened (`Interaction.md`, Doors) it swings away from whoever opens it where it swings `Both`, its hinge up through the slot's
+start or end at the middle of its depth; a sliding door slides towards its start, as wide as it is. What a door opens into is what its lot's door point says (`City.md`, Ways out). A door is not
+carried (`DCK2306`). Each block is said once (`DCK2002`), each of its values once (`DCK2007`).
+
+Times are written in `s` or `min`, masses in `kg`, speeds in `m/s` or `km/h` (`Speed = 25km/h`); a speed's slash is its unit's,
+so `4m/lot.width` still divides.
+
+The bake keeps every piece of such a slot where it is drawn (`Runtime.md`, What the asset keeps), and what a grammar marks for
+someone to use with it (`Grammar.md`, Points). A point component put in a level by hand, `UDreamCitySpotComponent`, has a
+slot's points as its own where its `Kit` and `Slot` name one (`Interaction.md`, Hand-placed). Who holds which of the points
+as the game runs -- the players, the city's people, a game's characters -- is the world's interaction's (`Interaction.md`).
+
 ## The kit editor
 
 **Window > Tools > Dream City Kits** (`DreamCityEditor`), or `DreamCity.Kits` in the console, opens a tab over the
 `.dck` files under the package roots (`Project.md`): the files and their kits on the left; in the middle the chosen
-kit's slots as a table -- Name, Mesh, Size, Pivot, Forward, Up, Flip, Scalable, Tileable, Mirrorable, Tags -- then the
+kit's slots as a table -- Name, Mesh, Size, Pivot, Forward, Up, Flip, Scalable, Tileable, Mirrorable, Tags, and Used, how the slot
+is used, in a few words, as its point, react, carry and door blocks say (`DreamCity::KitEditor::DescribeUse`) -- then the
 file's diagnostics, then the fit preview; on the right a 3D view of the chosen slot or of the fit preview's row. The
 text is the only truth: a cell shows its property as the file writes it (a mesh's path without its quotes), an empty
 cell a property not written, with what the slot compiles to greyed in it and in the cell's tooltip.
@@ -326,7 +471,10 @@ are drawn from the scope's origin and named; orbit, pan and zoom as in any asset
 - **Slot** shows the slot last chosen, at its own size with its box from the scope's origin, as `mesh(Kit.<Slot>,
   Fit = None)` stands it: its mesh turned into the scope's axes by Forward and Up and moved by its pivot, as a bake
   places it (`DreamCity::PlacePiece`), made of the slot's materials (a palette's first); its box, solid; the mesh's own
-  bounds where they end up, dashed; and the pivot, a cross through the mesh's origin. A slot without a mesh, or whose
+  bounds where they end up, dashed; and the pivot, a cross through the mesh's origin. Where the slot is used, each of its points --
+  laid out as a city made of it lays them (`DreamCity::Interaction::TemplateOf`, `SpotsOf`), a piece whose points all face
+  along its X and Y standing on level ground as the street kit's do -- is drawn as its room, flat, an arrow the way someone
+  there faces and a dashed line out of each side it is come to from; the caption says how it is used. A slot without a mesh, or whose
   mesh is not there, shows its box alone. An edit to the slot, in the tab or in a text editor, redraws it; the camera
   stays where it is until another slot is chosen.
 - **Fit row** shows the fit preview's row with the kit's meshes, each piece in its cell of a face as tall as the fit
@@ -447,11 +595,19 @@ Each is a regular expression matched ignoring case: under `[Categories]`, `Windo
 matches in the category `Windows` -- the first that matches, in order -- written under the slots as `category Windows =
 { ... };` unless a slot has that name; under `[Tileable]`, a match makes the slot `Tileable`; under `[Tags]`, `inside =
 (^|_)In($|_)` tags it; and under `[Pairs]`, `Sides = L, R` makes two meshes whose names differ only in their last part, one
-`L` and the other `R`, mirror images, both `Mirrorable` and each tagged `pair:<the other slot>`. Each guess is said above its
+`L` and the other `R`, mirror images, both `Mirrorable` and each tagged `pair:<the other slot>`. Under `[Points]`, `Seat =
+Bench|Seat` makes a slot whose mesh's name matches -- by the first such rule -- used at a point of the kind the rule is named
+for, where its mesh measures it (`DreamCity::Dck::GuessPoint`, `FDreamCityKitImportShape`): a seat on what faces up at the middle
+of the mesh, the highest of its triangles facing up under the line through its middle -- else just over half its height --
+facing out of its face, laid every 60 cm along it where it is 110 cm long or more; a lean along its top, every 70 cm where it
+is 140 cm long or more; a lie along it; a use or a stand 40 cm out in front of it, facing it. The library's rules make benches,
+seats, chairs, stools and sofas seats, rails leant on and machines and letter boxes used. A guessed point is a guess as a
+name is: which way the piece faces the import cannot tell. Each guess is said above its
 slot (`/// guessed: name; Windows by Win(dow)?; Tileable by Tile`). The modulus four in five of the pieces 50 cm wide or more
 are a whole number of wide, within 2% each, is said at the top for a grammar's header (`// header: Modulus = 100cm.`,
 `DreamCity::Dck::GuessModulus`); a kit's own arguments mean nothing
-(`DreamCity.Grammar.Dck.ImportRulesGuessCategoriesTilesTagsAndPairs`).
+(`DreamCity.Grammar.Dck.ImportRulesGuessCategoriesTilesTagsAndPairs`); and the points
+guessed are read and compile (`DreamCity.Interact.Import.TheRulesGuessWhereAnImportedPieceIsUsed`).
 
 **City Sample's building meshes**, `SM_BLDG_<City>_L<Level>_<Variant>_<Part>_<Index>_N<LOD>` under its `Content/Building`,
 come in with `-Preset=CitySample` as a kit per city and variant, the package `-Kit` gives as a prefix: `-Kit=@game/kits/CitySample`
@@ -593,9 +749,9 @@ reads and imports `SGD_Sidewalk_A` and `SGD_Road_City` where the plugin is.
 
 ## The library's meshes
 
-The library's kits, `@dreamcity/kits/Tower`, `@dreamcity/kits/Kyoto_A`, `@dreamcity/kits/Medieval` and
-`@dreamcity/kits/Street`, name meshes in the plugin's own content, `/DreamCity/Kits/<kit>/SM_<slot>` (`Kyoto` for
-`Kyoto_A`). They are original and modelled in code (`DreamCityEditor`, `Private/KitMeshes`), and made again, with their
+The library's kits, `@dreamcity/kits/Tower`, `@dreamcity/kits/Kyoto_A`, `@dreamcity/kits/Medieval`,
+`@dreamcity/kits/Street` and `@dreamcity/kits/Interior`, name meshes in the plugin's own content,
+`/DreamCity/Kits/<kit>/SM_<slot>` (`Kyoto` for `Kyoto_A`). They are original and modelled in code (`DreamCityEditor`, `Private/KitMeshes`), and made again, with their
 materials, by
 
 ```powershell
@@ -617,6 +773,15 @@ stays connected however often the library's are made again
   and trees, and the street kit's pieces -- are modelled lying down, with `Up = Y`, so their Z is out of the roof or
   up. The tower's parapet is modelled with its back, since `NY_Tower` lays its roof inside the parapet, below the
   coping, and stands the housing, the air handlers and, on most towers, the tank on it.
+- The interior kit furnishes a shop's room (`Grammar.md`, Room grammars): a cafe's counter, a register, shelves, a fridge, a
+  bar along the front's glass and its stools, against a wall, with the default axes -- X along the wall, Y up it, Z out of it
+  into the room, the piece's back on the wall and its pivot the middle of its foot there -- and shelving stocked both sides,
+  tables for two and for four, a chair, a rail of clothes and a display table free on the floor, lying down with `Up = Y`; the
+  room's wall panels and front lining, closed boxes a metre square and 2 cm thick stretched to each piece a lining lays, its
+  staff door stretched to its hole, its floor's and its ceiling's tiles and a lamp hanging 70 cm from the ceiling; and the
+  packs `Set2` and `Set4`, a table with its chairs. Placeholders, low and muted, in the library's materials alone; its counter,
+  register, shelves, fridge and shelving say where they are used from (`Use`) and its counter and register where their
+  staff stand (`Stand`, tagged `staff`), its chairs and stools where they are sat on (`Seat`).
 - The street kit -- a lamp post, a street tree, a bollard, a bench, a kerb stone, a vending machine, a traffic light, a
   street name plate and a stain on the ground -- is modelled as a street
   profile's section has its axes, X across the road, Y along it. Each slot's pivot is where the profile bends the piece
@@ -629,7 +794,9 @@ stays connected however often the library's are made again
   along +X, 1.6 m from its post, and the bench faces +X: on the right sidewalk, whose X runs towards the carriageway,
   they face the road as they are, and on the left one mirrored. Their paint is the palette `Paint`, charcoal or dark
   green, drawn once per road. The vending machine stands with its back on the street line, X = 0, and its front to the
-  road; its cabinet, its first material slot, is the ceramic a kit recolours.
+  road; its cabinet, its first material slot, is the ceramic a kit recolours. Driven into, the bench breaks in two across
+  its middle (`react`, `Break`): `SM_Bench_Half1` and `SM_Bench_Half2`, each its frame and its slats to the break, flung,
+  nothing of it left standing.
 - The street kit's traffic lights, `SignalStart` and `SignalEnd`, stand at a corner's start and end as a corner profile
   has its axes (X from the street line to the kerb, Y along it): a post, an arm reaching 4 m along +X over the
   carriageway, and a head of three dark lenses across its end, facing -Y and +Y -- back at the traffic coming in by
@@ -674,7 +841,9 @@ stays connected however often the library's are made again
   bake writes the line's stops; and `BusShelter`, four posts under a roof 1.5 m deep and 4 m long, its back on the street
   line, X = 0, glazed in `Pane` along the first two-thirds of its back and part of the way out at its first end, a bench along the
   back facing the road, and two lit advertisements in aluminium frames, `Lightbox` on both faces: along the last third of
-  its back, facing the road and the street line, and across its last end, facing out along the street and in.
+  its back, facing the road and the street line, and across its last end, facing out along the street and in. Driven into,
+  its glass breaks out of it: `SM_BusShelter_Broken`, the shelter as it was but its glass, stands where it stood, and its
+  four panes -- `SM_BusShelter_Glass1` to `3` its back's, `4` its end's -- are flung.
 - Its poster column, `AdColumn`, for a shop street: a dark plinth, a square shaft 1.12 m across and a cap, 3 m high, its
   pivot at its foot's middle, and on each of its four faces an aluminium frame 2 cm proud of it, 1.08 m wide and 1.65 m high
   from 60 cm up, where a 4-sheet poster (1.016 m by 1.524 m) shows: a profile marks each face `point("ad")`, 58 cm out from
@@ -688,7 +857,8 @@ stays connected however often the library's are made again
   up.
 - Its guard rail along a kerb, in two pieces so a profile can stop it at a post: `Rail`, a span 1 m along Y -- a sill on the
   ground, a rail along its top 90 cm up and upright bars between, meant to be laid with `Fit = Deform` round a bend -- and
-  `RailPost`, a post 10 cm square with a pale cap; a litter bin, `Bin`, a drum 50 cm across on a short foot; and `Litter`,
+  `RailPost`, a post 10 cm square with a pale cap -- a span driven into breaks, `SM_Rail_Broken`, its sill and the stubs
+  of its bars, left, and its top rail flung in three with the bars under each, `SM_Rail_Piece1` to `3`; a litter bin, `Bin`, a drum 50 cm across on a short foot; and `Litter`,
   sheets of paper, a few cans on their sides and a crushed carton scattered over a metre square, none more than 6 cm high.
 - What stands in a gore (`Grammar.md`, Gore profiles): `Cushion`, a crash cushion 80 cm wide and 4.5 m long along Y,
   its face to the traffic at Y = 0 -- a dark panel with amber stripes leaning out from its middle -- and its back against
@@ -805,3 +975,12 @@ stays connected however often the library's are made again
 | DCK2002 | slot, pack, category, palette or colour declared twice | DCK8002 | no mesh at the path |
 | DCK2003 | unknown name, slot or palette | DCK8003 | no material at the path |
 | DCK2004 | unknown property or statement | DCK2008 | a slot's season saying what places the piece, not only how it is drawn |
+| DCK2301 | a point more than a metre outside its slot's box (warning) | DCK2305 | a piece that breaks with neither Broken nor Pieces |
+| DCK2302 | Blocks naming a kind no other point of the piece is | DCK2306 | a door that is carried |
+| DCK2303 | points laid closer than they are wide (warning) | DCK2307 | a door that does not swing saying how it swings |
+| DCK2304 | a piece that bends with no Bent mesh | DCK2308 | a pack saying how it is used |
+| DCK8004 | no Bent mesh or Pieces at the path | DCK2350 | a pack saying how it collides (warning) |
+| DCK2351 | a piece that moves said to be merged (warning) | DCK2352 | a decal said to collide (warning) |
+| DCK2309 | a Broken mesh not there, or no mesh | DCK2310 | more than six pieces to break into |
+| DCK2311 | a door that reacts otherwise than Fixed or Break | DCK2312 | a window of no mesh, a box, which a shop's room does not clear (warning) |
+| DCK8006 | a piece to be merged whose mesh has no simple shapes: its own body (info) | DCK8007 | a piece to be merged whose convex shape fills too little of its box: its own body (info) |

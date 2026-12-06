@@ -86,6 +86,7 @@ street under it there, its front as high as it is, shopfronts along the street p
 | `DCT5303` | Warning | a landmark stands in no block: outside the city, or on a road |
 | `DCT5304` | Warning | a road drawn by hand lies wholly outside the boundary, in water it does not bridge or in a wall it has no gate in, and is left out |
 | `DCT5305` | Warning | a bridge drawn by hand has an end in no lot with a building, both ends in one lot, its two lots touching where it would cross, or a floor too high for the lower building, and is left out |
+| `DCT5306` | Warning | a megastructure that names its `Stairs` lays none of them: each edge, and why it holds none ([Megastructures](#megastructures)) |
 
 ## Plots
 
@@ -104,7 +105,7 @@ changes nowhere.
 | `City` | the city the plot is for; none is the city actor in the plot's own level |
 
 Its lot is `H(Lot, city, "landmark", Name)` like any landmark's, the name made from the plot's own identity
-(`PlotId`, given when the plot is placed and not copied: a copy is a new plot, as for a spline). Moving, turning,
+(`PlotId`, given when the plot is placed and not copied: a copy is a new plot, as for a spline, and a copy of the map keeps it). Moving, turning,
 reshaping or renaming the plot keeps its lot and everything that hangs off it. The landmarks come in the order of the plots'
 paths, whatever order the level holds the actors in. A plot on a road drawn by hand, on another plot or outside the city is
 reported as a landmark is (`DCT5301`, `DCT5302`, `DCT5303`), by the plot's path and story.
@@ -296,7 +297,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel`, `Retaining`, `Lamp`, `Cable`, `Kerb`, `Glazing`, `Lettering`, `BusLane`, `MarkingYellow`, `BikeLane`, `ColourPaving`, `Tactile`, `Hump`, `LightPanel`, `HumpYellow` -- as `"path"` or `material("path", Tile = 4m)`; the plugin's own for the paint are decals ([Roads.md](Roads.md#paint----dreamcityroadpaint)) |
 | `network` | roads, `Name = shape(..., Class = C, Level = n, Title = "...")` -- `Title` what its name plates say ([Grammar.md](Grammar.md#name-plates)), none unless it says; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `underground Name { ... }` ([below](#underground-streets)); `walkway Name { ... }` ([below](#walkways)); `junction Name { ... }` ([below](#junctions)); `roundabout Name { ... }` ([below](#roundabouts)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Clearance` (how far past its sidewalks lots keep from a raised road of the class: 3 m), `Through` (`true`, a raised road of the class passes through the buildings along it: [below](#ways-through-buildings)), `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Control` (`Signals`, `Stop`, `Yield`, `None` or `Auto`: how its traffic comes into a junction, [below](#junctions)), `BusLane` (`true`, the lane by the kerb each way for buses alone: [below](#bus-lanes)), `Guides` (`true`, dashed guide lines through its junctions for the lanes turning across the oncoming: [Roads.md](Roads.md)), `Midblock` (a length: a crossing over its roads every so far between their junctions, 10 m at the least: [Roads.md](Roads.md)), `CentreLine` (`White`, `Yellow`, `DoubleYellow` or `Dashed`: how its centre line is painted, [Roads.md](Roads.md)), `LaneLine` (`Solid` or `Dashed`, broken but for the last 30 m before a stop line: the lines between its lanes, [Roads.md](Roads.md)), `EdgeLine` and `BikeLane` (lengths: a white line that far in from each kerb, a shoulder outside it, and a painted lane for bicycles inside that, [Roads.md](Roads.md)), `Diamonds` (`true`, a diamond in each lane before a crossing it comes to: [Roads.md](Roads.md)), `JunctionPaving` (`true`, the junctions its roads come into paved in colour: [Roads.md](Roads.md)), `Channelize` (`true`, what no traffic crosses of the junctions its roads come into hatched in yellow: [Roads.md](Roads.md#hatched-zones----dreamcityhatching)), `Tactile` (a length: tactile paving on its sidewalks, a guiding strip that far in from the kerb and tiles warning of each crossing: [Roads.md](Roads.md)), `Humps` (`true`, a hump across its carriageway before each stop line: [Roads.md](Roads.md)), `NoParking` (`Solid` or `Dashed`: a yellow line along each kerb of its roads nobody parks by, [Roads.md](Roads.md)), `KeepClear` (`Grid` or `Cross`: a box in the middle of the junctions its roads come into nobody stops in, painted in yellow: [Roads.md](Roads.md#hatched-zones----dreamcityhatching)), `CornerPosts` (`true`, a row of short posts along the kerb round the corners of those junctions, where their corner profile stands them: [Grammar.md](Grammar.md#corner-profiles)), `Directions` (`true`, a sign before each junction its roads come into showing which way leads where: [Grammar.md](Grammar.md#direction-signs)), `Foot` (`true`, a way for people on foot alone: below), `Profile`, `Corners` (the corner profile its junctions' corners are dressed with: below), `Gores` (the gore profile the gores where its roads part are dressed with: below), and a value for each of the city's fields |
-| `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }`; bus and tram lines, `bus Name { Title, Vehicles, Stop, StopBox, stop Name = (x, y) or stop Name { At, Title } ... }` and `tram Name { ... }` ([Transit.md](Transit.md#buses-and-trams)) |
+| `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near, Title }`; bus and tram lines, `bus Name { Title, Vehicles, Stop, StopBox, stop Name = (x, y) or stop Name { At, Title } ... }` and `tram Name { ... }` ([Transit.md](Transit.md#buses-and-trams)) |
 | `district Name` | `Where`, `Fill`, `Infill`, `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges` ([below](#skybridges)), `Spans` ([below](#ways-through-buildings)), `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `SignWords` (its own words for its signs, in place of the city's), `Shops` (what its shops sell, a word or a weighted set as `Grammar`: [below](#shops-and-brands)), `Title` (what direction signs call it: [Grammar.md](Grammar.md#direction-signs)), `Reserve`, `Party = Shared \| None`, a value for each of the city's fields, and `patch`es |
 | `patch Name` | the same but patches, and `Weight`; it starts from its district's `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges`, `Spans`, `Grammar`, `Use` and `Reserve`, each of which it may say again, and from its `Party` |
 | `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Yard` (a yard grammar, or `none`: [Yards](#yards)), `Height` (as a district's), `Setback`, `Arch` (how high it stands over the streets under it: [Landmarks](#landmarks)), `Use` (a word), `Title` (what direction signs call it: [Grammar.md](Grammar.md#direction-signs)) |
@@ -464,8 +465,9 @@ coming down at the city's edge, or between two ramps -- which leads nowhere on t
 the fills lay in; a road on the ground that streets do meet, one a ramp comes down to on its way somewhere, is no landing
 (`DreamCity.City.AFillsRoadsKeepOffAFreewaysLandingInTheirBlock`). So too a way for people on foot alone round a block: no street a
 fill lays ends on one, nor crosses its steps. A way on foot alone that runs near the ground off it -- a stair up to a
-walkway or a megastructure's roof, or down to an underground street -- is not kept clear of: where a street a fill lays
-comes within 3 m of it there, the way is left out, as one the `.dct` draws keeps off a street drawn there. Roads drawn by
+walkway, or down to an underground street -- is not kept clear of: where a street a fill lays comes within 3 m of it
+there, the way is left out, as one the `.dct` draws keeps off a street drawn there. A megastructure's stairs are laid after
+the fills, clear of their streets ([Megastructures](#megastructures)). Roads drawn by
 hand are the author's.
 
 A raised road is baked standing on piers: a slab under its surfaces and a pier down to the ground at most every `Piers`
@@ -626,8 +628,13 @@ ordered by path and then identity; slashes round a path do not count. A curve is
 it, straight segments as their two points, heights kept. A road read from a spline keeps the actor's `SourceId`, so
 renaming, moving or reshaping it keeps every block and lot that hangs off it; a copy of the actor is a new road (the id
 is not copied, and a copy that arrives with one is given its own when it registers -- of two that share one, the one
-made in this session gives way to the one loaded from disk). Two loaded from disk that share an id are an error
-(`DCT8004`) naming both. A road drawn in the text has no actor, so its source GUID is the 128-bit XXH3 of its name
+made in this session gives way to the one loaded from disk). Pasted, duplicated with Ctrl+D or an Alt drag (which copy
+and paste too) or duplicated alone by code, a road comes without the id. A copy of the whole map -- duplicated in the
+content browser, or saved under another name -- keeps every road's id, as play-in-editor does, so a city reads the same
+blocks and lots from the copy. Two loaded from disk that share an id are an error (`DCT8004`) naming both. A message
+names a spline by its outliner folder and label, and so does the name a city gives what it reads from one
+(`FDreamCityDefinition::DrawnNames`, `OuterRing (Xindu/Roads/OuterRing)`): never by the map it is in, which a copy of
+the map changes. A road drawn in the text has no actor, so its source GUID is the 128-bit XXH3 of its name
 (`DreamCity::Dct::InlineGuid`, `Boundary` for the boundary): renaming it is a new identity, as renaming any named
 declaration is.
 
@@ -729,8 +736,13 @@ back (`DreamCity.City.LevelEdits.ARoadDrawnAgainTakesTheOldOnesIdentity`).
   A building is never narrower than 5 m: its footprint holds a circle that wide, setbacks and coverage stopping short of
   less. A lot too small for its setbacks takes half of them, then a quarter, and one too small even for that is built to
   its lines -- or, narrower than 5 m itself, not built on at all, a sliver left by a raised road's clearance or a lot as
-  deep as its setbacks being no place for a building; what the building leaves of the lot stays open ground. A grammar's
-  own `setback()` comes on top.
+  deep as its setbacks being no place for a building; what the building leaves of the lot stays open ground. Nor is any
+  part of it narrower than 4 m (`DreamCity.Grammar.LeastPart`, cm; 0 for none): an arm of the lot its setbacks did not take
+  -- two of its edges running almost alongside each other, as where the lot is too small for all of them -- is cut away
+  before the grammar builds, opened off it (each edge moved in by half that and out again, back to its line), and is the
+  lot's open ground; said, `DCG5104` (info), with how much. Not where that would take more than a quarter of the
+  footprint -- a part joined by a neck is no arm -- nor a landmark's footprint, drawn by hand, nor a plaza's, a park's or
+  a square's ground. A grammar's own `setback()` comes on top.
 - **Grammar** is a name or a weighted set, `{ A: 3, B: 1 }`.
 - **Yard** is the yard grammar the ground round its buildings is dressed with, by name, or `none` (a patch that keeps none
   of its district's): every yard and way out of its lots, and the courtyards and spare land of its blocks ([Yards](#yards)).
@@ -884,7 +896,13 @@ its platforms by its stairs (`Transit.md`).
 The bake paves each from the building to the street line, 3 m wide for a garage and 1.5 m for a door, rising or falling
 from the building's foot to the sidewalk; across the sidewalk a driveway drops the kerb to the carriageway, the sidewalk
 lowered from its street line to a kerb 1 cm over the road the driveway's width, rising again over a 50 cm flare each side,
-the kerb's face left out there and following the flares down. What a street profile stands on the sidewalk across a
+the kerb's face left out there and following the flares down. So does each crossing where it meets a sidewalk, at a
+junction's mouth or between junctions: the kerb dropped across the crossing's width by a short ramp up into the sidewalk,
+1.2 m deep or 40% of the way to its street line where it is narrow -- the rest, where people walk along it, at its height
+-- a 50 cm flare each side, kept a flare
+off where the sidewalk ends at a junction, so that it meets the junction's corner at its height; one drop where a driveway
+already lowers it there, and none in a city with no kerb (`DreamCity.Streets.Crossings.ACrossingDropsTheKerbOfEachSidewalkItMeets`).
+What a street profile stands on the sidewalk across a
 driveway is left out, as on a stop's stretch of it, as the city settles its dressing ([Settling](#settling)); and each way stamps the field `Opening` with 1 over it (a driveway's from
 the street line to past the kerb, a path's up to just past the street line, a little wider than each), so a profile that
 reads `field.Opening.max` -- in a city that declares `field Opening = amount();` -- ends its rail or hedge clear of it
@@ -941,7 +959,11 @@ and one built on without a mass on its ground is its grammar's, all of it.
 The land of a block no lot holds (`FDreamCityLayout::OpenLand`) -- what `Inner = Courtyard` leaves, a scrap no lot took --
 is laid out too, where the block says a `Yard` -- a zone's over its centroid, else its district's (`FDreamCityOpenLand::Yard`)
 -- less the landings on it: a **courtyard** where it
-faces no street, shut in by the lots round it, **spare** land where it does.
+faces no street, shut in by the lots round it, **spare** land where it does, and a **gap** where it is a gap between lots
+too small or too narrow for either (`EDreamCityOpenLandWhy::Gap`; Layout.md, Lots), the buildings either side building
+their blind walls along it -- a piece of it most of which lies on one. A yard grammar dresses a gap from `GapYard`, and one
+with no `GapYard` leaves it bare; the library's lays gravel in it, and in one 80 cm across and 4 m long an air conditioner
+every few metres along one wall (`DreamCity.Library.Medieval.AGapBetweenLotsIsDressedAsAGap`).
 
 Every yard, way and piece of open land knows what lies across each of its edges, its edge parted where that changes, as a
 lot's edges do (`FDreamCityYard::Edges`): its category, what is across (`Neighbor`) and tags (`DreamCity::YardEdgeTags`).
@@ -954,7 +976,7 @@ lot's edges do (`FDreamCityYard::Edges`): its category, what is across (`Neighbo
 | a lot beside it: its building, a yard of it, a way of it | `Side` | `lot` and `building`, `yard`, `path` or `drive` | the lot |
 | another yard of the same lot | `Side` | `seam` | that yard |
 | a way of the same lot | `Side` | `path`, or `drive` | the way |
-| the block's courtyard or spare land | `Side` | `courtyard` or `spare` | it |
+| the block's courtyard, spare land or gap | `Side` | `courtyard`, `spare` or `gap` | it |
 | the city's edge, a town wall | `Side` | `boundary`, `wall` | none |
 
 On a line two lots share, one side builds what stands on it -- a fence, a hedge -- and its edge says `own`: the side whose
@@ -963,7 +985,7 @@ smaller identity, as a shared wall's owner is; a lot's yard against a block's op
 on its lot's line where it does not own it -- `Line when edge.lot && !edge.own -> nil` -- stands one fence, not two.
 
 Each starts at its outer edge, its scope's X along it (`Grammar.md`): the longest run of it along a street or open public
-ground; else along its lot's line; a courtyard at its longest edge; a way at its building, X across the way and Y out from
+ground; else along its lot's line; a courtyard and a gap at its longest edge; a way at its building, X across the way and Y out from
 the door. Its identity is its lot's and its place there, not its shape: `H(Lot, lot, "yard", cell, k)` for a lot's yard, by
 the cell it lies in -- 0 before the building, counted round counter-clockwise, 8 the building's own -- and its order there;
 `H(Lot, lot, "yard", "whole")` for a lot built on nowhere; `H(Lot, point, "way")` for a way, by the point its building's
@@ -1113,12 +1135,16 @@ is one building across several blocks and the streets between them, made of what
   city seed, "megastructure/Name"), until it lies 8 m in from the footprint's edge and half its width from every tower
   before it -- left out after 200 draws, which is said. Each draws its height from `Height` as a landmark does, and grows
   its tower's `Grammar` or the podium's.
-- Its stairs, `Name/stair/k`, ways on foot of the `Stairs` class on a level of their own above every other: along each
-  edge of the footprint that fronts a street -- one running along it on its outside, within 20 degrees, the edge within
-  2 m of its street line -- whose sidewalk holds the stair and 25 cm, every `Entrances` (60 m) starting half that in, a
-  stair beside the edge on the sidewalk, from the sidewalk up to the roof, two of run for each of height, and on 2 m onto
-  the roof. One that would run off the edge or within 3 m of another street's line is left out. People step from the
-  sidewalks onto them and from them onto the deck.
+- Its stairs, `Name/stair/k`, ways on foot of the `Stairs` class on a level of their own above every other, laid once
+  every street is -- those the `.dct` draws and those its districts' fills lay alike, a grid's round a megastructure built
+  across its blocks: along each edge of the footprint that fronts a street -- one running along it on its outside, within
+  20 degrees, the edge within 2 m of its street line -- whose sidewalk holds the stair and 25 cm, every `Entrances` (60 m)
+  starting half that in, a stair beside the edge on the sidewalk, from the sidewalk up to the roof, two of run for each of
+  height, and on 2 m onto the roof. One that would run off the edge or within 3 m of another street's line is left out.
+  People step from the sidewalks onto them and from them onto the deck. One whose `Stairs` lays none is said (`DCT5306`),
+  each edge long enough to climb beside with why it holds none: no street on its outside; how far the nearest one's line
+  lies off the edge, at what angle, and how wide its sidewalk is against what the stair needs; or that each of its stairs
+  would come within 3 m of another street.
 
 So a megastructure is entered from the streets through it and along it, and from its roof, a floor up, where its towers
 stand. Landmarks under and on one deck are not said to overlap.
@@ -1217,6 +1243,18 @@ and a table's `Territory` zone keeps the ground clear of everyone else's (`Dream
 `DreamCity.Life.Occupy.EachShopHoldsGroundBesideItsDoorAndNoTwoOverlap`). The report keeps each occupant's ground as it was
 settled (`FDreamCitySettleReport::Territories`).
 
+What the buildings laid is no dressing, and a building's grammar and the street's lay what they lay apart, the buildings'
+first, neither seeing the other's: a carton by a shop's front sees no bike the street stands there. So once the dressing is
+settled, each of the buildings' pieces to carry (`Kits.md`, carry) that stands in a piece of it as it stands now -- their
+slots' boxes meeting in plan, farther than `DreamCity::SettleTouch`, and from bottom to top -- or within
+`DreamCity::SettleDoorClear` (1.5 m) in plan of a door or an entry point any of the buildings marked, a storey up or down,
+is left out of its building, with what its rule said for settling it: one building's rule no more sees every door another
+marks, round a bend or next door, than the street's dressing. A piece's base is the face of its slot's box square to
+whichever of its scope's axes stands up -- Z in a street's profile, Y on a building's face. The dressing keeps all of it,
+and a decal, or a piece that takes no ground, keeps nothing out. What was left out so, of which lot, and the piece of
+dressing or the door it stood in the way of, is the report's too (`FDreamCitySettleReport::Carried`), counted in its line
+(`DreamCity.Settle.ABuildingsPieceToCarryStandingInTheStreetsDressingIsLeftOut`).
+
 What was left out, and why -- the zone, what is over the street, the piece it stood too near, the limit, the cap, its
 occupant's ground, the piece that took its place -- how
 many were kept and moved, which anchors stand in a zone and in which, and how many a zone left out, is the build's (`FDreamCityBuiltCity::Settled`, `FDreamCitySettleReport`), said once in the
@@ -1228,6 +1266,127 @@ The built-in table is the dressing as it always was: no classes and nothing kept
 stops', not the open ground's -- kept clear of every driveway and of the stretch each stop takes, and everything but the open
 ground's clear of what is over the street; each piece measured by its slot's box and each point where it is, whatever
 footprint its terminal gave. A piece tagged `decal` is a decal under it too (`DreamCity.Settle.ACityWithoutATableIsAsItWas`).
+
+### Streets and names
+
+A name belongs to a street -- the roads one name runs along, a road drawn by hand or a fill's line across its blocks (Layout.md,
+Named streets) -- and the city names its streets once their layout is built (`DreamCity::StreetNames::Name`,
+`DreamCityStreetNames.h`; `FDreamCityNamedStreet::Name`, where its name comes from `NameSource`, the table, stem and sequence
+number it was named from beside it). A city that names no table names none but those it writes, as it always did
+(`DreamCity.NamedStreets.Names.ACityOfNoTableNamesOnlyTheStreetsItTitles`). One that does, `Names = Harbour;`, a names
+table its imports hold (Grammar.md, Names tables), names each street of a class the table gives a format for, the same each
+time it is built; naming changes nothing of the layout but the names, and none of them is part of an identity
+(`DreamCity.NamedStreets.Names.ACityNamesEveryStreetFromItsTableTheSameEachTime`). A district may name its own, `Names =
+Market;` among its properties, and a preset too: a street is named from the table of the district it fronts most along -- its
+lots' front edges on it, summed by district -- else the city's, else its preset's
+(`DreamCity.NamedStreets.Names.ADistrictsTableStandsOverTheCitysAndTheCitysOverItsPresets`).
+
+What the city writes comes first: its `streets` block's names, then the `Title` of a road drawn by hand. No street the table
+names takes a name either gave (`DreamCity.NamedStreets.Names.WhatTheCityWritesComesFirst`). The rest are named in the order
+of their identities, each with its class's format: the stems of the table tried in an order its own identity draws, H(the
+street, "name", k), the first making a name no street before it has. Past every stem, a street takes the first again with a
+sequence number -- where its format has `{seq}`, there, else after the name, after a space where it ends in letters of a script
+that writes them -- and the city says how many streets of a table were told apart so (`DCT4003`, info). A format that names
+the street a street branches off, `{parent}`, or its number along it, `{n}`, is filled once the streets it can branch off
+are: the longest named street that one of its ends -- its start, then its end -- meets within a metre, and the number a door
+there would have along it, as that street numbers its doors (Addresses, below): `Lane = "{parent} Lane {n}";` names the lanes
+either side of Ash Road 105 m along it Ash Road Lane 21 and 22
+(`DreamCity.NamedStreets.Names.ALaneIsNamedByTheStreetItBranchesOffAndItsNumberAlongIt`). A street that branches off no
+named street, of such a format, has no name.
+
+So a street takes a name only from the streets after it: a street laid, or one gone, leaves every street before it in the
+order of their identities named as it was, and those after it named as they were unless one of them wanted the name it takes
+or gave up (`DreamCity.NamedStreets.Names.AStreetTakesANameOnlyFromTheStreetsAfterIt`). A city that would keep its names
+whatever is laid freezes them: `-run=DreamCityNames -City=@game/cities/Harbour` lists its streets, each with its class, name
+and where the name comes from, and with `-Freeze` writes the stem each street named from a table was named by into the city's
+`streets` block -- the only thing it writes, made at the city's end where it has none:
+
+```text
+streets {
+    street "DC:street:0123456789abcdef" { Name = "Harbour Road"; }
+    street "DC:street:fedcba9876543210" { Stem = "Yingqiao"; }
+}
+```
+
+A street given a `Name` is called so, whatever its table; one given a `Stem` is named from its table with that stem, before
+every street the block keeps none for, so a street laid later never takes its name
+(`DreamCity.NamedStreets.Names.FrozenStreetsKeepTheirNamesWhateverIsLaidBeforeThem`). A street the block already names,
+and one named with no stem, freezing leaves as it is; freezing a frozen city writes nothing.
+
+A `Names` that names no table the imports hold, or a grammar, a profile or a table of another kind, is an error at it
+(`DCT4000`); a format of the table for a class the city does not declare is said at the city's `Names` and never drawn
+(`DCT4005`, a warning). In the `streets` block a street the city has not is said and kept, naming nothing (`DCT4001`, a
+warning); a street written twice is an error (`DCT4002`), as is one given both a name and a stem, or neither, and one given a
+stem its table does not have or a class whose format takes none (`DCT4004`), which is then named from its table as if it
+were given nothing (`DreamCity.NamedStreets.Names.WhatIsWrongOfTheStreetsBlockIsSaid`). The asset keeps its streets with
+their names (`UDreamCityData::Streets`, below).
+
+A named street's name is on its plates: each of its parent edges with no title of its own is titled with it once the streets
+are named (`DreamCity::StreetNames::TitleParents`), so its name plates, its ways out and `road.titled` say it as they say a
+`Title` drawn by hand (Grammar.md, Name plates and Direction signs) -- in the city's own words, as every plate is written,
+whatever language the game is played in. An edge titled by hand keeps its title; a street of a class its table skips, or one
+of a city that names no table, has no name and so no plate it would not have had
+(`DreamCity.NamedStreets.Names.AStreetsNameIsOnItsPlatesAsATitleDrawnByHandIs`).
+
+A bus or tram stop the city gives no title is called by its streets as the names table of the street it stands on says
+(`Stops`, Grammar.md, Names tables; `DreamCity::StreetNames::NameStops`): `Cross` by the named street that meets its own at
+the junction of its street nearest it, within 150 m -- of two meeting there, the one of the smaller identity -- and `Along`
+by its street alone where none does, or where the table has no `Cross`. That is the title its line's timetables write; a
+stop the city titles keeps its title, and one on a street with no name, or whose table says nothing of stops, keeps its name,
+as it always did (`DreamCity.NamedStreets.Names.AStopTheCityGivesNoTitleIsCalledByItsStreetsAsTheTableSays`). A rail
+station the city gives no title (`station Name { ..., Title }`, Transit.md) is called as `Station` says, by the table of the
+district it stands in -- the district of the lot under it, else of the lot whose middle is nearest -- else the city's: by the
+district's `Title`, else by the named street nearest it (`FDreamCityStation::Title`;
+`DreamCity.NamedStreets.Names.ARailStationTheCityGivesNoTitleIsCalledByItsDistrictElseItsStreet`).
+
+### Addresses
+
+Every door of a city has an address, a street and a number, given once its doors meet their streets
+(`DreamCity::Addresses::Number`, `DreamCityAddresses.h`; `FDreamCityLayout::Addresses`). A street is numbered as the names
+table of the district it fronts most along says in its `Numbers` (Grammar.md, Names tables), else the city's, else 10 m a
+pair of numbers with the odd on its left (`FDreamCityNamedStreet::Numbering`). It is numbered from where it starts, its end
+nearer the city's origin; a city numbering its streets from elsewhere -- its station, say -- says so among its own
+properties, `AddressFrom = (120m, -40m);`, and each street starts at its end nearer that point instead, which changes no
+identity and no lot (`DreamCity.Addresses.From.ACityNumbersItsStreetsFromWhereItSays`). Anything but a point of two
+lengths, or an `AddressFrom` in a district, is an error (`DCT4007`, `DreamCity.Addresses.From.AnythingButAPointOfTheCitysIsSaid`).
+
+A door s along its street on the odd side is numbered 2 × floor(s / Step) + 1, on the even side + 2, so a lot laid or taken
+away leaves the other numbers as they were, with numbers between lots wider than a step that no door has
+(`DreamCity.Addresses.Numbers.ADoorIsNumberedByHowFarAlongItsStreetItIsOddOnOneSideEvenOnTheOther`,
+`DreamCity.Addresses.Numbers.ADoorTakenAwayLeavesTheOthersTheirNumbers`). Along each side, from where it starts, each lot's
+first door there -- its main door, where that is on it -- takes its number. Where a door before it has it, it takes the next
+on its side, where no door stands in that step itself; else it shares the last number given on its side: 12, then 12-1 and
+12-2. So the numbers never go back along a side, and a door laid or taken away moves no number but in its step and the one
+before (`DreamCity.Addresses.Numbers.ADoorInAStepADoorBeforeItHasTakesTheNextNumberNoDoorStandsAtElseSharesTheLast`). Four
+doors or more on one side sharing a number are said once for the street, a step too wide for its doors (`DCT4006`, a warning;
+`DreamCity.Addresses.Numbers.FourDoorsSharingANumberAreSaid`).
+
+A lot's doors are its doors for people -- a garage's way out is none -- in the order `DreamCity::DoorsOf` lists them: those
+meeting a street first, by the identity of the parent edge of the road each meets and along it the way it is drawn, then those
+meeting none, from the west; by where they are, not by their points' identities, so a grammar whose rules are put in another
+order lists them as before (`DreamCity.Addresses.Doors.ALotsDoorsAreOrderedByTheStreetTheyMeetAndWhereAlongIt`). What its
+shops' doors are listed in too. Its main door is the first opening into a shop, else into a home, else the first
+(`DreamCity.Addresses.Doors.ALotsMainDoorIsItsFirstShopsElseItsFirstHomesElseItsFirst`). Its other doors on a street take their
+own numbers where no door has them or stands at them, else its first's there, shared; on another street -- a corner lot's --
+that street's (`DreamCity.Addresses.Numbers.ACornerLotsDoorsAreNumberedOnEachStreetTheyMeet`). A lot with no door meeting a
+street is numbered where its front is, an inner lot along the pole it reaches its street by, and one reaching no street shares
+the number of the nearest lot that has one
+(`DreamCity.Addresses.Numbers.ALotWithNoDoorIsNumberedByItsFrontAndOneReachingNoStreetSharesItsNearest`). A door meeting no
+street has no address of its own. A lot's address (`FDreamCityLot::Address`) is its main door's, else its first door's that has
+one, else its own. An address's identity is H(Address, its lot, its door's place among the lot's doors, -1 for the lot's own);
+an address is a value, part of no identity, and numbering changes nothing of the layout.
+
+The asset keeps its streets, named and numbered (`UDreamCityData::Streets`), and its addresses (`Addresses`), sorted by street,
+then number, then sub; a city made before data version 49 keeps none, and says it lacks them
+(`DreamCity.Addresses.Data.TheBakeKeepsTheStreetsAndAddressesAndTheyReadBackAsWritten`,
+`DreamCity.Addresses.Data.ACityMadeBeforeHasNoneAndSaysItLacksThem`). C++ asks a baked city after them with `DreamCity::Address`:
+a lot's street and address (`StreetOf`, `AddressOf`), a street by its name (`FindStreet`), an address by its street, number and
+sub (`FindAddress`), the door it is (`DoorOf`, a connection, whose point finds the door's piece), the addresses along a street
+between two numbers (`AddressesAlong`), and a street's name and an address written as its street's `Numbers` write them
+(`StreetName`, `FormatAddress`): `Format = "{n} {street}";` writes 12 Main Road, `Sub = "{n}-{sub}";` 12-1 Main Road
+(`DreamCity.Addresses.Query.EachAddressIsFoundByItsLotItsStreetAndItsNumber`). The names are the city's own words. A
+building's grammar may put a plate by a door, which says the door's number as its street's `Numbers` write a plate
+(Grammar.md, [Door plates](Grammar.md#door-plates); [The atlas of plates](#the-atlas-of-plates)).
 
 ### Shops and brands
 
@@ -1244,15 +1403,22 @@ chain with no limit as often as it likes. A shop no brand is left for has none, 
 any sign is. A change to one shop changes no more than the shop after it, and only where it took the brand that one would
 have (`DreamCity.Signs.Brands.NeighboursAlongAStreetNeverShareABrand`, `DreamCity.Signs.Brands.AChainStandsNoMoreTimesThanItsLimit`).
 
+What a shop sells is its brand's category, or, where no brand was left for it, what it drew, the same draw
+(`DreamCity::Brands::CategoryOf`; `DreamCity.Signs.Brands.AShopSellsWhatItsBrandSellsOrWhatItDrew`): what its hours and its
+room (Rooms, below) go by. A shop is kept by its lot and which of the lot's shops it is (`FDreamCityShopId`, `DreamCityShop.h`)
+-- a lot has one, its 0th -- never by an index into a city's lists, which a bake again may number otherwise.
+
 A shop's lot says so to its grammar before its building grows: `lot.shops` 1, `lot.brand` its brand -- 1 for the table's
 first, 0 for none -- and `lot.sign_band`, how high over its ground its side of the street's signs stand, 3 to 4.5 m in
 10 cm steps, H(the side's identity), the same along the side, for its grammar to mark its signs on
 (`DreamCity.Signs.Brands.TheSignsOfAStreetSideShareOneBand`); what it is for is still its `Use`. Its windows lower than
 4.5 m are a shop's fronts (Kits.md, Lit windows), and a door of it opens into a shop unless its point says it opens into a
 home: what a door's point says first, then whether its lot has shops, then what its lot is for (Ways out, above). Its signs
-say its brand's word, in its brand's face and colour (Grammar.md, Signs). The library's towers mark a sign on the fascia
-of each front onto a street, over its middle, its machiya a signboard over each way in and its medieval houses one over each shop, each along the
-band, none higher than 9 m; the island's business district has shops of the library's town brands (`Brands.dcg`).
+say its brand's word, in its brand's face and colour (Grammar.md, Signs). The library's machiya mark a signboard over each
+way in and its medieval houses one over each shop, along the band; its towers a sign over the middle of each front onto a
+street on the fascia its shop fronts' kit pieces have, whatever the band -- its middle 4.35 m over their foot and a
+centimetre out of the fascia, which a band would stand it over or under and the fascia would hide -- none higher than 9 m;
+the island's business district has shops of the library's town brands (`Brands.dcg`), all in towers.
 
 A sign of no brand is written in the face its district gives, `SignFont`, else the city's, else Droid Sans Fallback: one of
 the engine's faces by name, as a brand's `Font`, or a font file of the project's or the plugin's, `SignFont =
@@ -1268,6 +1434,100 @@ A `Brands` that names no table the imports hold, or a grammar, a profile or a se
 warning), and the city's shops are of no brand; a table named as a district's, a landmark's or a wall's grammar is an error
 (`DCT2096`). What a district's `Shops` names that no brand of the table sells is said at it (`DCT2097`, a warning), and a
 chain's `Limit` the city's settle table does not declare at its `Brands` (`DCT2094`, a warning), which then holds nothing.
+
+#### Rooms
+
+Each shop has a room: the front of its ground floor, which its interior is furnished in when someone comes near
+(`DreamCity::Rooms`, `DreamCityRooms.h`). The bake cuts it from the floor its building's grammar marks with
+`interior("shop")` (Grammar.md, Interiors) -- or, where its grammar marks none, from its building's first footprint, as high
+as a shop's front, 4.5 m -- from its main door's face in, as deep as what it sells has it: a cafe, a bakery, a noodle shop or a
+bar 8 to 12 m; a convenience store, a grocer or a pharmacy 10 to 15 m; a bookshop or a florist 6 to 10 m; anything else 8 to
+12 m, the depth in its range drawn by the room's identity. A lot shallower than that is its room to its back. Its walls stand
+the grammar's `Wall` in from that (25 cm unless it says) -- but its front walls, those its shop's windows' glass or doors
+stand on, only 2 cm, just behind the facade -- the cut its back wall, with a door in the longest stretch of it for the staff,
+opening onto nothing, 60 cm in from the corner the wall's face runs to (`Grammar.md`, Room grammars) where the wall is long
+enough, else in its middle; a room its lot was too shallow to cut has that door in its wall deepest behind its front. Its
+main door is its lot's (`DreamCity::MainDoor`), which opens into a shop: no such door, no room; and its doors are that one
+and every other door of its shop on the walls the cut left, in front of its back wall -- a corner shop's door round the
+corner, where the room reaches it.
+
+Each wall is a front, its back -- the cut, or in a room too shallow to cut the wall its staff door is in -- or a side
+(`FDreamCityRoom::Walls`), and the room keeps the holes in them its lining leaves
+open (`FDreamCityRoom::Holes`): in its front walls each of its shop's windows' glass -- a piece of its shop's front whose kit
+slot says `window`, the glass its mesh's glass sections measure (`FDreamCityKitSlot::GlassMin`, `GlassMax`), else the whole
+piece -- and each of its doors, 2.4 m high and as wide as its way, its main door's first; in its back wall its staff door,
+1 m by 2.1 m. Kit facades are modelled open behind, so a room's lining is what is seen of its walls from inside: 2 cm thick
+behind its walls' lines, it meets a front's facade, and its holes the facade's glass and doors
+(`DreamCity.Interior.Rooms.ARoomLeavesItsShopsGlassAndDoorsOpen`).
+
+The bake furnishes each room with a room grammar of the city's (`Grammar.md`, Room grammars): the one named as what its shop
+sells -- `Cafe`, `Convenience` -- else its `GenericShop`, none where it has neither (`FDreamCityRoom::Grammar`); the
+library's are `@dreamcity/grammars/Interiors.dcg`, which the island imports. What a room is furnished with is grown when
+someone comes near, not baked: `DreamCity::Rooms::Grow` furnishes it from what the asset keeps, any thread, the same to the
+bit as often as it is grown, from the room and its shop's lot alone (`DreamCityFurnishing.h`).
+
+A room is H(Room, its lot, which of its shops), so the same while its lot is, whatever else of the city changes, and is cut
+from its lot's building and ways out alone (`DreamCity.Interior.Rooms.ARoomIsItsLotsAndTheBakeKeepsIt`). The asset keeps
+its outline inside its walls, its floor's height and its own, its doors as indices into the city's ways out, its staff
+door, what its shop sells, its walls and their holes and its room grammar (`UDreamCityData::Rooms`, `FDreamCityRoom`), data
+versions 56, 57 and 60 -- kept small, a city keeping thousands: each hole's place along its wall and over its floor in 2 mm
+steps as 16-bit numbers (`DreamCity::Rooms::HoleStep`), within a millimetre of where it was cut, which a lining 2 cm behind
+the glass does not show; its outline and staff door as floats, within a fiftieth of a millimetre near the world's middle;
+some 160 bytes a room besides (`DreamCity.Interior.Library.MarkingRoomsMovesNothingTheLibraryBuilds`). Rooms an asset kept
+before 60 are let go of as it is read, and it says it lacks them till baked again. Not its furniture, which grows
+near the player (`DreamCity.Interior.Rooms.AShopsRoomIsCutAsDeepAsWhatItSells`,
+`DreamCity.Interior.Rooms.AMarkedRoomIsItsFloorInsideItsWalls`). Shops whose grammars mark no room are said once, counting
+them, for a project to mark its grammars (`DCT4009`, an info; `DreamCity.Interior.Rooms.AShopWhoseGrammarMarksNoRoomIsGuessedAndSaid`).
+The library's towers, machiya and medieval houses mark theirs, so the island's tower shops have rooms of their ground floor
+4.1 m high. How a room is furnished, lit and shown near a player as the game runs is Runtime.md's (The shops' rooms).
+
+### Life
+
+A city says how it lives through its day in a `life` block, once, over the library's day (`Life.md`, The library's day):
+
+```
+life {
+    Hours = { Cafe: 8 .. 20, Noodles: (11 .. 14, 17 .. 22), Bar: 18 .. 2 };
+    Parking = { Home: (40%, 85%), Shop: (80%, 25%) };
+    routine Worker {
+        Share = 45%;
+        Jitter = 40min;
+        commute(7 .. 9, Office, Station);
+        work(9 .. 12);
+        lunch(12 .. 13, Cafe, Restaurant, Seats = "cafe");
+        work(13 .. 17.5);
+        commute(17.5 .. 19.5, Home);
+        night(19.5 .. 22, Bar, Share = 15%);
+        home(19.5 .. 7);
+    }
+    routine Staff { Share = 10%; staff(Before = 45min, After = 20min); }
+}
+```
+
+`Hours` gives the hours each category's shops keep: a span of hours, `7 .. 21`, or two, `(11 .. 14, 17 .. 22)`; one that
+shuts after midnight `18 .. 2`; half past is `.5`. `Parking` gives how full the parking beside each use's lots is by day and
+by night. A `routine` is a kind of person's day: how many of those living in the city keep it (`Share`), how far each strays
+from its hours (`Jitter`, up to two hours), and its stretches -- `home`, `commute`, `work`, `lunch`, `errand`, `leisure`,
+`night` and `wander` -- each its hours, where to (uses or categories by name), the seats it sits at (`Seats`), and, where
+only some of them do it, their `Share`; or `staff(...)`, a shop's staff, who keep their shop's hours. Each replaces the
+library's of the same name. A district takes its own hours, and its own shares of the routines:
+
+```
+district Old {
+    Hours = { Cafe: 9 .. 18 };
+    Routines = { Worker: 30%, Idler: 30% };
+}
+```
+
+What it cannot say: hours that are none, or more than two spans (`DCT3001`); what the block or a routine does not take
+(`DCT3000`); a category's hours, a use's parking or a routine given twice -- the later taken (`DCT3008`, a warning); parking
+not of two shares (`DCT3010`); a jitter over two hours (`DCT3007`, a warning, brought within); no such activity, or a stretch
+with no hours first (`DCT3005`); a day with hours nothing covers or two whole stretches at once (`DCT3004`, a warning); the
+routines' shares, with the library's, not the whole (`DCT3003`, a warning, each taken as its part); a staff routine with
+stretches of its own, which go unused (`DCT3011`, a warning); a district sharing a routine neither the city nor the library
+has (`DCT3009`); and, as it is built, hours the city gives a category none of its brands sells (`DCT3002`, a warning)
+(`DreamCity.Life.Shops.ALifeBlockWrittenWrongIsSaidSo`). The bake keeps the city's life over the library's
+(`UDreamCityData::Life`) and each shop's hours (`UDreamCityData::Shops`), data version 58.
 
 ### Adverts
 
@@ -1425,7 +1685,7 @@ with the project's content, as the city's asset does. The asset keeps the atlas'
 (`FDreamCityExpansion::Words`), so a lot grown again writes the quads the bake wrote. A lot whose signs or ads write words is
 baked again when the atlas changes. An asset baked before there were atlases keeps the triangles it was baked with, and grows
 them; and one whose `WordAtlas` is none or does not load grows its words as triangles too, in the materials they were given
--- at run time, in a level's PCG and into far cells alike (`UDreamCityData::GetExpansionToGrow`;
+-- at run time and in a level's PCG alike (`UDreamCityData::GetExpansionToGrow`;
 `DreamCity.Words.ACityWhoseAtlasIsGoneGrowsItsWordsAsTriangles`). Data version 42.
 
 **Words in a font file.** A brand's `Font`, a district's `SignFont` or an ad's text's may name a font file of the project's or
@@ -1454,12 +1714,88 @@ written, never where it lies on a machine (`FontFileOf`): a word's cell, a shape
   `DreamCity.Words.ADenseWordIsDrawnLessBold`).
 A city of no file face writes as it did, to the bit. Data version 47.
 
+#### The atlas of plates
+
+A city's door plates (Grammar.md, [Door plates](Grammar.md#door-plates)) are as many words as it has doors, each its own:
+they would crowd its signs' words out of its atlas of words. Every character they write along a line is drawn once instead,
+into an atlas of its own (`DreamCity::Words::LayPlates`, `DreamCityWords.h`; `FDreamCityBuiltCity::Plates`): each in the
+engine's default face, in a cell of 128 by 128 texels, as `ShapeSign` writes it alone there -- the middle of its advance and
+of the face's ascent and descent the cell's -- drawn from its outline as a word's cell is; a space has no cell, only its
+advance. They are sorted, the digits first, eight cells a row of an atlas 1024 wide, as high as holds them in steps of two,
+1024 at most: 64 characters, where a city's plates write some fifteen. A plate's characters are laid side by side by their
+own advances at the em a sign writes the whole line at, each a quad of its cell (`DreamCity::Words::PlateQuads`), every
+corner of a plate its one light. The characters 64 has no room for are said once, at the city's `Names` (`DCT4008`, a
+warning), and the plates with them written as triangles
+(`DreamCity.Addresses.Plates.AnAtlasOfPlatesHoldsSixtyFourCharactersAndSaysTheRest`). Plates are drawn in the city's own
+child of their material, `<asset>_Plates_<material>`, reading the atlas, `<asset>_Plates`, both kept beside its asset as its
+words' are -- drawn again only where what it is drawn from changed, taken away once the city uses them no longer
+(`UDreamCityData::PlateAtlas`, `FDreamCityExpansion::PlateGlyphs`, `PlateMaterials`). A lot grown at run time writes its
+plates from the same characters as the bake, to the bit; where the atlas is gone, or the city was baked into no package of
+its own, as triangles
+(`DreamCity.Addresses.Plates.ACitysAtlasOfPlatesIsKeptBesideItAndItsPlatesGrowAsTheBakeWroteThem`). A city of no plates
+writes as it did, to the bit; none is drawn where `DreamCity.WordAtlas` is false. Data version 54.
+
+#### Raised signs
+
+A sign whose rule says how far its letters stand out (`Raised`, Grammar.md, [Raised letters](Grammar.md#raised-letters))
+raises them where its lot does: a lot that advertises at Showcase ([Adverts](#adverts)), else where its district says
+`RaisedSigns = true;`, else where the city does -- a district's `RaisedSigns = false;` keeping its lots' letters flat in a city
+that raises them, but for those at Showcase (`DreamCity::RaisesSigns`; `FDreamCitySignWords::bRaised`). Anywhere else its
+letters lie flat, and a city none of whose lots raise any writes as it did, to the bit
+(`DreamCity.Signs.Raised.ASignSaysHowFarItsLettersStandOutAndACityOrDistrictWhereTheyDo`).
+
+A raised word is a mesh of its own (`DreamCity::Raised`, `DreamCityRaised.h`): its glyphs filled as the atlas fills them,
+outer rings round and holes the other way, each ring stepped in by its `Bevel` vertex for vertex where its strokes hold it
+-- a glyph whose strokes are too thin for it, its rings crossing or a hole coming out of its outline, left square at the
+edge (`DreamCity.Signs.Raised.AWordsBevelStepsInVertexForVertexWhereItsStrokesHoldIt`) -- its front within the bevel, the bevel a quarter round over to the face in its steps, its sides back to the face; open at
+the back, which stands on the sign. Its normals are smooth across an edge of less than 40 degrees and its vertices welded
+(`DreamCity.Signs.Raised.AWordIsExtrudedClosedButOnTheFaceItsFrontBevelledOver`). One mesh a word in its face, upright or
+along a line, and its look -- the bevel in ems, its depth for the bevel and its steps -- however big each sign writes it:
+each sign stands it on its face where its flat words would lie, scaled to the em the sign writes at, `Raised` out of it,
+facing the way the point faces. Its meshes are kept beside the city's asset as `<asset>_Raised_<fingerprint>`, of no
+Nanite, collision or distance field: each made once, again only where what it is made from changed, taken away once the city
+uses it no longer (`FDreamCityExpansion::RaisedWords`; `DreamCity.Signs.Raised.ACitysRaisedWordsAreMadeOnceBesideItAndAgainOnlyWhenTheyChange`).
+The bake, the Expand Building node and a lot grown at run time stand them alike, among the building's pieces
+(`DreamCity.Signs.Raised.ARaisedSignStandsItsWordsMeshOnItsFaceNearAsTheBakeAndAGrownLotDo`).
+
+Its letters are drawn in `MI_RaisedNeon`, of a master of its own (`M_DreamCityRaised`), painted and lit at night in its
+instance's tint -- its brand's colour, else its district's `SignInk`, else white -- casting no light of their own and
+colliding with nothing. They are drawn within 40 m of the camera alone (`DreamCity::RaisedNear`), their pieces gathered apart
+from those drawn at any distance (`FDreamCityInstanceGroup::CullDistance`); the sign's quad, as a flat sign's, in the city's
+child of its material that draws only farther off, `<asset>_Words_<material>_Near`. Over the last 5 m (`RaisedFade`) the one
+hands over to the other pixel by pixel: the camera's distance from each pixel, the same to both, dithered the two ways, so each
+pixel is kept by the letters or by the quad, and the sign neither thins nor doubles as the camera crosses it
+(`DreamCity.Signs.Raised.RaisedLettersFadeOutNearTheirCullDistanceAndTheirQuadsIn`). The island's business district
+advertises at Showcase and its towers raise their fascia's signs: 16 words on 67 signs, within 40 m of any one some 21
+thousand vertices of 8 meshes at most. Data version 55.
+
 #### Localization
 
 A city's words a localization translates are listed for one to take up, in the list DreamLoc reads (its design, Extraction
 lists; `DreamCity::Loc`, `DreamCityLoc.h`): each brand's `Word`, its key `brand.<table>.<brand>`, and each of an ad's texts
 that writes lines of its own, `<table>.<the ad's Id, else its brand>.<text>`, its lines one string apart at each `\n`, with its
-brand, its picture's shape, its box and whether it is upright (`DreamCity.Loc.ACitysBrandsAndAdTextsAreWrittenForDreamLoc`). A
+brand, its picture's shape, its box and whether it is upright (`DreamCity.Loc.ACitysBrandsAndAdTextsAreWrittenForDreamLoc`). Of a
+names table ([Streets and names](#streets-and-names)), the parts its streets are named of, never a name whole: each stem,
+`names.<table>.stem.<stem>`, of the kind `street-stem`, with the classes the table names; each class's format,
+`names.<table>.format.<class>`, its doors' address and a number shared, `names.<table>.number` and `.sub`, of the kind
+`street-format`; how it calls stops and stations, `names.<table>.stop.cross`, `.stop.along` and `.stop.station`, of the kind
+`place-format` -- each with what it fills, so a translator writes `{stem} Street` as the language would
+(`DreamCity.Loc.ANamesTablesStemsAndFormatsAreWrittenForDreamLoc`). A city laid otherwise, its streets named again, needs nothing
+translated anew: a thousand streets named from thirty stems and three formats are thirty-three strings. A city's own words are
+in its .dct's list, written when it is baked into a package of its own (its streets are known once it is laid out): each street
+it names itself -- its `streets` block's `Name`, a road drawn by hand's `Title` -- `street.<the street's identity>`, of the kind
+`street`, with its class, its anchor edge and whether it is drawn by hand; each district's, landmark's, line's, stop's and
+station's `Title`, `district.<name>`, `landmark.<name>`, `line.<line>`, `stop.<line>.<stop>`, `station.<name>`, of the kind
+`place`. A street's key is its identity, which moves when its anchor does: a street whose key the list written before has not,
+one of whose edges a street gone since was known by there, is said renamed from that one's key (`renamedFrom`), so its
+translations follow it (`DreamCity.Loc.ACitysOwnWordsAreWrittenForDreamLocByKeysThatStand`). At run time a street's name is
+written in the game's language by those keys (`DreamCity::Address::StreetName`): one the city writes, its own words by
+`street.<its identity>` in its file's namespace; one a table names, the table's format for its class filled with the table's
+stem, the street it branches off and its number, each by its key in the table's namespace -- the asset keeps each street's
+parts for that (`FDreamCityNamedStreet::TextSpace`, `Format`, `StemText`, `Branch`, `BranchNumber`; data version 53) -- and an
+address its table's number format filled with it (`FormatAddress`). Untranslated, they are the city's own words; a city made
+before writes its names as they are (`DreamCity.Addresses.Text.AStreetsNameAndAnAddressAreWrittenInTheGamesLanguage`). The
+plates on its streets are not: what is drawn into a mesh is written in the city's own words, whatever the game's language. A
 .dcg's list is `Intermediate/DLoc/extract/DreamCity/<its path>.json` of the project, its namespace `DCity/<its base name>` --
 of the plugin's own `Library`, the plugin's, and saying `"root": "Plugin.DreamCity"` -- written when a city that imports it is
 baked into a package of its own, and only where it says something else; `-run=DreamCityLocExtract` writes the lists of every
@@ -1648,6 +1984,8 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT2104 | words of the city's signs and ads its atlas of words has no room for, written as triangles, said once naming them (warning; project build) |
 | | | DCT2105 | a preset of the city's own, imported from anywhere but the library, hides the library's of its name: `Preset` takes the city's own (info; project compile) |
 | | | DCT2106 | words of the city's signs and ads in a font file that cannot be written: a character the face lacks, no room in the atlas, an upright word too long for a cell; said once naming each (error; project build) |
+| | | DCT4008 | characters of the city's door plates its atlas of plates has no room for, the plates with them written as triangles, said once at its `Names` naming them (warning; project build) |
+| | | DCT4009 | shops whose buildings' grammars mark no room with `interior()`, each room cut from its building's footprint, said once counting them (info; project build) |
 | DCT2002 | name declared twice | DCT8001 | no spline at the path, or nothing to read splines from |
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |
 | DCT2004 | unknown property, declaration or argument | DCT8004 | two splines share one identity |

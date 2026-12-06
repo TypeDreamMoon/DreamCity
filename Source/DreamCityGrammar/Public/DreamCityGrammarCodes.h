@@ -73,4 +73,44 @@ namespace DreamCity::GrammarCodes
 	inline const TCHAR* const WalkTooNarrow = TEXT("DCG5071");
 	/** Two ads of an adverts table whose texts are known to a localization by one key: of one brand, neither given an Id. */
 	inline const TCHAR* const AdTextKeyShared = TEXT("DCG5072");
+	/** A point laid Every so far along a box shorter than that: none is laid there. A warning. */
+	inline const TCHAR* const EveryTooShort = TEXT("DCG5080");
+
+	// Names tables (City.md, Streets and names).
+	/** A names table with no Stems, or an empty set of them. */
+	inline const TCHAR* const NamesWithoutStems = TEXT("DCG5090");
+	/** A format of a names table with a {placeholder} it does not know. */
+	inline const TCHAR* const NamesUnknownPlaceholder = TEXT("DCG5091");
+	/** A stem given twice in one names table: the second is not drawn. A warning. */
+	inline const TCHAR* const NamesStemTwice = TEXT("DCG5092");
+	/** A names table's Numbers saying Odd or Step wrongly. */
+	inline const TCHAR* const NamesNumbersWrong = TEXT("DCG5093");
+
+	// Raised signs (Grammar.md, Signs; City.md, Raised signs).
+	/** Raised or Bevel on a point that writes no words -- anything but a point("sign") -- or a Bevel with no Raised. */
+	inline const TCHAR* const RaisedNotOnSign = TEXT("DCG5094");
+	/** Raised other than a length from 0.5 cm to 30 cm, or a Bevel other than a length more than none, with from 1 to 4 steps. */
+	inline const TCHAR* const RaisedOutOfRange = TEXT("DCG5095");
+	/** A Bevel wider than its letters are raised. */
+	inline const TCHAR* const BevelTooDeep = TEXT("DCG5096");
+
+	// Interiors (Grammar.md, Interiors; City.md, Rooms).
+	/** interior() on a scope that is not level -- a side face, a line: no room is kept (warning). */
+	inline const TCHAR* const InteriorNotLevel = TEXT("DCG5097");
+	/** interior() whose kind is no word, or a Height other than a length from 2 m to 10 m, or a Wall other than one up to 1 m. */
+	inline const TCHAR* const InteriorOutOfRange = TEXT("DCG5098");
+	/** A second room of one kind on one lot's building: the first is kept (warning). */
+	inline const TCHAR* const InteriorTwice = TEXT("DCG5099");
+	// Room grammars (Grammar.md, Room grammars).
+	/** room.* read in a grammar that furnishes no room (error). */
+	inline const TCHAR* const RoomValueOutside = TEXT("DCG5100");
+	/** A room grammar with no Room to start from: no room is furnished by it (error). */
+	inline const TCHAR* const RoomNoStart = TEXT("DCG5101");
+	/** lining or keep in a grammar that furnishes no room (error). */
+	inline const TCHAR* const RoomOnlyOutside = TEXT("DCG5102");
+	/** keep's Door or Aisle other than a length up to 5 m (error written, clamped and said read). */
+	inline const TCHAR* const KeepOutOfRange = TEXT("DCG5103");
+	/** A footprint's parts narrower than the least a building is built across, cut away before its grammar builds: an arm
+	 *  of the lot that its setbacks did not take (info, with how much). */
+	inline const TCHAR* const NarrowPartCut = TEXT("DCG5104");
 }

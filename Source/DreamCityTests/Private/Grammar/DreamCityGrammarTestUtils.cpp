@@ -482,6 +482,27 @@ namespace DreamCityTests::Grammar
 					<< TEXT(", \"x\": ") << Vector(Point.Transform.GetUnitAxis(EAxis::X)) << TEXT("}");
 			}
 		}
+		// And only one that marks rooms has its rooms.
+		if (!Output.Rooms.IsEmpty())
+		{
+			Json << TEXT("\n  ],\n  \"rooms\": [");
+			for (int32 Index = 0; Index < Output.Rooms.Num(); ++Index)
+			{
+				const FDreamCityGrammarRoom& Room = Output.Rooms[Index];
+				Json << (Index == 0 ? TEXT("\n    ") : TEXT(",\n    "))
+					<< TEXT("{\"kind\": ") << Quoted(Room.Kind.ToString())
+					<< TEXT(", \"scope\": ") << Quoted(Room.Scope.ToString())
+					<< TEXT(", \"base\": ") << Number(Room.Base)
+					<< TEXT(", \"height\": ") << Number(Room.Height)
+					<< TEXT(", \"wall\": ") << Number(Room.Wall)
+					<< TEXT(", \"polygon\": [");
+				for (int32 Point = 0; Point < Room.Polygon.Num(); ++Point)
+				{
+					Json << (Point == 0 ? TEXT("") : TEXT(", ")) << Vector(FVector(Room.Polygon[Point], 0.0));
+				}
+				Json << TEXT("]}");
+			}
+		}
 		Json << TEXT("\n  ],\n  \"diagnostics\": [");
 		for (int32 Index = 0; Index < Output.Diagnostics.Num(); ++Index)
 		{

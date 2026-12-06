@@ -3,12 +3,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "AI/NavigationModifier.h"
 #include "NavAreas/NavArea.h"
-#include "NavRelevantComponent.h"
+#include "NavFilters/NavigationQueryFilter.h"
 #include "DreamCityNavigation.generated.h"
 
-class UDreamCityData;
+// The navigation areas a city's cells mark (Navigation.md, What each part is): the cells' marks are DreamCityElements'
+// (DreamCityNavMarks.h), the areas they mark with this module's, given them as it starts. And the doorways' areas and the
+// filters a way is found with through them (Navigation.md, Doors).
 
 /** A road's carriageway on the navigation mesh: walked, and dearly, so that a way over the city keeps to its sidewalks,
  *  crossings, plazas and parks unless the road is far the shorter. */
@@ -31,46 +32,96 @@ public:
 	UDreamCityNavAreaCrossing();
 };
 
-/**
- * A city on the navigation mesh: its carriageways and crossings marked on whatever navigation mesh the world builds over the
- * city -- its ground, streets and buildings, which the mesh is built on as on any other collision -- the roads dear, the
- * crossings as the sidewalks, so that a way found over it keeps off the roads: a crowd's way back to the walkways, a game's
- * own characters'. Add it to a city's actor, or to any actor with City set; the world builds the mesh where its navigation
- * bounds say, as ever.
- */
-UCLASS(ClassGroup = (DreamCity), meta = (BlueprintSpawnableComponent, DisplayName = "Dream City Navigation"))
-class DREAMCITYAGENTS_API UDreamCityNavigationComponent : public UNavRelevantComponent
+/** A lift's link from one floor of ways to another: as far as it goes, and a wait to get in, as the walk graph counts a lift
+ *  (FDreamCityWalkGraph::LiftWait) -- taken where it saves a long way round, not before the stairs beside it. */
+UCLASS(Config = Engine)
+class DREAMCITYAGENTS_API UDreamCityNavAreaLift : public UNavArea
 {
 	GENERATED_BODY()
 
 public:
-	UDreamCityNavigationComponent();
-
-	/** The baked city; none, the city of the actor it is on. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
-	TObjectPtr<UDreamCityData> City;
-
-	/** What its carriageways -- bus lanes too -- and its crossings are on the navigation mesh. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Navigation")
-	TSubclassOf<UNavArea> RoadArea;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Navigation")
-	TSubclassOf<UNavArea> CrossingArea;
-
-	/** How far above and below its surfaces it marks the mesh, cm. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Navigation", meta = (Units = "cm", ClampMin = "1"))
-	float Reach = 100.0f;
-
-	UDreamCityData* SourceCity() const;
-
-	/** What it marks: a modifier for each triangle of its carriageways, of RoadArea, then for each of its crossings, of
-	 *  CrossingArea over what the road marked. As the navigation mesh is given it (GetNavigationData). */
-	void GatherAreas(TArray<FAreaNavModifier>& Out) const;
-
-	/** Tells the navigation mesh again: of a city baked anew, or another set. */
-	UFUNCTION(BlueprintCallable, Category = "Dream City|Navigation")
-	void Refresh();
-
-	virtual void GetNavigationData(FNavigationRelevantData& Data) const override;
-	virtual void CalcAndCacheBounds() const override;
+	UDreamCityNavAreaLift();
 };
+
+/** A doorway whose door stands shut and opens to whoever comes (EDreamCityDoorAccess::Open): walked as the ground, and a
+ *  moment to open it. An open door's doorway is marked nothing. */
+UCLASS(Config = Engine)
+class DREAMCITYAGENTS_API UDreamCityNavAreaDoor : public UNavArea
+{
+	GENERATED_BODY()
+
+public:
+	UDreamCityNavAreaDoor();
+};
+
+/** A doorway whose door is locked (EDreamCityDoorAccess::Locked): no way for the public (UDreamCityNavFilterPublic), a door
+ *  like any other for whoever has its key (UDreamCityNavFilterKeyholder). Asked with no filter, it costs LockedCost a
+ *  centimetre: gone through only where there is no other way. A door not ready yet (NotReady) marks its doorway with the
+ *  engine's null area: no way at all. */
+UCLASS(Config = Engine)
+class DREAMCITYAGENTS_API UDreamCityNavAreaDoorLocked : public UNavArea
+{
+	GENERATED_BODY()
+
+public:
+	UDreamCityNavAreaDoorLocked();
+
+	static constexpr float LockedCost = 1000.0f;
+};
+
+/** How the public finds its way: through no locked door. What a city's crowd asks with but for those with keys. */
+UCLASS()
+class DREAMCITYAGENTS_API UDreamCityNavFilterPublic : public UNavigationQueryFilter
+{
+	GENERATED_BODY()
+
+public:
+	UDreamCityNavFilterPublic();
+};
+
+/** How whoever has the keys finds their way -- a shop's staff, someone let into a lot locked round them: through a locked
+ *  door as through one that opens. */
+UCLASS()
+class DREAMCITYAGENTS_API UDreamCityNavFilterKeyholder : public UNavigationQueryFilter
+{
+	GENERATED_BODY()
+
+public:
+	UDreamCityNavFilterKeyholder();
+};
+
+namespace DreamCity::Navigation
+{
+	/** How many nodes a search of the crowd's may open: its ways are short -- back to a walkway, no further than its reach
+	 *  -- and a search for where it cannot reach opens every node it may, on the game thread: some 0.8 ms at this, where a
+	 *  game's own characters' searches may open the mesh's whole (SearchNodes, Navigation.md). */
+	inline constexpr int32 CrowdSearchNodes = 4096;
+}
+
+/** The public's filter as the crowd asks with it: no more than CrowdSearchNodes opened. */
+UCLASS()
+class DREAMCITYAGENTS_API UDreamCityNavFilterCrowdPublic : public UDreamCityNavFilterPublic
+{
+	GENERATED_BODY()
+
+public:
+	virtual void InitializeFilter(const ANavigationData& NavData, const UObject* Querier, FNavigationQueryFilter& Filter) const override;
+};
+
+/** A keyholder's filter as the crowd asks with it: no more than CrowdSearchNodes opened. */
+UCLASS()
+class DREAMCITYAGENTS_API UDreamCityNavFilterCrowdKeyholder : public UDreamCityNavFilterKeyholder
+{
+	GENERATED_BODY()
+
+public:
+	virtual void InitializeFilter(const ANavigationData& NavData, const UObject* Querier, FNavigationQueryFilter& Filter) const override;
+};
+
+namespace DreamCity::Navigation
+{
+	/** The filter to find a way with: a keyholder's, or the public's. What everything that asks the navigation for a city's
+	 *  people picks by -- an AI controller lent one of them, a MoveTo; and, bCrowd, the crowd's own short searches, which
+	 *  open no more than CrowdSearchNodes. */
+	DREAMCITYAGENTS_API TSubclassOf<UNavigationQueryFilter> FilterFor(bool bKeyholder, bool bCrowd = false);
+}

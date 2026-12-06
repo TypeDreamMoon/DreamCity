@@ -1,0 +1,21 @@
+// A street sweeper (Traffic.md, Duties): early in the morning and late at night it keeps to the lane by the kerb, 40 cm over
+// to it, at 10 km/h, its lamps on, turning onto the lane swept longest ago; with Lanes swept, or its hours over, it drives back
+// to the works and is gone.
+StateTree(Name="Behaviours/Duties/ST_Sweeper", Root="Plugin.DreamCity", Schema=Vehicle)
+{
+    Parameters = { int32 Lanes = 60; }
+
+    State Root {
+        -> Root
+
+        State Sweeping {
+            if (Hour(4, 7) or Hour(22, 24)) and not Swept(Params.Lanes)
+            do Drive(MaxSpeed = 10, Side = 40, KerbLane = true), TurnRule(Sweep), Beacon, Wait(60)
+        }
+        State Back {
+            do DriveTo(Industry, Park = true)
+            -> Gone
+        }
+        State Gone { do Leave }
+    }
+}

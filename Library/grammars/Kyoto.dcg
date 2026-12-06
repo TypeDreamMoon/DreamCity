@@ -8,7 +8,10 @@ grammar Kyoto(Kit = "@dreamcity/kits/Kyoto_A", Modulus = 91cm)
     // Whole storeys, the nearest number of them to the lot's height and at least the shop and one above it, so the
     // floors fill the facade.
     Lot  -> setback(Street = 0m, Sides = 0.9m, Rear = 2m) extrude(FloorH * max(2, round(lot.height / FloorH))) Mass
-    Mass -> comp(Faces) { Front: Facade  Side: Plaster  Back: Rear  Top: RoofBase }
+    Mass -> comp(Faces) { Front: Facade  Side: Plaster  Back: Rear  Top: RoofBase  Bottom: Room }
+    // Where the lot has shops, the storey of the shop is their room (City.md, Rooms).
+    Room when lot.shops > 0 -> interior("shop", Height = FloorH)
+    Room -> nil
 
     // A front too narrow for a shop's door between its posts is plastered; one too narrow for a shoji beside the
     // door widens the door to meet the posts.
@@ -30,11 +33,18 @@ grammar Kyoto(Kit = "@dreamcity/kits/Kyoto_A", Modulus = 91cm)
     // The noren hangs in the house's way out (City.md, Ways out), and the garage's lattice door in the way its car drives
     // out by.
     Post(Size = auto)              -> mesh(Kit.Post)
-    Noren(Size = Kit.NorenDoor.Size.x) -> NorenDoor Way ShopLight ShopSign
-    WideNoren(Size = Kit.NorenDoor.Size.x, Scalable) -> WideDoor Way ShopLight ShopSign
+    Noren(Size = Kit.NorenDoor.Size.x) -> NorenDoor Way ShopLight ShopSign DoorPlate Shutter
+    WideNoren(Size = Kit.NorenDoor.Size.x, Scalable) -> WideDoor Way ShopLight ShopSign DoorPlate Shutter
+    // Where the lot has shops, a roller shutter over the doorway, down while the shop is shut (Life.md, Shutters).
+    Shutter when lot.shops > 0     -> split(Y) "[ShutterPane][ShutterAbove]"
+    Shutter                        -> nil
+    ShutterPane(Size = 2.4m)       -> mesh(Kit.Shutter, Fit = Stretch, Shown = Closed)
+    ShutterAbove(Size = 1m, Scalable) -> nil
     NorenDoor                      -> mesh(Kit.NorenDoor)
     WideDoor                       -> mesh(Kit.NorenDoor, Fit = Stretch)
     Way                            -> point("door")
+    // Its number on a plate on the post beside it, as its street numbers its doors (City.md, Addresses).
+    DoorPlate                      -> point("number", Size = (24cm, 14cm), Offset = (scope.size.x / 2 + 12cm, 165cm, 10cm))
     // A light under the eaves over the shop's way in at night (Runtime.md, By night); and where the lot has shops their
     // signboard over it, along its side of the street's band (City.md, Shops and brands).
     ShopLight                      -> point("light", Offset = (0, FloorH - 40cm, 70cm))
@@ -45,11 +55,16 @@ grammar Kyoto(Kit = "@dreamcity/kits/Kyoto_A", Modulus = 91cm)
     Drive                          -> point("drive")
     Shoji(Size = auto, Scalable)   -> mesh(Kit.ShojiPanel, Fit = Stretch)
     Lattice(Size = auto, Scalable) -> mesh(Kit.KoshiWindow, Fit = Stretch)
+    // A wall along a gap between lots is the house's own, plaster with a downpipe at each end.
+    Plaster when edge.gap && scope.size.x >= 1m -> split(X) "[Downpipe][GapPlaster][Downpipe]"
     Plaster                        -> poly(Material = "/DreamCity/Kits/Materials/MI_Plaster")
+    GapPlaster(Size = 50cm, Scalable) -> poly(Material = "/DreamCity/Kits/Materials/MI_Plaster")
+    Downpipe(Size = Kit.Downpipe.Size.x) -> GapPlaster DownpipeMesh
+    DownpipeMesh                   -> mesh(Kit.Downpipe, Fit = Stretch)
 
-    // The back is plaster with a sliding door in the middle of its ground storey, onto the garden behind; one too narrow
-    // for the door and plaster either side, too low for a storey, or in the air, is plaster.
-    Rear when scope.size.x < 2.06m || scope.size.y < FloorH || lot.over > 0 || scope.elevation > 50cm -> Plaster
+    // The back is plaster with a sliding door in the middle of its ground storey, onto the garden behind; one along a gap
+    // between lots, too narrow for the door and plaster either side, too low for a storey, or in the air, is plaster.
+    Rear when edge.gap || scope.size.x < 2.06m || scope.size.y < FloorH || lot.over > 0 || scope.elevation > 50cm -> Plaster
     Rear -> split(Y) "[RearFloor][RearUpper]"
     RearFloor(Size = FloorH)       -> split(X) "[RearWall][BackDoor][RearWall]"
     RearUpper(Size = 1m, Scalable) -> Plaster

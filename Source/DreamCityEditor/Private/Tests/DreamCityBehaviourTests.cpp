@@ -16,7 +16,9 @@
 #include "DreamCityData.h"
 #include "DreamCityLaneGraph.h"
 #include "DreamCityPerson.h"
+#include "DreamCityLife.h"
 #include "DreamCityPersonBehaviour.h"
+#include "DreamCityPlaces.h"
 #include "DreamCityProject.h"
 #include "DreamCityTrafficComponent.h"
 #include "DreamCityTrainBehaviour.h"
@@ -761,6 +763,108 @@ bool FDreamCityBehaviourGoToTest::RunTest(const FString& Parameters)
 	Crowd->GetBrains()->ForEach([&Waiting](const FDreamCityBrain& Brain) { Waiting += Brain.Mind.Arrivals > 0 ? 1 : 0; });
 	TestTrue(FString::Printf(TEXT("people sent to a park come there, and their behaviours see them come: %d told, %d seen"), Came, Waiting), Came > 0 && Waiting > 0);
 	TestTrue(FString::Printf(TEXT("vehicles sent to a shop come there: %d"), Drove), Drove > 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBehaviourFollowRoutineTest, "DreamCity.Behaviour.Places.SomeoneFollowingTheirRoutineGoesWhereItHasThemNotWhereTheirBehaviourSends",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBehaviourFollowRoutineTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(Bake(*this, UsesText));
+	// The city's people all out to the shops all day (Life.md, Routines): its only routine, none of the library's.
+	FDreamCityLife& Life = City->Life;
+	Life.Routines.Reset();
+	FDreamCityRoutine& Routine = Life.Routines.AddDefaulted_GetRef();
+	Routine.Name = TEXT("Shopper");
+	Routine.Share = 1.0f;
+	FDreamCityRoutineStep& Step = Routine.Day.AddDefaulted_GetRef();
+	Step.Activity = EDreamCityActivity::Errand;
+	Step.From = 0.0f;
+	Step.To = 24.0f;
+	Step.Goals.Add(TEXT("Shop"));
+	// Sent to a park by their behaviour; and the same, following their routine as they go.
+	const auto Tree = [](const bool bFollow)
+	{
+		return Make(UDreamCityPersonSchema::StaticClass(), [bFollow](UStateTreeEditorData&, UStateTreeState& Root)
+		{
+			UStateTreeState& Going = Root.AddChildState(TEXT("Going"));
+			Going.AddTask<FDreamCityGoToTask>().GetInstanceData().Goal = TEXT("Park");
+			if (bFollow)
+			{
+				Going.AddTask<FDreamCityFollowRoutineTask>();
+			}
+		});
+	};
+	const FMade ToPark = Tree(false);
+	const FMade Following = Tree(true);
+	if (!TestTrue(FString::Printf(TEXT("the behaviours compile: %s%s"), *ToPark.Said, *Following.Said), ToPark.bCompiled && Following.bCompiled))
+	{
+		return true;
+	}
+	struct FCount
+	{
+		int32 ToPark = 0;
+		int32 ToShop = 0;
+		int32 People = 0;
+	};
+	const auto Run = [&City](const UStateTree* Behaviour)
+	{
+		FCount Out;
+		UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+		ON_SCOPE_EXIT { World->DestroyWorld(false); };
+		AActor* Holder = World->SpawnActor<AActor>();
+		UDreamCityCrowdComponent* Crowd = NewObject<UDreamCityCrowdComponent>(Holder);
+		Crowd->City = City.Get();
+		Crowd->bActors = false;
+		Crowd->MaxPeople = 60;
+		Crowd->Behaviour.SetStateTree(const_cast<UStateTree*>(Behaviour));
+		Crowd->SetViewers({ ViewerAt(FVector(0.0, 0.0, 1000.0)) });
+		Holder->SetRootComponent(Crowd);
+		Crowd->RegisterComponent();
+		UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(Crowd);
+		if (!Agents)
+		{
+			return Out;
+		}
+		for (int32 Frame = 0; Frame < 600; ++Frame)
+		{
+			Crowd->TickComponent(0.1f, LEVELTICK_All, nullptr);
+		}
+		// Where each is on their way to: a park's way in, a shop's.
+		const FDreamCityPlaces* Places = Crowd->GetPlaces();
+		if (!Places)
+		{
+			return Out;
+		}
+		const auto Bound = [Places](const FName Goal, const FDreamCityPerson& Person)
+		{
+			for (const int32 Place : Places->OfGoal(Goal))
+			{
+				const FDreamCityPlace& At = Places->GetPlaces()[Place];
+				if (At.WalkEdge == Person.GoalEdge && FMath::Abs(At.WalkDistance - Person.GoalDistance) < 1.0)
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+		Crowd->GetSim()->GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+		{
+			if (Person.GoalEdge != INDEX_NONE)
+			{
+				Out.ToPark += Bound(TEXT("Park"), Person) ? 1 : 0;
+				Out.ToShop += Bound(TEXT("Shop"), Person) ? 1 : 0;
+			}
+		});
+		Out.People = Crowd->NumPeople();
+		return Out;
+	};
+	const FCount Parked = Run(ToPark.Tree.Get());
+	TestTrue(FString::Printf(TEXT("sent to a park by their behaviour, on their way there: %d of %d (%d to a shop)"), Parked.ToPark, Parked.People, Parked.ToShop), Parked.People > 20 && Parked.ToPark > Parked.People / 2 && Parked.ToShop == 0);
+	const FCount Followed = Run(Following.Tree.Get());
+	TestTrue(FString::Printf(TEXT("following their routine, on their way to the shops: %d of %d"), Followed.ToShop, Followed.People), Followed.People > 20 && Followed.ToShop > Followed.People / 2);
+	TestEqual(TEXT("and none to the park their behaviour sends them to"), Followed.ToPark, 0);
 	return true;
 }
 

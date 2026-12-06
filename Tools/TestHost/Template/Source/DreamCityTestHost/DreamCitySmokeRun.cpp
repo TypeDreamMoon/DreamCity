@@ -16,6 +16,7 @@
 #include "HAL/PlatformMemory.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
@@ -119,6 +120,31 @@ void UDreamCitySmokeRun::OnWorldBeginPlay(UWorld& InWorld)
 		}
 		break;
 	}
+	FString WalkFile;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCitySmokeWalk="), WalkFile))
+	{
+		TArray<FString> Lines;
+		FFileHelper::LoadFileToStringArray(Lines, *WalkFile);
+		for (const FString& Line : Lines)
+		{
+			TArray<FString> Numbers;
+			if (Line.ParseIntoArrayWS(Numbers) >= 3)
+			{
+				Walk.Add(FVector(FCString::Atod(*Numbers[0]), FCString::Atod(*Numbers[1]), FCString::Atod(*Numbers[2])));
+				WalkAlong.Add(WalkAlong.IsEmpty() ? 0.0 : WalkAlong.Last() + FVector::Dist(Walk[Walk.Num() - 2], Walk.Last()));
+			}
+		}
+		FParse::Value(FCommandLine::Get(), TEXT("DreamCitySmokeWalkSpeed="), WalkSpeed);
+		if (!Walk.IsEmpty())
+		{
+			Mode = TEXT("walk");
+			UE_LOG(LogTemp, Display, TEXT("DreamCity smoke run: walking %d points, %.0f m, at %.0f cm/s"), Walk.Num(), WalkAlong.Last() / 100.0, WalkSpeed);
+		}
+		else
+		{
+			UE_LOG(LogTemp, Error, TEXT("DreamCity smoke run: no points to walk in %s"), *WalkFile);
+		}
+	}
 	UE_LOG(LogTemp, Display, TEXT("DreamCity smoke run: %s, %.0f s after %.0f s of warm-up, circling %.0f m round (%.0f, %.0f)"),
 		*Mode, Duration, Warmup, Radius / 100.0, Centre.X / 100.0, Centre.Y / 100.0);
 
@@ -147,6 +173,20 @@ void UDreamCitySmokeRun::Tick(const float DeltaTime)
 {
 	using namespace DreamCitySmokeRunPrivate;
 	UWorld* World = GetWorld();
+	// Done, its CSV asked to stop: quits once it is written.
+	if (bDone && bCsv)
+	{
+#if CSV_PROFILER
+		const FCsvProfiler* Csv = FCsvProfiler::Get();
+		if (Csv && (Csv->IsCapturing() || Csv->IsWritingFile()))
+		{
+			return;
+		}
+#endif
+		bCsv = false;
+		FPlatformMisc::RequestExit(false, TEXT("DreamCitySmokeRun"));
+		return;
+	}
 	if (bDone || !World || !World->HasBegunPlay())
 	{
 		return;
@@ -159,7 +199,27 @@ void UDreamCitySmokeRun::Tick(const float DeltaTime)
 	const double Round = Radius * (0.15 + 1.05 * Breath);
 	const double Angle = Elapsed * 2500.0 / FMath::Max(Radius, 1000.0);
 	const FVector Where = Centre + FVector(FMath::Cos(Angle) * Round, FMath::Sin(Angle) * Round, 0.0);
-	if (APlayerController* Player = World->GetFirstPlayerController())
+	if (APlayerController* Walker = World->GetFirstPlayerController(); Walker && !Walk.IsEmpty())
+	{
+		// Walking: as far along the points as it has walked since the warm-up, at an eye's height, looking the way it goes.
+		const double Along = FMath::Clamp((Elapsed - Warmup) * WalkSpeed, 0.0, WalkAlong.Last());
+		int32 Leg = 0;
+		while (Leg + 2 < Walk.Num() && WalkAlong[Leg + 1] < Along)
+		{
+			++Leg;
+		}
+		const int32 Next = FMath::Min(Leg + 1, Walk.Num() - 1);
+		const double Span = WalkAlong[Next] - WalkAlong[Leg];
+		const FVector Foot = Span > 0.0 ? FMath::Lerp(Walk[Leg], Walk[Next], (Along - WalkAlong[Leg]) / Span) : Walk[Leg];
+		WalkedTo = Foot;
+		const FVector Way = Walk[Next] - Walk[Leg];
+		if (APawn* Pawn = Walker->GetPawn())
+		{
+			Pawn->SetActorLocation(Foot + FVector(0.0, 0.0, EyeHeight - Pawn->BaseEyeHeight), false, nullptr, ETeleportType::TeleportPhysics);
+		}
+		Walker->SetControlRotation(FRotator(-3.0, Way.IsNearlyZero() ? Walker->GetControlRotation().Yaw : Way.Rotation().Yaw, 0.0));
+	}
+	else if (APlayerController* Player = World->GetFirstPlayerController())
 	{
 		const FRotator Facing(-15.0, FMath::RadiansToDegrees(Angle) + 90.0, 0.0);
 		if (APawn* Pawn = Player->GetPawn())
@@ -191,6 +251,24 @@ void UDreamCitySmokeRun::Tick(const float DeltaTime)
 	if (!bWarm)
 	{
 		bWarm = true;
+		// -DreamCitySmokeCsv: the frames measured captured to a CSV as well, for what each GPU pass costs -- each pass's own with
+		// r.GPUCsvStatsEnabled 1. Without the navigation's categories: the engine names their stats after its navigation data,
+		// and a name that ends in a number stops the profile with an assertion (CsvProfiler.cpp, FNameOrIndexMask).
+#if CSV_PROFILER
+		if (FParse::Param(FCommandLine::Get(), TEXT("DreamCitySmokeCsv")) && GEngine)
+		{
+			for (const TCHAR* Category : { TEXT("NavTasks"), TEXT("NavTasksDelays"), TEXT("NavInvokers") })
+			{
+				const int32 Index = FCsvProfiler::GetCategoryIndex(Category);
+				if (Index >= 0)
+				{
+					FCsvProfiler::Get()->EnableCategoryByIndex(Index, false);
+				}
+			}
+			GEngine->Exec(World, TEXT("csvprofile start"));
+			bCsv = true;
+		}
+#endif
 		if (UDreamCityRuntimeComponent* Grower = Runtime.Get())
 		{
 			Grower->ResetStats();
@@ -227,8 +305,8 @@ void UDreamCitySmokeRun::Tick(const float DeltaTime)
 		Hitch->SetNumberField(TEXT("levelsAdded"), AddedNow);
 		Hitch->SetNumberField(TEXT("levelsRemoved"), RemovedNow);
 		Hitch->SetNumberField(TEXT("objects"), GUObjectArray.GetObjectArrayNumMinusAvailable());
-		Hitch->SetNumberField(TEXT("x"), Where.X);
-		Hitch->SetNumberField(TEXT("y"), Where.Y);
+		Hitch->SetNumberField(TEXT("x"), (Walk.IsEmpty() ? Where : WalkedTo).X);
+		Hitch->SetNumberField(TEXT("y"), (Walk.IsEmpty() ? Where : WalkedTo).Y);
 		Hitches.Add(MakeShared<FJsonValueObject>(Hitch));
 	}
 	if (Elapsed >= NextMemorySample)
@@ -336,7 +414,6 @@ void UDreamCitySmokeRun::Finish()
 		Phases->SetNumberField(TEXT("drop"), Stats.PeakPhases.Drop * 1000.0);
 		Phases->SetNumberField(TEXT("queue"), Stats.PeakPhases.Queue * 1000.0);
 		Phases->SetNumberField(TEXT("streets"), Stats.PeakPhases.Streets * 1000.0);
-		Phases->SetNumberField(TEXT("proxies"), Stats.PeakPhases.Proxies * 1000.0);
 		Phases->SetNumberField(TEXT("grow"), Stats.PeakPhases.Grow * 1000.0);
 		Phases->SetNumberField(TEXT("place"), Stats.PeakPhases.Place * 1000.0);
 		Phases->SetNumberField(TEXT("placeGather"), Stats.PeakPhases.Gather * 1000.0);
@@ -360,5 +437,16 @@ void UDreamCitySmokeRun::Finish()
 	const FString Path = FPaths::ProjectSavedDir() / TEXT("DreamCitySmoke") / FString::Printf(TEXT("%s_%s.json"), *Map, *Mode);
 	FFileHelper::SaveStringToFile(Text, *Path);
 	UE_LOG(LogTemp, Display, TEXT("DreamCity smoke run written to %s"), *Path);
+	// -DreamCitySmokeMemReport: what memory holds as the run ends (Saved/Profiling/MemReports), after it is measured.
+	if (FParse::Param(FCommandLine::Get(), TEXT("DreamCitySmokeMemReport")) && GEngine)
+	{
+		GEngine->Exec(GetWorld(), TEXT("memreport -full"));
+	}
+	if (bCsv && GEngine)
+	{
+		// Quits once the CSV is written (Tick), not before.
+		GEngine->Exec(GetWorld(), TEXT("csvprofile stop"));
+		return;
+	}
 	FPlatformMisc::RequestExit(false, TEXT("DreamCitySmokeRun"));
 }

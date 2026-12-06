@@ -22,6 +22,7 @@ const UScriptStruct* UDreamCityStateTreeExtension::GetDefaultEventPayload(const 
 		{ DecideCross, FDreamCityCrossQuestion::StaticStruct() },
 		{ DecideTakeHit, FDreamCityTakeHitQuestion::StaticStruct() },
 		{ DecideDodge, FDreamCityDodgeQuestion::StaticStruct() },
+		{ DecideReact, FDreamCityReactQuestion::StaticStruct() },
 		{ DecideStop, FDreamCityStopQuestion::StaticStruct() },
 	};
 	for (const TPair<FGameplayTag, const UScriptStruct*>& Question : Questions)

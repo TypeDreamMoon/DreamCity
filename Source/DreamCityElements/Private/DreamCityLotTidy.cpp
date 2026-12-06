@@ -642,7 +642,12 @@ namespace DreamCityLotTidy
 	 *  one of them reflex. */
 	int32 NotchesOf(const TArray<FVector2D>& Ring, const double Size)
 	{
-		int32 Notches = 0;
+		return NotchEdgesOf(Ring, Size).Num();
+	}
+
+	TArray<int32> NotchEdgesOf(const TArray<FVector2D>& Ring, const double Size)
+	{
+		TArray<int32> Notches;
 		for (int32 At = 0; At < Ring.Num(); ++At)
 		{
 			const int32 Next = (At + 1) % Ring.Num();
@@ -652,7 +657,10 @@ namespace DreamCityLotTidy
 			}
 			const double TurnAt = 180.0 - CornerAngle(Ring, At);
 			const double TurnNext = 180.0 - CornerAngle(Ring, Next);
-			Notches += FMath::Abs(TurnAt) >= NotchTurn && FMath::Abs(TurnNext) >= NotchTurn && (TurnAt < 0 || TurnNext < 0) ? 1 : 0;
+			if (FMath::Abs(TurnAt) >= NotchTurn && FMath::Abs(TurnNext) >= NotchTurn && (TurnAt < 0 || TurnNext < 0))
+			{
+				Notches.Add(At);
+			}
 		}
 		return Notches;
 	}

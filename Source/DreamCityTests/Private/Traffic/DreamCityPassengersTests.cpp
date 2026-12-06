@@ -13,6 +13,7 @@
 #include "DreamCityTrainsComponent.h"
 #include "DreamCityTransit.h"
 #include "Engine/World.h"
+#include "Fixtures/DreamCityLifeFixture.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
@@ -131,10 +132,8 @@ bool FDreamCityPassengersTest::RunTest(const FString& Parameters)
 	Crowd->City = City.Get();
 	Crowd->bActors = false;
 	Crowd->MaxPeople = 60;
-	Crowd->TripShare = 1.0f;
 	Crowd->MinTripDistance = 0.0f;
-	Crowd->Trips.Reset();
-	Crowd->Trips.AddDefaulted_GetRef().Goals.Add(TEXT("Station"), 1.0f);
+	City->Life = DreamCityTests::Life::Going(TEXT("Station"));
 	const TArray<FDreamCityViewer> Viewers = { ViewerAt(FVector(0.0, -50.0, 1000.0)) };
 	Trains->SetViewers(Viewers);
 	Crowd->SetViewers(Viewers);

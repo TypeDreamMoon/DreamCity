@@ -84,6 +84,11 @@ namespace DreamCity::Dct
 	/** Takes a street of that name out of the city's edits. */
 	DREAMCITYCOMPILER_API FDreamCityDctEdit RemoveStreet(FStringView Source, FStringView Name);
 
+	/** Writes street "DC:street:..." { Name = "..."; } -- or, Name empty, { Stem = "..."; } -- into the city's streets block, over
+	 *  the street of that identity where one is written; the block made at the city's end, where it has none (City.md, Streets
+	 *  and names). */
+	DREAMCITYCOMPILER_API FDreamCityDctEdit SetStreetName(FStringView Source, const FDreamCityId& Street, FStringView Name, FStringView Stem);
+
 	/** An edit as SetEdit writes it, without its note: junction("DC:node:...", Near = (12m, 34m), By = (4m, -1.5m)); and
 	 *  road "DC:edge:..."(Near = ..., Heading = 90deg) { bend(28m, 3.5m); } or remove("DC:edge:...", Near = ..., Heading = ...);
 	 *  with Fill where it is not the block's own. */

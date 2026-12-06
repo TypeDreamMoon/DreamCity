@@ -28,6 +28,12 @@
 			"PlatformAllowList": [ "Win64", "Mac", "IOS", "Android", "Linux", "LinuxArm64", "PS5", "XSX" ]
 		},
 		{
+			"Name": "DreamCityShaders",
+			"Type": "Runtime",
+			"LoadingPhase": "PostConfigInit",
+			"PlatformAllowList": [ "Win64", "Mac", "IOS", "Android", "Linux", "LinuxArm64", "PS5", "XSX" ]
+		},
+		{
 			"Name": "DreamCityElements",
 			"Type": "Runtime",
 			"LoadingPhase": "Default",
@@ -40,6 +46,18 @@
 			"PlatformAllowList": [ "Win64", "Mac", "IOS", "Android", "Linux", "LinuxArm64", "PS5", "XSX" ]
 		},
 		{
+			"Name": "DreamCityInteraction",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64", "Mac", "IOS", "Android", "Linux", "LinuxArm64", "PS5", "XSX" ]
+		},
+		{
+			"Name": "DreamCityInteriors",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64", "Mac", "IOS", "Android", "Linux", "LinuxArm64", "PS5", "XSX" ]
+		},
+		{
 			"Name": "DreamCityTraffic",
 			"Type": "Runtime",
 			"LoadingPhase": "Default",
@@ -47,6 +65,12 @@
 		},
 		{
 			"Name": "DreamCityCrowd",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64", "Mac", "IOS", "Android", "Linux", "LinuxArm64", "PS5", "XSX" ]
+		},
+		{
+			"Name": "DreamCityLife",
 			"Type": "Runtime",
 			"LoadingPhase": "Default",
 			"PlatformAllowList": [ "Win64", "Mac", "IOS", "Android", "Linux", "LinuxArm64", "PS5", "XSX" ]

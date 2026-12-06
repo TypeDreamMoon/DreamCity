@@ -20,6 +20,12 @@ namespace DreamCity::Text
 		Length,
 		Area,
 		Angle,
+		/** Seconds. */
+		Time,
+		/** Kilograms. */
+		Mass,
+		/** Centimetres a second: a length over a time. */
+		Speed,
 		Bool,
 		/** A value whose unit cannot be known, such as a lot value zoning added: it goes with anything. */
 		Any,
@@ -54,6 +60,8 @@ namespace DreamCity::Text
 		bool bGore = false;
 		/** Yard grammars: yard.*. */
 		bool bYard = false;
+		/** Room grammars: room.*. */
+		bool bRoom = false;
 		/** Grammars: scope.*. */
 		bool bScope = false;
 		/** Grammars: Kit.*. */

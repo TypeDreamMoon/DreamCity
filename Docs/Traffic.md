@@ -25,9 +25,10 @@ round the players at once, and keep it as they move.
 | `SpeedLimits` | a road's limit, km/h, by its class's rank: the first for rank 0 and 1, the next for 2, and so on, the last for every rank beyond (30, 30, 40, 50, 60) |
 | `Green`, `Yellow`, `AllRed` | how long each road into a junction with lights has green and then yellow, and how long all wait between one road and the next (15 s, 3 s, 2 s) |
 | `YieldTime` | merging onto a freeway, how long after it whoever on the freeway would reach the join still has the way (3 s) |
+| `YieldPatience` | where no lights stand, how long one waits at its line before those with the way over it let it go (12 s) |
 | `bSignalLamps`, `SignalLamp`, `GreenLamp`, `YellowLamp`, `RedLamp`, `SignalLampSpacing` | whether the city's traffic lights' lamps are lit as their lights change, what a lamp lit is drawn with, in what for each colour, and how far apart a head's lamps are (on, the street kit's disc, the plugin's lit materials, 32 cm: below) |
 | `Seed` | with the city's seed, what the traffic's randomness is drawn from |
-| `StepRate` | steps a second (30) |
+| `StepRate` | steps a second (30); at most four a frame, what is left over dropped: below a quarter as many frames a second (7.5) the traffic loses time, going slower than the world -- as do a crowd at its own `StepRate` and the trains, but not the world's stimuli, which so run out sooner beside them |
 | `bActors`, `ActorRadius`, `MaxActors`, `PhysicsRadius`, `MaxBodies` | whether vehicles near the players are actors; within `ActorRadius` of a player at most `MaxActors` are, the nearest, and within `PhysicsRadius` at most `MaxBodies` of those are bodies in the physics scene (on, 120 m, 40, 25 m, 12) |
 | `LoseDistance`, `RejoinTime` | a body further off its way than this has lost it; one that lost it takes up its lane again once it has stood still this long (3 m, 3 s) |
 | `ParkedShare`, `MaxParkedActors` | the share of the city's parking spots a car stands parked in, and how many parked cars within `ActorRadius` of a player are actors at most, the nearest (0.6, 30) |
@@ -35,10 +36,12 @@ round the players at once, and keep it as they move.
 | `TurnSpeed`, `UTurnSpeed` | how fast vehicles take a turn through a junction, and turn back at a dead end (25.2 km/h, 10.8 km/h) |
 | `Acceleration`, `ComfortableBraking`, `MaxBraking` | how fast a vehicle speeds up with nothing in its way, how hard it brakes when it means to, and at most (2 m/s², 3 m/s², 9 m/s²) |
 | `MinGap`, `Headway`, `SpeedSpread` | the gap kept standing behind the vehicle ahead and the time kept behind it moving; how much faster or slower than the limit drivers like to go (2 m, 1.4 s, 10%) |
-| `bChangeLanes`, `LaneChangeTime`, `ChangeCooldown`, `ChangeGain`, `Politeness`, `SafeBraking`, `KerbBias`, `NoChangeBeforeEnd` | lane changes, below (on, 3 s, 5 s, 0.2 m/s², 0.3, 4 m/s², 0.3 m/s², 30 m) |
+| `bChangeLanes`, `LaneChangeTime`, `ChangeCooldown`, `SignalLead`, `ChangeGain`, `Politeness`, `SafeBraking`, `KerbBias`, `NoChangeBeforeEnd` | lane changes, below (on, 3 s, 5 s, 1 s, 0.2 m/s², 0.3, 4 m/s², 0.3 m/s², 30 m) |
 | `HitTime`, `SideReach` | how long a vehicle hit by something moving stays a body; a player this near a vehicle's side has it made one (10 s, 3 m) |
 | `SteerLookAhead`, `MinSteerLookAhead`, `ThrottleResponse`, `ThrottleBuildUp` | how a body drives itself along its lane: the point it steers for, ahead in time but no nearer than a distance, and how its throttle answers how far off its speed it is and for how long (0.6 s, 4.5 m, 0.003, 0.001) |
 | `UnparkSpeed` | what comes up against a parked car faster than this makes it a body (1 m/s) |
+| `CrashSpeed`, `CrashTime` | how fast a vehicle near the players comes together with another, or with what does not move, across where they touch, for it to be a crash, and how long after the two crash again (6 m/s, 2 s; Life.md, Reactions) |
+| `SlowReach`, `SlowSpeed` | the lanes this near a stimulus that scares go no faster than this till it is over (40 m, 20 km/h; Life.md, Reactions) |
 
 Changed in the details panel -- in Play In Editor too, on the component the game is running -- what only says how the
 vehicles there drive, change lanes and come and go, or what is near the players, is taken on at once by the traffic
@@ -49,16 +52,29 @@ make it again, filled at once, on the next tick.
 `Restart` throws it away; it is made again, filled at once, on the next tick, as it is when the city is baked again.
 `SetOtherObstacles` gives it something else in its lanes to stop behind, until told again -- a Dream City Crowd on the same
 actor gives it the people on its crossings, and anyone down in a lane; `GetMovers` lists its vehicles that are actors, and
-those it let go of or a player took, with where each stands, its size and how fast it goes. Where a rail line on the ground crosses a
+those it let go of or a player took, with where each stands, its size and how fast it goes -- told the world's agents as their
+movers each frame (`Agents.md`, In the way). What the world's agents say stands in the way is in its lanes too: each lane a
+blocker lies across, within half a lane of its middle, as long as it lies along it, still -- a lamp knocked over onto the road. Where a rail line on the ground crosses a
 road, the Dream City Trains of the same city close it: the traffic stops a metre short of the walls until it opens
 (`Transit.md`, Trains).
 
-Of the vehicles it makes, the traffic sends `TripShare` somewhere (0.5): to a place for what the hour says (`Trips`), from
+Of the vehicles it makes, the traffic sends `TripShare` somewhere (0.5): where a passer-by's routine at the hour takes them
+(`Life.md`, Routines) -- to work in the morning, home in the evening, the shops between -- from
 `MinTripDistance` to `TripDistance` away (100 m, 1.5 km), by the shortest way; come there, a vehicle parks in a free spot within
-`ParkReach` (60 m) where no player is within `ActorRadius`, else drives on until no player sees it, and goes (`Agents.md`,
-Places).
+`ParkReach` (60 m) -- where no player is within `ActorRadius` at once, gone from the road; near a player in a spot by a lane of
+its way, as below -- else drives on until no player sees it, and goes (`Agents.md`, Places).
 
-`DensityRules` say how many vehicles come where and when, and of what types (`Agents.md`, Where and when).
+`DensityRules` say how many vehicles come where and when, and of what types (`Agents.md`, Where and when); with
+`bLifeDensity` (on) the tide of the city's routines by the hour on top (`DreamCity::Life::TideAt`). Its parking spots are taken
+by the hour as the lots beside them are used (`bLifeParking`, on; `Life.md`, Traffic), else `ParkedShare` (0.6) of them.
+
+**Parking where a player sees it.** Each spot is by the lane beside it going its way. A vehicle parking in one near a player
+(`ParkVehicle`, or come where it was going) signals to the kerb, pulls over beside the spot and slides into it over `SlideTime`
+(3 s), a parked car in its own paint from then on; one leaving a spot near a player (`LeaveSpot`, or its spot dealt away by
+the hour) waits until the lane beside it has room -- none alongside, whoever comes behind able to stop short of it -- then
+slides out beside its lane over as long, signalling away from the kerb, the lane's traffic stopping behind it as it does,
+and is on the road again, pulled over, going back into its lane once whoever comes behind has room. Where no player is near, cars come and go from the spots at once.
+Hit while it slides, a car is let go of as any parked car is.
 
 **Buses and trams.** The city's lines (`Transit.md`, Buses and trams) are run by the types whose `Role` is `Bus` or `Tram`,
 each line taking those of its role in turn, whatever their weight; a line with none of its role runs boxes, 11 m long for a
@@ -68,7 +84,8 @@ junctions as the way goes, moving over to the lane beside where it says -- waiti
 than go on without, and asking as much of the car it pulls in ahead of as that car can brake -- and never otherwise; a tram
 never moves over at all. Each stops with its front where its stop is, as at a stop line (`bStopAtGoal`), stands there
 `StopDwell`, and goes on to the next, the last's to the first. They are never taken away however far from the players or
-however long they stand (`bStay`); one that is gone -- knocked out of the traffic -- comes again at the stop it last stood at,
+however long they stand (`bStay`) -- the traffic's own orders (`FDreamCityTrafficOrders`, `SetTrafficOrders`), which a
+behaviour telling a vehicle how to drive (`SetOrders`, Behaviour.md's Drive) leaves as they are; one that is gone -- knocked out of the traffic -- comes again at the stop it last stood at,
 where no player sees it. They run no behaviour and go on no trip; `GetLineVehicles` lists them, by line, with the stop each
 last stood at, how long it still stands there and who rides it. Someone of a crowd waiting at a stop gets on what stands
 there with room (`Board`), to another stop of its line drawn for them, and is handed back to their crowd there as the vehicle
@@ -122,7 +139,10 @@ in a game. Each step:
   the other's -- and would be there before it or within `YieldTime` (3 s) after; and, of those with no more way than its
   own, for one that came to wait at its line first -- however it has crept on since -- or is there sooner, or was made
   first. A vehicle from a stop sign that has still to stop comes after. Who waits for whom is so an order -- the road,
-  then the turn, then who came first -- and nobody waits round in a circle.
+  then the turn, then who came first -- and nobody waits round in a circle. One that has waited at its line
+  `YieldPatience` (12 s) is let go: whoever has the way over it and can still stop comfortably stops at its own line for
+  it, and it goes past one with the way standing so. A stream of traffic never keeps one turning across it, or one on a
+  side street, waiting for ever.
 - **Following.** Every vehicle's acceleration is the intelligent driver model's, from where everything was at the step's
   start: what is ahead -- the vehicle in front on its lane, the back of one still coming off it into the junction,
   whoever is first onto the lane its movement joins -- the speed it likes, a share either side of its road's limit, and
@@ -146,13 +166,48 @@ in a game. Each step:
 - **Moving over.** On a road with lanes beside each other going the same way, a vehicle moves over where it would speed
   up more in the next lane -- past something slow or standing in its own -- counting a share of what it costs the vehicle
   it pulls in ahead of, which need never brake hard for it; and leans to the lane by the kerb, going back to it once
-  there is nothing to pass. Only into room, never within 30 m of a lane's end, and not again for five seconds. It eases
-  across over three seconds, heading over as it goes, and is still half in the lane it left for the first half of it, so
-  that nothing behind there closes up on it.
+  there is nothing to pass. Only into room, never within 30 m of a lane's end, and not again for five seconds. It signals
+  first, `SignalLead`, and moves over then only where it still has room and still means to, else gives up; one whose way
+  moves over -- a line's bus, one sent along a way (`SetWay`) -- signals as soon as its way says and moves over at the first
+  room. It eases across over three seconds, signalling all the way, heading over as it goes, and is still half in the lane
+  it left for the first half of it, so that nothing behind there closes up on it.
 - **Coming and going.** A vehicle driving off the end of a lane through the boundary is gone; so is one beyond
   `DespawnRadius` of every player, or stood still a minute, where none sees it. New ones come, two a step at most, onto
   lanes round the players, where none sees them, never within `MinSpawnDistance`, with room on the lane. When the
   traffic is first made, or made again, the lanes fill at once, seen or not.
+
+- **Pulling over.** A vehicle told to (`FDreamCityVehicleOrders::PullOver`: a lane, how far along it, how far over, how long)
+  drives up to its place as to a stop line, easing over towards the kerb over its last 30 m, signalling to the kerb, and stands
+  there `Dwell` seconds; then it signals away from the kerb, waits for room behind it -- whoever comes there need brake no
+  harder than is safe; one standing or creeping close behind it, waiting on it, it goes ahead of -- and eases back into its lane. It changes lanes of its own choosing no more until it is back. It goes
+  as far over as its lane leaves room: half the lane's width less half its own, and 40 cm into the gutter -- beside a row of
+  parking, no nearer the cars parked in it than 15 cm, so that a body in the physics scene never touches them. One told to keep
+  over (`Side`, cm towards the kerb) keeps there as it drives. One coming up behind a vehicle so far over that there is 30 cm
+  between them passes it beside it at 15 km/h at most; else it follows it, or moves over. Where it may pull over the traffic
+  says (`FDreamCityVehicleSim::FindStoppingPlace`): on a lane, not in its last 10 m before its stop line, not within 3 m of a
+  crossing, and not in the box of a line's stop -- its `StopBox`, or a bus's length back from where its front stands. One sent
+  somewhere (Duties) that finds no such place near it -- a short stretch of road between a crossing and a junction has none --
+  stands where it must: off the crossings and short of the line, without the room the others leave before them, its back 60
+  cm clear of what is behind it -- as far short of its place as it may stand. Driving up to its place it goes by the same
+  distances: it stops there, not short of the crossing past it, nor first for the line it is to stand short of, red light or
+  not.
+- **Making way.** A vehicle with the way (`bPriority`, an emergency vehicle with its siren on) is made way for by those on its
+  way ahead of it, as far as 120 m: one in its lane moves over to the lane by the kerb where there is one, and slows to 30
+  km/h; one beside its way slows; one in a lane with none to move over to pulls aside and slows, stopping once the one with the
+  way comes on behind it in the same lane within 30 m, and the one with the way goes by on the far side -- where the lane is
+  too narrow for that, it goes on ahead of it at 30 km/h rather than stand where it cannot be passed. They keep to it until it
+  has gone by, or stood ten seconds. At a junction it comes to within six seconds, the first coming up to any way across its
+  own stops, green or not, on a road with the way over the others as on any; it waits only for what is in the junction across
+  it or about to be -- not for room on the way out, where those make way for it -- and goes through a red light at 15 km/h.
+  Lanes and lights apart, it drives as any other; pulling over near where it was sent, it keeps off the kerb while one made
+  way by stands beside it. Whether it can go by one ahead goes by the side it is really to be on: up to 30 m from its place
+  the far side, and from there the side it was told to stand at, as far as the lane has room -- or where it is, while one
+  beside it or just ahead, nearer the kerb than it, keeps it from going over to the kerb. Where that leaves less than 30 cm
+  between them, the one ahead neither pulls aside nor stops, but goes on slowly ahead of it. Going over to the kerb as far as
+  it can, it cannot go by one pulled aside there, however wide the lane, unless so kept from it. That goes for those ahead in
+  the lanes further along its way as well, not only those in its own; one with a lane by the kerb to move over to still does.
+  Two things it does not do: it goes round no one waiting at a junction ahead of it -- it waits behind -- ; and it does not
+  free vehicles waiting for each other at a junction, itself among them.
 
 The same seed and the same players make the same traffic: everything is done in slot order, from one random stream.
 Written (`FDreamCityVehicleSim::Serialize`) -- every vehicle in its slot, the stream where it is -- and read back into traffic
@@ -169,12 +224,26 @@ further one, the nearest first within each budget).
   The traffic moves it along its lane each frame, its body kinematic: it pushes what it meets and is not pushed.
 - **Within `PhysicsRadius`**, **hit by something moving** -- a body, a pawn -- for ten seconds after, or **with a player at
   its side**, a body of its own in the physics scene. The traffic still says where it should be and how fast, and drives
-  it there: pure pursuit of its way a look-ahead off, a speed controller on throttle and brake (`DreamCityDriving.h`). The
-  body tells the traffic where it got to, and the vehicles behind keep their distance from it.
-- **Off its way** -- further than `LoseDistance` from it, turned half round, or on its side -- a body is let go of: the
-  traffic drives it no more and the vehicles in its lane stop behind it. Once it has stood still `RejoinTime` upright in a
-  lane, facing along it, with room, it takes the lane up again; where no player sees it, beyond `ActorRadius`, it is put
-  away.
+  it there: pure pursuit of its way a look-ahead off, a speed controller on throttle and brake (`DreamCityDriving.h`). Its
+  way lies as far across its lane as the traffic draws it -- over towards the kerb, making way, moving over from another
+  lane -- so the body goes over too (`FDreamCityVehicleSim::WayAhead`; a point of a lane's middle is no longer what it
+  gives). The body tells the traffic where it got to, and the vehicles behind keep their distance from it. Pulling over, it
+  stands once its body is within 30 cm of the side it goes for, or has stood still 3 s there, as a body standing still goes
+  over no further; one pulling into a parking spot slides in from where its body is. Going by one ahead, it goes by where
+  the bodies are, of either that has one: 30 cm between them to begin, any room at all once beside it; else it keeps behind
+  it, its throttle off as it comes up close, and never pushes it along. Told to stop for one with the way, it keeps going
+  aside, slowly, until its body is within 15 cm of the side it goes for -- half the room to go by it, the other half the one
+  with the way's -- or has stood still 3 s, and stops then: a body goes over only as it drives on.
+- **Off its way** -- further than `LoseDistance` from where the traffic draws it, turned more than 60 degrees from it, or on
+  its side -- a body is let go of: the traffic drives it no more and the vehicles in its lane stop behind it. Once it has
+  stood still `RejoinTime` upright in a lane, facing along it, with room, it takes the lane up again; where no player sees
+  it, beyond `ActorRadius`, it is put away.
+
+The traffic keeps off only what it is told of: its own vehicles, those it let go of, what it is given to stop behind
+(`SetOtherObstacles`, and what the world's agents say stands in the way, above) and the trains' crossings. A pole, a wall or
+anything else of the level's that only collides it knows nothing of, and drives a vehicle on its way as if it were not
+there: a body in the physics scene runs into it, as a body would, and, knocked off its way or turned from it so, is let go
+of as above.
 
 A body goes back to being moved along its lane, or to an instance, only on its way and facing along it, and never to an
 instance where a player sees it: nothing jumps in front of a player. Actors are kept when put away, hidden and colliding
@@ -221,12 +290,17 @@ spot, `GetParkedActor` its actor, `NumParked` and `NumParkedActors` how many the
 **A player's car.** `FindVehicleNear` gives the traffic's vehicle nearest a point, parked or not; `TakeVehicle` takes it
 out of the traffic for a player -- a body from then on, driven by whatever drives it, never put away, and stopped behind
 in a lane -- and `ReleaseVehicle` gives it back, to be taken up again or put away as any body let go of. The players'
-pawns are stopped behind in a lane too.
+pawns are stopped behind in a lane too, as are the bodies it let go of -- each in a lane it reaches into, not one standing
+in the row of parking beside it or on the pavement; and not a pawn that collides with nothing (hidden, a spectator's),
+which the traffic goes through as if it were not there.
 
 **Vehicles of a game's own.** A kind's `Actor` is any actor that is an `IDreamCityTrafficVehicle`
 (`DreamCityTrafficVehicle.h`): it is told what it is -- put away, moved along, a body -- and, as a body, its throttle,
 brake and steering; it gives the body its hits are told by, where it stands in the traffic's frame, and its wheelbase;
 and it is told when a player takes it and gives it back (`SetTaken`), to be driven as the player drives it meanwhile.
+Its steering, -1 to 1, right more than 0, is an angle: the part of `GetTrafficMaxSteerAngle` its front wheels are to be
+turned by, the mean of them where they turn by different angles. The driver works out that angle from the way and the
+wheelbase, so a vehicle whose physics makes something else of what it is given is to take that back.
 `ADreamCityVehicle` is one that needs nothing but a mesh: a box gliding on the road, driven by forces -- sped up and braked
 along it, held across it by its grip, turned as its wheels' angle and its speed say -- so that hit hard it slides and
 spins. A player drives it by `SetInputs`. As a body it is driven each step of the physics scene, on whichever thread that
@@ -244,6 +318,23 @@ the actor stands from the car's middle on the road, for a mesh whose origin is e
 - Its wheels are drawn as Chaos has them -- turned as they have turned, the front ones steered, each moved on its
   suspension -- by `UDreamCityChaosWheels`, its mesh's animation unless its Blueprint gives it an animation Blueprint of its
   own (one with the engine's Wheel Controller node does the same).
+- Its front wheels are turned by the angle its driver asks for. A Chaos vehicle by itself turns them by less, and not in
+  proportion: it squares its steering input (`SteeringInputRate`), takes a share of it by speed (`SteeringCurve`), and
+  turns one of them by `AngleRatio` of the other. `SetDriveInputs` takes all three back, as the car is set, so that the
+  mean of the two is `Steering` times `GetTrafficMaxSteerAngle` (35 degrees unless overridden), whatever each wheel's own
+  `MaxSteerAngle`, or as far as they turn at its speed where that is less. Its input still rises and falls no faster than
+  `SteeringInputRate` lets it, so the wheels come to the angle over a few frames. A game that gives a Chaos vehicle
+  `SetDriveInputs` itself finds that the same `Steering` turns it further than before; what a player gives its movement
+  component is as it was.
+  - Worked out for an input that is linear or squared, for `SingleAngle` and `AngleRatio`, and for a car steered by two
+    wheels alone, one on each side, ahead of all the others. Any other car -- its input by a curve of its own, `Ackermann`,
+    steered at its back or by more than two wheels -- and one with an `AngleRatio`, a steering wheel's `MaxSteerAngle` or
+    `GetTrafficMaxSteerAngle` of 0 or less, or a `SteeringCurve` with no key, none after 0 or nothing more than 0, is given
+    `Steering` as it is, and logs a warning saying why, once. So is one whose share by speed is 0 or less, or whose speed is
+    no number, while it is so. `Steering` that is no number is given as 0, and said so once.
+  - How it is set is read as its physics is made, and again each time it is made again. Set it before then, or have its
+    physics made again after (`RecreatePhysicsState`); `SetWheelMaxSteerAngle` and `SetAffectedBySteering`, which change
+    the physics' own wheels and not the component's, are not seen.
 - Driven by the traffic, its brake is only a brake: a Chaos vehicle's brake held at a standstill backs it, as its
   `bReverseAsBrake` has it, and the traffic stops a car, and holds one it lets go of, by braking. Taken by a player
   (`TakeVehicle`) it is as its Blueprint has it again, and given back the traffic's.
@@ -309,8 +400,23 @@ has its spot's however often it is streamed in, and one that takes up a lane aga
 
 **Lights.** A vehicle on the roads has its position lights on, front and rear, and its headlights on at night -- once the
 city's night switches what is set out by night (`UDreamCityShownSubsystem`, a Night of 0.6, off again at 0.4), all of the
-traffic's at once; a parked car has none on. The brake lights, turn signals, reversing and extra lamps have their bits, for
-a game's own vehicles to set; the traffic lights none of them.
+traffic's at once; a parked car has none on. The traffic lights the rest as each vehicle drives (`FDreamCityVehicle::Lamps`,
+worked out at the end of every step):
+- its brake lights as it slows by more than 0.8 m/s², and while it goes slower than 0.3 m/s; off again once it slows by
+  less than 0.3 m/s² and goes faster, and has had them on 0.4 s, so that a touch of the brakes still shows;
+- its turn signal for the way it turns at the junction ahead, where the lane it is on has another way on -- and always as it
+  turns back: from 35 m before the stop line, or the lane's end where there is none, or 3 s at the speed it goes where that
+  is further; through the junction; and 3 m into the lane after. Turning back is a left turn where traffic keeps to the
+  right, a right one where it keeps to the left;
+- its signal for the lane beside it moves over to, over the way it turns ahead: before it moves over and until it is across
+  (Moving over, above);
+- both turn signals, its hazard lights, while the traffic has let go of its body: knocked off its way, a parked car knocked
+  loose, put back by a save, or given back by a player -- until it takes up a lane again.
+
+The reversing and extra lamps have their bits for a game's own vehicles to set; the traffic lights neither. Only a vehicle
+whose lamps changed is written again -- its instance's look sent with the others that changed, its actor given its look
+again -- and each vehicle's turn signals blink in a phase of their own, from its `Random`. The gameplay debugger's DreamCity
+category says which lamps the vehicle it looks at has on, and `stat DreamCity` counts the looks written for their lamps.
 
 **The vehicle function.** `MF_DreamCityVehicle` (`/DreamCity/Materials`, made with the kits) reads a vehicle's look for its
 materials: each float an instance's custom data, and where the vehicle is no instance the custom primitive data of the same
@@ -327,7 +433,7 @@ light's colour times how brightly it shines, and `LampBaseColor`, its lens unlit
 | headlight | white, `HeadlightIntensity` with the headlights on; `PositionIntensity` with the front position lights alone | clear |
 | front position lamp | white, with the front position lights; a face of it turned to the vehicle's side -- its normal's Y in the vehicle's own frame 0.7 or more either way, within 45° of facing straight out -- a side marker, amber | clear; a side marker's amber |
 | tail lamp | red, `TailIntensity` with the rear position lights; `BrakeIntensity` braking | red |
-| turn signal, left or right | amber, on for the first half of every 0.7 s while its signal is on | amber |
+| turn signal, left or right | amber, on for the first half of every 0.7 s while its signal is on, `Random` of the way into it | amber |
 | reversing lamp | white, reversing | clear |
 | extra lamp | `ExtraColour`, with the extra lamp on: every extra lamp of a vehicle in its one colour | clear, times `ExtraColour` |
 | a lamp's housing | never | dark |
@@ -504,8 +610,49 @@ one above another, red at the top. `DreamCity::Signals::LampOf` says where each 
 kit's 24 cm disc in `MI_SignalGreen`, `MI_SignalYellow` and `MI_SignalRed`, lit brightly enough to read in daylight; a
 game's own traffic lights mark their lenses the same way and name their own lamp and materials.
 
+## Duties
+
+A type of vehicle can be out for something (`FDreamCityVehicleType::Duty`): a delivery van, a street sweeper, a lorry, an
+emergency vehicle, a patrol. With no behaviour of its own a type on duty runs the library's for its duty
+(`Behaviours/Duties/`, Behaviour.md), which a project may take as they are or start its own from:
+
+| Duty | What the library's behaviour does |
+| --- | --- |
+| `Delivery` | to the door of a shop open now or within the hour, one of the nearest few, where it pulls over and stands 90 to 240 s, its hazard lights on, `DreamCity.Event.Vehicle.Delivering` told as it stands and as it goes (the payload's `Lot`, the shop's); on to the next. At night only to a shop open all night. Within the crowd's `FetchReach` of a player someone comes out of the shop's door to it, stands by it `FetchStand` seconds (8) and goes back in |
+| `Sweeper` | from 4 to 7 and 22 to 24 it keeps to the lane by the kerb, 40 cm over to it, at 10 km/h, its lamps on, turning onto the lane swept longest ago (`Sweep`), `DreamCity.Event.Vehicle.Swept` told for each lane; with 60 lanes swept, or its hours over, back to the works and gone |
+| `Freight` | now and then to a works, where it stands to unload, its hazard lights on; by day it keeps to the main roads (`MinRank`, 2) |
+| `Emergency` | only ever sent: it drives there with its siren on (the way made for it), pulls over nearest where it was sent and stands as long as it was sent for, its siren off and its lamps on, and goes |
+| `Patrol` | round its type's `Zone` -- a district, by name -- and out of it only along lanes that lead back in (`Within`, 200 m), at 0.6 of its speed; now and then it stands at a place tagged `gate`; its lamps on at night and while it stands. As many as its type's `Stay` are kept, made in its zone where no player sees them, however far the players are |
+
+How often each comes follows the hour (`bDutyDensity`, over `DensityRules`): deliveries twice as often from 6 to 11 and a
+third as often at night, sweepers hardly ever but early and late, lorries half again as often at night. Neither emergency
+vehicles nor patrols come of the traffic's own choosing; nor do vehicles on duty go on the traffic's trips.
+
+- **Sending one.** `Dispatch(Duty, To, Dwell)` makes a vehicle of a type with that duty where no player sees it, as far off
+  as vehicles come and with a way there, and sends it there to stand `Dwell` seconds (`Stop At` with `bCall`). Of its own the
+  traffic sends an emergency vehicle by within `EmergencyReach` of a player about once in `EmergencyEvery` on the city's
+  clock; and, with `bDispatchOnCrash`, one to a crash near the players or to someone thrown, between `MinDispatchDelay` and
+  `MaxDispatchDelay` after it. All of it from the traffic's seed: the same every run.
+- **A siren.** An emergency vehicle's siren is on (the `Siren` rule) while it drives: it has the way (Making way, above), its
+  extra lamps are on, `DreamCity.Event.Vehicle.Siren` is told as the siren goes on and off, for a sound, and the people near
+  the players hear `DreamCity.Stimulus.Siren` about it every 1.5 s (Life.md, Reactions). Pulled over and standing, its siren
+  is off. Where it comes to a crossing within 8 s (`FDreamCityVehicleSim::PriorityComing`), the people waiting keep off it.
+- **Lamps.** A vehicle told so shows its hazard lights (`Hazards`: both turn signals, whatever it signals for; or only as it
+  stands pulled over, `Stop At`'s `bHazards`) and its extra lamps (`Beacon`: the colour its mesh gives them -- a light bar's
+  amber, a patrol's blue).
+- One standing pulled over is not stuck: it stands as long as it was told, wherever the players are.
+- One pulling over is not there yet. It is pulling over (`EDreamCityPullStage::Pulling`) from when its place is on its way --
+  anywhere on the lane it is in, or up to 200 m on along its way -- though it drives on as any other until its last 30 m,
+  where it eases over and signals; it is standing (`Standing`) only once its front is within 60 cm of its place and it all
+  but still. `DreamCity.Life.Debug 1`'s P is over it from the first of these till it is back in its lane. So those counted
+  pulling over are most of them still on their way there.
+- A save keeps how each vehicle drives and stands, but not where one was sent: a vehicle sent somewhere and saved goes, the
+  first step no player sees it, as it is read again.
+
+`DreamCity.Life.Debug 1` shows a P over each vehicle pulling over and the letter of each one's duty (D, S, F, E, and B for a
+patrol's beat), and a dark red line along the way ahead of each with the way as far as the others make way.
+
 ## Not yet
 
 - Riders are not drawn aboard a bus or tram.
-- A vehicle's brake lights, turn signals and reversing lamps are not lit: the traffic keeps no braking, turning or
-  reversing to light them by.
+- A vehicle's reversing lamps are not lit: the traffic never reverses.

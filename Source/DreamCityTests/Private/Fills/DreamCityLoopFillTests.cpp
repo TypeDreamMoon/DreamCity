@@ -246,6 +246,52 @@ city Corners(Seed = 4)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLoopMergedCornerTest, "DreamCity.Fills.Loop.ALanesLegsKeepWhatACornerAsksOnceItsJunctionsAreMerged",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLoopMergedCornerTest::RunTest(const FString& Parameters)
+{
+	// Two avenues crossing, and a local leaving one of them 17 m from the crossing and bending 6 m along: the two junctions lie
+	// nearer each other than they ask of the avenue, and once the city is laid they are merged into one, the local's end dragged to
+	// it and its first stretch turned, a junction that asks far more of the local than its own did. A block of lanes in a U keeps
+	// from such a corner what the merged junction will ask of the road, from where it will stand, not what the small one asks
+	// before the merge -- else the merged one reaches past the first lane's junction, too many roads to be merged with it
+	// (DCT5207, as in a town's homes). Here the city is laid with the corner merged, its lanes laid, and no junctions left
+	// overlapping.
+	const TCHAR* Source = TEXT(R"DCT(
+city Merging(Seed = 4)
+{
+    Boundary = rect(Size = (400m, 300m), Center = (200m, 150m));
+    network {
+        Main  = line((-10m, 150m), (410m, 150m), Class = Avenue);
+        Cross = line((200m, -10m), (200m, 310m), Class = Avenue);
+        Side  = line((200m, 133m), (205.3m, 135.8m), (410m, 60m), Class = Local);
+        class Avenue { Width = 12m; Sidewalk = 4m; }
+        class Local  { Width = 8m; Sidewalk = 2m; }
+        class Lane   { Width = 5m; Sidewalk = 1.5m; }
+    }
+    district All { Fill = loop(Depth = 30m, Span = 120m, MinSpan = 40m, Radius = 6m, Class = Lane); }
+}
+)DCT");
+	const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(Source);
+	if (!TestFalse(TEXT("the town compiles"), Compiled.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityLayout Laid = DreamCity::BuildCity(Compiled.City);
+	// The crossing and the local's junction are one now, the avenues and the local meeting there.
+	const FVector2D Crossing(20000.0, 15000.0);
+	const int32 Merged = Laid.Network.Nodes.IndexOfByPredicate([&Crossing](const FDreamCityNode& Node)
+	{
+		return FVector2D::Distance(FVector2D(Node.Position), Crossing) < 1700.0 && Node.Links.Num() >= 5;
+	});
+	TestTrue(TEXT("the crossing and the local's junction are merged, the avenues and the local meeting there"), Merged != INDEX_NONE);
+	TestTrue(TEXT("lanes are laid"), !Laid.Filled.IsEmpty());
+	TestFalse(TEXT("no junctions overlap unmerged (DCT5207)"), Laid.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Code == TEXT("DCT5207"); }));
+	TestFalse(TEXT("nor does any road's (DCT5201)"), Laid.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Code == TEXT("DCT5201"); }));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLoopAlongTest, "DreamCity.Fills.Loop.ALanesLegsKeepOffAJunctionAlongTheirRoadAsOffACorner",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

@@ -344,6 +344,98 @@ needs the Niagara plugin, not DreamFX. The wind pushes a falling leaf in a modul
 another's (`DreamCityLeafFall`), the falling leaves', the stirred ones' and the whirled ones', so what else blows in a world
 can push the leaves with it alone; a whirlwind's turning is a third's (`DreamCityLeafWhirl`).
 
+## Trodden ground
+
+Round the player the ground keeps where it was trodden on: the grass bent and pressed where someone walked, the fallen leaves
+pushed aside, springing back and drifting in again a while after. A map of it (`DreamCityTrails.h`) lies on the ground round
+the first local player's view, 512 cells 12.5 cm across, 64 m in all, moving with the view by whole cells, so what is trodden
+stays where it is on the ground. Each cell keeps T, the game time it was last trodden on, and Push, which way it was trodden
+times how heavily -- a person about 0.5, a wheel 1, less at a footprint's edge. A cell keeps its T as it is while it is no
+older than `MaxAge` (120 s): a frame only moves the map and stamps the cells trodden on now, never adding to a time, so an age
+is exact however long a game runs (`DreamCity.Trails.Step.AnAgeIsExactAfterTwoMinutesAtSixtyFrames`); an older cell's T is
+raised to Now less `MaxAge`, so cells side by side never differ by more and the map blends smoothly between them. What comes
+into the map as it moves, a new game and a game loaded -- the game's time gone back -- are never trodden on.
+
+What treads on it says so each frame: the player's pawn while it is on the ground (its walking says so, or the ground within
+50 cm of its feet), a piece of its path since the frame before, 0.6 of its capsule's radius either side, the way it goes or,
+standing, the way it faces (`DreamCity::Trails::PawnStamp`); and whatever a writer adds (`DreamCity::Trails::AddWriter`) --
+at most `MaxStamps` pieces a frame, nearest the player first. A city's crowd writes its people walking within the map, its
+actors and its far ones alike, as its simulation has them, each every second frame -- half of them a frame -- a piece behind
+it of two frames' walk, so its trail is as unbroken (`.Writers.CrowdEvery`, 2), 20 cm either side, weighing 0.5
+(`DreamCity::Trails::WalkerStamp`), at most `MaxPeople` of them over those frames, nearest first; its traffic its vehicles within
+the map, stopped or going, at most `MaxVehicles`, each on four wheels a quarter of its length in from each end and 15 cm in
+from each side, 15 cm either side, weighing 1 (`WheelStamps`). Neither changes how its people walk or its vehicles drive: each
+reads their places and speeds. Anything else that walks or rolls -- a game's horse, a cart -- treads where its actor goes with a
+`UDreamCityTrailWriterComponent` (its `Radius` and `Weight`, on the ground unless `bOnGround` is off). The map is flat, so a
+piece more than `HeightReach` (3 m) above or below the player's feet -- someone on a bridge over the street, a car on the
+road under a deck -- is left out: it would tread on ground the player sees but it is not on. A writer's pieces carry how
+fast they go; the map does not keep it.
+
+The map is drawn on the GPU by one compute shader a frame (`DreamCityShaders`, `Shaders/Private/DreamCityTrails.usf`), in
+place, into the map the materials read, `/DreamCity/Materials/RT_DreamCityTrails` (RGBA32F, made for unordered access). It is
+kept wrapping round: a cell of the ground is always at the same texel, its cell's place modulo the map's size, so moving the
+map moves no texel -- only the cells that come into it are made anew, never trodden on -- and a material reads it wrapping
+round too, with the map's sampler on wrap; only how much of it is there, `Inside`, is worked out from its centre. Each texel is
+a thread: it adds up the pieces of its 16 by 16 tile -- the frame's pieces sorted into tiles on the CPU, each into those its
+bounds reach -- at its cell's centre, and a cell they tread on enough gets Now and their Push: the way they go, as heavy as
+what the cell had where that was heavier and trodden on within the last second (`DREAMCITY_TRAILS_HOLD`) -- a foot passing over
+a cell treads it several frames running, the last by its trailing edge alone, which kept alone would leave it all but untrodden
+(`DreamCity.Trails.Step.AFootPassingOverACellLeavesItsWeightNotItsTrailingEdge`). Raising old cells to Now less
+`MaxAge` is spread over frames: each raises one row in eight, so a cell is never more than eight frames older than the floor.
+The map keeps all it has in RGB -- T, and Push's X and Y -- and its A is never used. The CPU works the same map out the same way
+(`DreamCity::Trails::Step`), and drawn on the GPU it is the CPU's, its times to the bit, a piece across the map's seam --
+texel `Size - 1` beside texel 0 -- whole (`DreamCity.Trails.Rhi.TheMapDrawnOnTheGpuIsTheOneTheCpuWorksOut`, with a real RHI:
+`-RenderOffScreen`). The rules it draws by -- how much a piece covers, when a cell is trodden on, how freshly, how a plant
+bends -- are one file, `Shaders/Shared/DreamCityTrailsRules.ush`, which the compute shader, the materials' Custom nodes and
+the CPU's twin all include (the materials by `/Plugin/DreamCity/Shared/DreamCityTrailsRules.ush`, mapped as the plugin's
+shaders' module loads, at PostConfigInit, before anything is compiled: in a cook too). It is drawn as the frame's first view
+family is drawn, by a scene view extension of the game's world, once a frame however many views -- split screen, a scene
+capture -- draw it. The map is an asset because a material can name only an asset, so the editor shares it with
+play-in-editor: only a game's world draws it, and the editor shows what play last left there. It takes 4 MB, at 512 cells.
+
+A material reads it with `MF_DreamCityTrails` at a point (its own, unless given `WorldPosition`): `Age`, how long ago it was
+last trodden on, seconds; `Direction`, which way, on the ground; `Weight`, how heavily; and `Inside`, 0 to 1, how much the map
+is there -- 0 beyond it, fading over its edge's tenth. Multiply what the trail does by `Inside`. Where the map is, how far
+across and whether it is drawn are the collection's `Trails` (X and Y its centre, Z how far across, cm, W 1 or 0), and the
+time its T are of its `TrailsNow`. With the trails off (`DreamCity.Trails 0`) W is 0, `Inside` is 0 everywhere and every
+material draws as with no trails at all.
+
+What reads it. The ground's fallen leaves (`MF_DreamCitySeason`'s, where `Ground` is on, and `Trodden`, on unless an
+instance says): where something trod they are pushed off the path, their pattern moved `PushDistance` cm (40) the way it was
+trodden, and they pile up along its edge by `PileUp` (0.5), drifting back over it in `LeafRecover` s (60). A lawn (`Trampled`,
+the master's static switch, on for `MI_Park` and `MI_Ground`) is pressed darker by `TrampleDarken` (0.3) and its normal
+flatter, springing back in `TrampleRecover` s (20). Each is how freshly the point was trodden on -- its weight just now,
+easing to none over its time (`DreamCity::Trails::Fresh`) -- so where it was not, beyond the map or with the trails off, the
+ground is drawn as it was, to the bit (`DreamCity.Trails.Materials.UntroddenTheGroundAndThePlantsAreAsTheyWere`). A plant bends
+with `MF_DreamCityTrailBend` on its World Position Offset, after what offsets it already (its wind's, `Offset`): each vertex
+turned about its root (its piece's own place unless given `Root`) the way the ground was trodden there, by up to `BendMax`
+degrees (60) times the weight, pressed lower by `Flatten` (0.3), springing back over `ReboundTime` s (4: grass; a shrub about
+1.5) and swaying past upright by `Overshoot` (0.1) on the way, in `BendSteps` steps for a toon look (0, smoothly); nothing
+above `BendHeight` cm (150) bends, so a tree's leaves stay where they are. Every number is a parameter of the material's
+instance, the realistic look's unless a project's own look sets others. A pack's plants hooked up by `DreamCityWeathered
+-Foliage` take it: their copies' World Position Offset is the bend's, its numbers parameters of the copy's.
+
+What it costs, and how to measure it. Measured in TokyoDay by day at 1920 by 1080, the map 512 cells across: on the GPU its
+pass takes about 0.008 ms a frame (a GPU trace, -trace=gpu, median 0.0082 ms, 95th 0.0093; 0.125 ms at 2048 cells), and a
+CSV profile's own column for it, `GPU/DreamCityTrails`, says the same, 0.008 to 0.009 ms; turning it on changes the GPU's
+frame by less than a measure tells apart. On the game thread it adds about 0.05 ms: gathering what treads, and handing the
+frame over. One thing hides it from a measure: DreamCity.Far.Measure pauses the game
+while it measures, and a paused game draws no trodden ground -- set `DreamCity.Trails.TickWhenPaused 1` first. Its pass is
+named `DreamCityTrails` on the graphics queue, before the scene (in a GPU trace, and in `stat gpu`).
+
+On the console: `DreamCity.Trails` (1), `.Size` (cells across), `.Extent` (m), `.MaxAge` (s), `.MaxStamps` (256),
+`.MaxPeople` (128), `.MaxVehicles` (16), `.Writers.Crowd` and `.Writers.Vehicles` (1, or 0 for none), `.Writers.CrowdEvery`
+(2, every how many frames a person treads), `.HeightReach` (cm),
+`.PlayerWeight` (0.5), `.TickWhenPaused` (0), `.Debug` (1 draws the frame's feet and wheels in the screen's corner), and `DreamCity.Trails.Report`, which says where
+the map is and what trod on it this frame, by writer. Without its assets -- the plugin's materials never made, or a game packed
+without them -- a game's world says so once (`DCR1001`) and nothing is trodden on. It needs compute shaders (Shader Model 5)
+and RGBA32F's typed loads in them: a device without them -- a mobile renderer, an old GPU -- says so once (`DCR1002`), and
+nothing is trodden on there, every material drawn as with no trails at all. The shader opts into those loads
+(`CFLAG_AllowTypedUAVLoads`), which SM5 on D3D11 does not promise every device, and asks nothing else of SM5: a cook for
+Windows compiles it for D3D11 as well as D3D12, where the editor, drawing with D3D12, never does, and its warnings are errors
+there. `DreamCity.Trails.Shader.CompilesCleanForEveryPlatformAGameIsPackagedFor` compiles it in the editor for each platform
+a game is packaged for whose compiler is installed -- D3D11's and D3D12's SM5 and SM6, Vulkan's -- and fails on any message.
+
 ## The landscape under it: Write To Landscape
 
 A city on a landscape draws its own ground over it, and the landscape comes up through it where it is higher, or leaves

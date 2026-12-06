@@ -26,10 +26,19 @@ public class DreamCityElements : ModuleRules
 			"PCG",
 			"DreamCityCore",
 			"DreamCityGrammar",
+			// A cell's marks on its navigation mesh are a navigation-relevant component of its own (DreamCityNavMarks.h).
+			"NavigationSystem",
+			// The far view's project settings (UDreamCityFarSettings, DreamCityFarComponent.h).
+			"DeveloperSettings",
+			// The trodden ground's compute shader and its rules (DreamCityTrails.h).
+			"DreamCityShaders",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			// The far view's box and roof meshes, made as it starts (DreamCityFarComponent.cpp).
+			"MeshDescription",
+			"StaticMeshDescription",
 			"Json",
 			"PCGExCore",
 			"PCGExFoundations",
@@ -48,6 +57,8 @@ public class DreamCityElements : ModuleRules
 			"RHI",
 			// The fallen leaves near the view are Niagara systems (DreamCityLeaves.h).
 			"Niagara",
+			// How a mesh collides, as its body says, for its pieces to be merged into their lots' bodies (DreamCityCollision.h).
+			"PhysicsCore",
 		});
 
 		// Glyph outlines for the lettering the bake writes (DreamCityLettering.h); FreeType links the PNG and zlib it reads with.

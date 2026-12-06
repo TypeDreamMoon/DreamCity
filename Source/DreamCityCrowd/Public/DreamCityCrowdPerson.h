@@ -59,6 +59,27 @@ enum class EDreamCityReaction : uint8
 	GetUp,
 };
 
+/** How a kind of person is at a kind of point someone uses near the players (FDreamCityPersonType::Poses): there, looping,
+ *  its root at the point's reference and facing +X; and, where given, sitting down onto it and getting up from it. */
+USTRUCT(BlueprintType)
+struct DREAMCITYCROWD_API FDreamCityPersonPose
+{
+	GENERATED_BODY()
+
+	/** The kind of point: seat, lean, lie, use, stand, or a game's. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	FName Kind;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	TObjectPtr<UAnimSequenceBase> Loop;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	TObjectPtr<UAnimSequenceBase> Enter;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	TObjectPtr<UAnimSequenceBase> Leave;
+};
+
 /** A step of a reaction: which, what it is from -- the velocity of what hit them -- and how long it lasts, s; its own
  *  length where it is 0. */
 struct FDreamCityReaction
@@ -118,6 +139,22 @@ public:
 
 	/** Plays Animation while it stands, instead of standing as it would; none for its own again. */
 	virtual void SetCrowdAnimation(UAnimSequenceBase* Animation, bool bLoop)
+	{
+	}
+
+	/**
+	 * At a point someone uses: Animation played for how it is there -- sitting down, sat, getting up -- over whatever it was
+	 * told to play standing, looping where bLoop; none to walk and stand as it would again. The crowd puts its feet
+	 * (SetCrowdWalk) where the point's reference is, the animation's root there. By default, as SetCrowdAnimation says.
+	 */
+	virtual void SetCrowdPose(UAnimSequenceBase* Animation, bool bLoop)
+	{
+		SetCrowdAnimation(Animation, bLoop);
+	}
+
+	/** In the rain: Mesh held open at Socket of its body, Pose played over its walk under it where it can; none, put away. Told
+	 *  every step it is near; one that draws no umbrella has nothing to do. */
+	virtual void SetCrowdUmbrella(UStaticMesh* Mesh, FName Socket, UAnimSequenceBase* Pose)
 	{
 	}
 };

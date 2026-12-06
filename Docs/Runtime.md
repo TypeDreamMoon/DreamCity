@@ -30,6 +30,27 @@ doors open into -- shops, homes, anything else -- with how long its street line 
 `FDreamCityConnection::Road` and `bRight` name it: what the crowd and a game read of how busy a street's frontage is. Each
 connection says what its door opens into (`FDreamCityConnection::Door`). Data version 39.
 
+`UDreamCityData::Interaction` holds how its pieces are used (Kits.md, How a piece is used; `DreamCityInteraction.h`): an item for
+every piece of the lots and of the dressing whose slot says points, a react, carry or door block, at the very transform it is
+drawn with, and for every point a grammar marked for someone to use (Grammar.md, Points someone uses), where it was marked --
+which is then no place among `Points`. Each item keeps its identity, its transform, its kind -- a template of its slot's, in the
+frame its transform places (`FDreamCityInteractionTemplate`) -- what it is (`ItemFlags`), the lot or road it stands on, and the
+points of the city's that are its own: a lamp's light, an ad's face and a screen standing in a piece that reacts, the door
+point before a door. Kept in bulk, a column each of what items have, sorted by the 16 m cell it stands in and then by
+identity: 81 B an item -- identities 16 B each, the transform unquantized -- and about 13 B more for the links and the cells,
+some 7 MB for a city of 80,000 items. `DreamCity::Interaction::SpotsOf` lays out an item's points where they are as it stands -- one
+laid again every so far as many times as fit along its piece, stretched as it is -- each upright, facing as someone there
+faces, with the sides it is come to from; `ItemsIn`, `FindItems` and `FindSpots` find them by cell, by what they are and by
+distance across the ground, nearest first, as finding them one by one finds them
+(`DreamCity.Interact.Index.FindingThemIsFindingEachOne`). The places people go to (`Agents.md`, Places) take every point of
+them as a place, tagged its kind and its own tags: the city's people sit on a bench's seats. Nothing of it runs until something
+asks. `DreamCity.Interact.Debug 1` in the console draws, each frame, the points within `DreamCity.Interact.DebugReach`
+(30 m) of the view of every city in every world -- each point's room, the way someone there faces, the sides it is come to
+from -- and the boxes of the pieces that react and of the doors, in muted colours; `DreamCity.Interact.Report` says, of each
+city, how many items it keeps and of what kinds, how many points of each kind, how many react, are carried and are doors, and
+how many stand to a cell at the most and on the whole (`DreamCity::Interaction::Report`). Data version 48: a city made before has none, whatever its kits say, until it is baked again
+(`DreamCity.Interact.Bake.EveryPieceThatIsUsedIsKeptWhereItIsDrawn`).
+
 `UDreamCityData::Expansion` holds, as the bake left them:
 
 - the city's compiled grammars and the kits they are built from (the compiler, `DreamCityCompiler`, is UncookedOnly and
@@ -68,6 +89,47 @@ source to bend or cut, a cooked game keeping none; so the bake keeps those trian
 identity (`UDreamCityData::MadePieces`), and the run-time component, growing the lot again, draws them instead of
 laying the piece, as the baked cells do (`FDreamCityBuildingTarget::MadeOf`). The Expand Building and City Street Pieces
 nodes, which give points, still give such a piece on its chord.
+
+## A lot's collision
+
+A city of a few thousand buildings lays close on a million pieces. Each with a body of its own, a cell streaming in stalls
+the game: the physics takes in every new body as it steps, on one thread, tens of milliseconds a cell, the game waiting on it.
+So the pieces of a lot that stand still give their meshes' simple shapes to bodies of the lot's own, a few for the lot where
+it had hundreds; what the street profiles place that stands still gives them to its stretch of road's, the sub-edge it keeps as
+its lot; and only what must stand alone keeps a body of its own -- how each piece collides as its slot says, or as where it
+stands says (`Kits.md`, How a piece collides). Below, a lot is either. A city of three million pieces, each a body, is so some
+35 thousand bodies of its lots' and roads' -- two million shapes -- and 23 thousand pieces of their own: street lights and
+bicycles whose convex shapes fill too little of their boxes.
+
+- **Each shape where its piece stands.** A merged piece's mesh gives its spheres, boxes and capsules, and a convex shape as its
+  box where it fills enough of it (`DreamCity::Collision::ShapesOf`), each moved to where the piece stands; stretched unevenly,
+  a sphere or capsule is the box round it. Nothing of them is cooked: a lot's body is spheres, boxes and capsules alone.
+- **Boxes made one.** Boxes of one plane, size and turn that meet edge to edge -- a wall's panels, along it and up it -- are one
+  box, which remembers each panel's part of it; a box wholly in another, a window's frame in its wall, is left out.
+- **Bodies a hit tells apart.** A lot's shapes of one physical material are a body, of no more than 255 shapes
+  (`MaxShapesPerBody`: a hit tells its shape by a byte, `FHitResult::ElementIndex`), more bodies for more, from the ground
+  up; a lot of more than eight bodies in a cell is said (`DCF1001`), most likely of too many materials.
+- **Baked with the cell.** A baked cell keeps a component a body (`UDreamCityLotCollisionComponent`, `ADreamCityCellActor::
+  LotCollision`), its body setup its own, nothing to cook; the instanced meshes of its merged pieces collide with nothing
+  and are drawn as before. A city grown at run time merges each cell as it is grown, before it is told drawn, and its bodies
+  go with it. A cell baked before lots were merged keeps a body a piece until it is baked again (`DCF1003`, said as it is).
+- **A hit is a piece.** A hit on a lot's body is the piece where it hit (`DreamCity::Collision::PieceOf`,
+  `UDreamCityLotCollisionComponent::PieceAt`): its shape's piece, or, on a box made of several, the one whose part holds the
+  point. The world's interaction resolves such a hit so (`Interaction.md`, Pieces changed). `Hit.Component` is the lot's body
+  and `Hit.Item` no instance; a trace that asks for complex collision meets the simple shapes; a piece that must be hit as its
+  mesh is says `Collision = Own`.
+- **A piece hidden.** A piece hidden, drawn with another mesh or moved has the shapes that are its alone put off with it, and
+  on again as it is put back (`DreamCity::Collision::SetPieceCollision`, what the interaction calls through
+  `DreamCity::Drawn::SetPieceCollision`). A panel in a box made of several cannot be: its wall stays. A piece the game hides
+  that must go with its collision says `Collision = Apart` -- a shop's front a room opens -- its shapes then never made one
+  with another's, nor left out within one. A piece that moves -- knocked over, carried, broken -- keeps a body of its own
+  whatever its `Collision` says (`Kits.md`, `DCK2351`).
+- **Moved by hand.** A cell played in the editor whose merged pieces were moved by hand since it was baked has their
+  collision where the bake left them until the edits are adopted and the city baked again (`DCF1002`).
+
+Pinned by `DreamCity.Collision.*`: what a kit says, how a group's pieces collide where it says nothing, the shapes a mesh gives,
+boxes made one and those left out, bodies of no more than 255, a hit found again as its piece, a piece put off and on in a world
+being played, a baked cell's bodies and a grown one's.
 
 ## In PCG
 
@@ -166,14 +228,17 @@ step per lot.
 ## Grown around the player
 
 `UDreamCityRuntimeComponent` grows a baked city cell by cell. Add it to the city actor (its `City` is then the actor's)
-or to any actor with `City` set; in a game, a city actor with one draws no preview.
+or to any actor with `City` set; in a game, a city actor with one draws no preview. In a world being played each cell it
+grows is told drawn to the world's interaction once its pieces are placed (`DreamCity::Drawn::TellDrawn`), and gone as it
+is dropped: its pieces are used, knocked over and carried as a baked cell's are (`Interaction.md`) -- and the city actor's
+far view hides its buildings there (Far away, below).
 The asset and streaming sources use world coordinates. Generated components keep those coordinates even when their
 owning actor or the runtime component is translated, rotated or scaled; moving the holder does not relocate the city.
 
 Each preparation copies the lots and street data into a private snapshot and takes the revision's shared expansion
 (above). Worker tasks keep reading that snapshot while the editor rebakes the shared source asset, including during
-PIE. On the next update after its revision changes, the component waits for the old tasks, removes the old cells and
-proxies, and prepares the new revision.
+PIE. On the next update after its revision changes, the component waits for the old tasks, removes the old cells, and
+prepares the new revision.
 
 - The ground is cut into square cells of `CellSize`, the bake's 128 m by default; changed while the city grows, the
   city is prepared and cut again, as for a new revision. A lot belongs to the cell its corners'
@@ -197,40 +262,16 @@ proxies, and prepares the new revision.
   go, 26.6 of its 28.4 ms (`DreamCity.Runtime.Stream.PlacedPiecesAreAddedAFewAnUpdate`).
 - The meshes and materials the city names are loaded ahead, asynchronously, when the city is first prepared; nothing is
   drawn or placed until they are in.
-- Beyond what grows, out to `FarRange` (0, none, by default), a cell with lots is drawn as a proxy, one dynamic mesh a
-  cell, of the boxes' muted material, with no collision and no shadow -- the city's skyline before its buildings: the
-  cell's far mesh where the asset has one made at the component's `CellSize` (below), else each lot's footprint raised
-  to its height. One cell's proxy is made per update, nearest first; it stays while its cell grows and goes once the cell
-  is grown, or once the cell is further than `FarRange` and half a cell
-  (`DreamCity.Runtime.Stream.FarCellsAreDrawnAsProxiesUntilTheyGrow`,
-  `DreamCity.Runtime.Stream.ProxiesDrawTheFarCellsMadeAtTheirCellSize`).
+### Far away
 
-### Far cells
-
-What a city grown at run time draws far off it has in its far cells: each cell's buildings as one
-coarse mesh, kept in the asset (`UDreamCityData::FarCells`, `FarCellSize`). The city actor's **Build Far Cells** button
-(`ADreamCityActor::BuildFarCells`) makes them at its Dream City Runtime component's `CellSize` -- with none, the size they
-were made at last, else 128 m -- and the commandlet with `-FarCells`, or `-FarCells=<cm>` (`Project.md`, The commandlet).
-For each cell with lots -- the lots the component would grow there, those let go of left out -- every building is grown
-again from the asset as the bake grew it and gathered whole: its polygons, the triangles the bake made of a piece it bent
-or cut, every other piece's mesh as the engine builds it to draw it, the unit cube for a slot without one; a mesh that is
-not there is drawn nowhere, so not there either. A cell of more than 4000 triangles is then made one closed shell: the
-voxels its triangles pass through -- the cell's size over 96, a metre at least -- and every voxel the outside cannot reach
-past them, the rooms behind a building's walls whatever they are made of, are solid, and its surface is found by marching
-cubes midway between solid and not and turned to face out. Thousands of pieces a few centimetres apart are one surface, as
-they look from far off, which quadric error then simplifies towards 4000 triangles; a vertex a collapse would put past what
-the cell holds, a voxel round it, is taken back to it (`DreamCity::Project::MakeFarCells`). Simplifying the pieces as they
-are could not: a closed piece keeps four triangles at least, and a cell of the island city ten thousand pieces. As many
-cells are made side by side as there are worker threads. The triangles are kept flat, a building's corners left sharp, and
-are drawn in one material, as the footprints are. Reading meshes' sources, they are made in the editor and its commandlets
-only.
-
-A bake empties them -- they would no longer be its buildings -- and keeps the size they were made at: build them again after
-one, or bake with `-FarCells`. Until then the component draws the lots' footprints
-(`DreamCity.Runtime.Far.FarCellsAreEachCellsBuildingsSimplified`,
-`DreamCity.Runtime.Far.FarCellsReadThePiecesMeshesAndWhatTheBakeBent`: every triangle of every building there before it is
-simplified, each piece's faces covered facing out; a cell of more than its target after, a closed shell facing out of no
-more than a quarter past it, none beyond the cell's buildings by more than two voxels).
+Beyond what grows, the city is its city actor's far view, as a baked city's is (`Far.md`): every building as the boxes of its
+masses, its ground, its lights and its traffic, the whole city at once, from what its asset keeps -- every compile keeps them,
+baked into cells or not. Where the city actor has a runtime component, its far view cuts the city as it does, at its
+`CellSize`, and hides each building in the cell its lot grows in, with the lights on its lot, once the component tells that
+cell drawn; and shows them again the moment it is dropped (`DreamCity.Far.Runtime.*`). A runtime component on another actor
+is heard by the city actor of the same city, at the bake's cell size; with no city actor there is no far view. (Before,
+the component drew far cells of its own, coarse meshes the editor made; they are gone, and an asset or level that kept them
+loads without them.)
 
 What a cell holds is kept as a baked cell keeps it -- per mesh, every piece's identity, lot and transform, in order --
 so it can be compared with the bake: `DreamCity.Runtime.Stream.CellsGrowAroundTheirSourcesAsTheBakeGrewThem` grows the
@@ -300,7 +341,9 @@ street, its machiya under the eaves over each way in, its medieval houses over e
 square's column -- the bake keeps on no lot, a street light. While it is dark the component
 stands a light of its own at each of the `MaxLights` lights nearest the view (256, up to 1024), within `Reach` (500 m),
 moved every `Interval` (a quarter of a second) as the view moves (`DreamCity::Night::Nearest`): as many of the shops' as
-the city says (`ShopLights`, below), nearest first, and the street lights' the rest. How near is measured across the
+the city says (`ShopLights`, below), nearest first, of those whose shops are open or held open (`Life.md`), and the
+street lights' the rest -- none at a light point put off by its
+identity (`SetPointOff`), its lamp knocked over (`Interaction.md`, Knocked over). How near is measured across the
 ground, so a view high over the city is as near its lamps as one on its streets
 (`DreamCity.Night.Light.AViewHighOverTheStreetReachesItsLampsAsOneOnItDoes`); by default every lamp of a town of a few
 hundred, some 300 m across, has a light from anywhere over it, and a city of thousands its nearest 256
@@ -396,7 +439,81 @@ and lifting once it is down to 0.4 (about 18:01 at dusk), so a dusk lingering be
 world with no night component stays day. A baked cell hands over its meshes as it is loaded or streamed
 in, and takes them back as it goes; a cell a city grown at run time drops is hidden for good. In PCG each piece says
 `DC/Shown`, 0 always, 1 by day, 2 by night, for a spawner to show as the time of day does
-(`DreamCity.Life.Night.ByNightWhatIsPackedAwayShowsAndByDayAsItWas`).
+(`DreamCity.Life.Night.ByNightWhatIsPackedAwayShowsAndByDayAsItWas`). The points someone uses of such a piece go off and
+on with it (`Interaction.md`, A city's).
+
+## The interaction
+
+The world's interaction, `UDreamCityInteractionSubsystem`, is made with every world and asks nothing of a game to work: the
+cells drawn tell it their pieces, the city's people use its points, what drives into a piece knocks it over. A game adds a
+`UDreamCityInteractionComponent` to a city actor where the city's points held and pieces changed are to be kept over a save;
+a `UDreamCityInteractorComponent` to a player, which binds no input and plays nothing -- the game's input calls it, and its
+animation plays what it says; and, with rules of its own, gives the interaction `SetPolicy` for who may use what,
+`SetDoorRule` a layer of the doors' locks, `SetHomeRule` who lives behind a home's door (`Interaction.md`).
+
+## The shops' rooms
+
+A shop's room (City.md, Rooms) is furnished only near a player, by the world's interiors (`DreamCityInteriors`): as a world
+begins play, each city actor whose city has rooms is given a `UDreamCityInteriorComponent`, and the interiors answer for
+the interior layer of the doors' locks (`EDreamCityDoorLayer::Interior`). As it starts the component asks for every mesh
+and material of the kits its city's room grammars are written against, and the clear glass, loaded off the game thread, so
+the first room shown does not stop the game to load them (`DreamCity.Interior.Runtime.WhatARoomIsDrawnWithIsOnItsWayAsItStarts`).
+Every quarter of a second the component finds
+where the players see from and wants the rooms of shops open now (`DreamCity::Life::IsOpen`, on the city's clock, as a game
+has set them: Life.md, Shops) whose main door is within 30 m of one (`EnterRadius`), at most four, the nearest
+(`MaxRooms`), keeping each it has to 45 m (`LeaveRadius`) so a room on the edge does not come and go
+(`DreamCity.Interior.Runtime.ARoomComesWithin30mOfItsDoorAndGoesPast45m`). A shut shop's room is not grown however near:
+its window shows the city's made-up room behind it as before. A room wanted is grown on a worker thread
+(`DreamCity::Rooms::Grow`) and, with it, its shop's building, for the pieces of its shop's front before the room; one grown
+room a frame is taken in -- its surfaces drawn, an instanced mesh for each mesh and materials of its pieces
+(`UDreamCityRoomDrawing`), each piece a body of its own -- its pieces laid 80 a frame (`PiecesPerFrame`), about half a
+millisecond of the game thread, and once laid it is shown, one room a frame:
+
+- its shop's front's glass made clear, four panes a frame (`GlassPerFrame`): each window of its shop's before the room
+  drawn again with its glass slots in `MI_ShopGlassClear`, as the room's (`ReskinPiece`, owner `Room.<its identity>`),
+  about a tenth of a millisecond a pane, put back as the room goes, as a new
+  round begins, and as a room component begins where a save kept it (`DreamCity.Interior.Runtime.AShownRoomHasItsFrontClearALightAndItsSeats`);
+- a point light at its lamp nearest its middle, a shop front's light and colour as the night has them (By night), a
+  `DayLight` of that (0.15) by day, casting no shadow -- and off while its shop is shut;
+- what is sat on and used in it -- chairs, stools, counters, tills, shelves, the staff's place behind its counter --
+  among the world's points, a point component a piece (`UDreamCitySpotComponent`), so the crowd and the players may sit
+  and use them; each point tagged as its shop's (`DreamCity::Rooms::PointTagOf`), so that `FindSpots` with that tag and
+  `staff` finds one shop's staff's place alone;
+- its coming told among the agents' events, `DreamCity.Event.Room.Shown`, with `FDreamCityRoomEvent`: its city, room, lot,
+  floor, height, doors and what stands in it in someone's way -- each piece's turned outline on the ground, convex, and
+  the part of it 2 cm to 2.1 m over its floor (`FDreamCityNavMark`, as the navigation marks what it is: Navigation.md) -- for a navigation mesh to cut; and its going,
+  `DreamCity.Event.Room.Gone` (`DreamCity.Interior.Runtime.ARoomsComingAndGoingIsTold`).
+
+While a room wanted is not shown yet, its doors let nobody through (`NotReady`). A shop's doors that fall outside its room
+as it is cut -- a corner shop's round the corner, a deep lot's at its back -- open into the empty building behind it, and
+let nobody in from outside, open or shut, but the shop's staff at work, whom its shop lets in
+(`UDreamCityShopsSubsystem::IsOnShift`), and whoever is there out from inside
+(`DreamCity.Interior.Runtime.AShopsDoorsBehindItsRoomLetNobodyIn`). The interiors say nothing of any other door, so the
+city's people far off walk into shops as before, and a shop's own doors are its shop's to answer (Life.md, Shops).
+
+A shop that shuts while its room is shown keeps it, dark, till the players are beyond 45 m. One that shuts with a player in
+its room -- their pawn within its outline, between its floor and its ceiling -- is held open
+(`UDreamCityShopsSubsystem::HoldOpen`): its shutter up and its light on, its room kept and lit however far the viewers look
+from, its door locked from outside and open from inside as its shop's layer and the interaction's own have it together; let
+go once they leave the room, the shop opens again, the room goes or a new round begins
+(`DreamCity.Interior.Runtime.AShutShopsRoomIsNotGrownAndAShownOneGoesDarkTillLeftBehind`,
+`DreamCity.Interior.Runtime.AShopShutWithAPlayerInItsRoomIsHeldOpenTillTheyLeave`). A shut shop broken into is grown as
+any door broken open is, and shown dark. A door refused as not ready, or broken open, has its room
+grown first however far it is (`DreamCity.Interior.Runtime.ARoomsDoorsAreNotReadyWhileItIsMade`). A room no longer wanted
+is let go at once, all of it undone and its going told -- but not while someone holds a point of its, whom it waits for;
+a new round lets every room go (`DreamCity.Interior.Runtime.ANewRoundLetsEveryRoomGo`). A room no room grammar of its
+city's furnishes stays empty, said once. Its furniture stands where it grew: none of it is moved by the interaction yet.
+
+## Measuring it
+
+A partitioned city played from the editor (`UnrealEditor -game`, uncooked) is not what a packaged game plays. Each of its
+cells streamed in, the engine makes its level there and then from the map's actors and goes over the whole of it to point
+its soft object paths at the cell's package (`UWorldPartitionLevelStreamingDynamic::FinalizeRuntimeLevel`, `FixupIDs`,
+`FWorldPartitionLevelHelper::RemapLevelSoftObjectPaths` -- the editor's alone, `WITH_EDITOR`): 100-120 ms of the game thread
+for a cell of Xindu, once every ten seconds or so walking its streets. A cooked game loads the cell's package as it was cooked,
+and does none of it. Walked from Rin's flat to the clock tower's plaza at 5 m/s, twice, 1080p, quality 2, Xindu as the
+editor plays it had 12-15 frames over 50 ms in 200 s; packaged, none over 33 ms, the longest 19 ms. Judge a city's streaming
+by a packaged game; the editor's frames over 50 ms as cells come in are its own.
 
 ## Not yet
 

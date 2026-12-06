@@ -2,24 +2,38 @@
 
 #include "KitMeshes/DreamCityKitMaterials.h"
 
+#include "DreamCityLife.h"
 #include "DreamCityNight.h"
+#include "DreamCityTrails.h"
+#include "DreamCityTrailsShaders.h"
 #include "DreamCityWeather.h"
 #include "DreamCityVehicleLook.h"
+#include "DreamCityBuildings.h"
 #include "DreamCityWords.h"
+#include "DreamCityFarComponent.h"
+#include "DreamCityFarFacades.h"
+#include "DreamCityFarLights.h"
+#include "DreamCityFarTraffic.h"
+#include "DreamCityGrammarVM.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
+#include "Materials/MaterialExpressionCameraPositionWS.h"
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionDesaturation.h"
+#include "Materials/MaterialExpressionDistance.h"
 #include "Materials/MaterialExpressionDivide.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "Materials/MaterialExpressionIf.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
+#include "Materials/MaterialExpressionLocalPosition.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNoise.h"
 #include "Materials/MaterialExpressionParticleColor.h"
@@ -42,6 +56,7 @@
 #include "Materials/MaterialExpressionTransform.h"
 #include "Materials/MaterialExpressionTransformPosition.h"
 #include "Materials/MaterialExpressionTruncateLWC.h"
+#include "Materials/MaterialExpressionViewProperty.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionVertexColor.h"
 #include "Materials/MaterialExpressionVertexInterpolator.h"
@@ -179,17 +194,23 @@ namespace DreamCity::KitMeshes
 			return Call;
 		}
 
-		/** Feeds a custom expression's input named Name from a function call's output named Output. */
-		void FeedFrom(UMaterialExpressionCustom* To, const FName Name, UMaterialExpressionMaterialFunctionCall* Call, const FName Output)
+		/** Which of a function call's outputs is the one named Output; it has one. */
+		int32 OutputOf(const UMaterialExpressionMaterialFunctionCall* Call, const FName Output)
 		{
 			const int32 Index = Call->FunctionOutputs.IndexOfByPredicate([Output](const FFunctionExpressionOutput& Each)
 			{
 				return Each.ExpressionOutput && Each.ExpressionOutput->OutputName == Output;
 			});
 			check(Index != INDEX_NONE);
+			return Index;
+		}
+
+		/** Feeds a custom expression's input named Name from a function call's output named Output. */
+		void FeedFrom(UMaterialExpressionCustom* To, const FName Name, UMaterialExpressionMaterialFunctionCall* Call, const FName Output)
+		{
 			FCustomInput& Added = To->Inputs.AddDefaulted_GetRef();
 			Added.InputName = Name;
-			Added.Input.Connect(Index, Call);
+			Added.Input.Connect(OutputOf(Call, Output), Call);
 		}
 
 		// A roof's tiles, as FRoofLook says them.
@@ -242,6 +263,7 @@ namespace DreamCity::KitMeshes
 		// follows the season by (FSeasonLook), as the masters and their instances name them.
 		const FName SeasonalName(TEXT("Seasonal"));
 		const FName LitteredName(TEXT("Littered"));
+		const FName ShownByShopName(TEXT("ShownByShop"));
 		const FName SeasonedName(TEXT("Seasoned"));
 		const FName SpringTintName(TEXT("SpringTint"));
 		const FName SummerTintName(TEXT("SummerTint"));
@@ -259,6 +281,15 @@ namespace DreamCity::KitMeshes
 		const FName LitterFootName(TEXT("LitterFoot"));
 		const FName GutterName(TEXT("Gutter"));
 		const FName LitterTintName(TEXT("LitterTint"));
+		// And the trodden ground's (DreamCity::Trails): the leaves pushed aside, a lawn pressed, and how far, how many and how soon
+		// they spring back.
+		const FName TroddenName(TEXT("Trodden"));
+		const FName TrampledName(TEXT("Trampled"));
+		const FName PushDistanceName(TEXT("PushDistance"));
+		const FName PileUpName(TEXT("PileUp"));
+		const FName LeafRecoverName(TEXT("LeafRecover"));
+		const FName TrampleDarkenName(TEXT("TrampleDarken"));
+		const FName TrampleRecoverName(TEXT("TrampleRecover"));
 
 		// The season at a point, 0 to 4: the collection's, the kind's Shift, a piece's random times Spread -- an instanced
 		// piece's own, one of none counted as the middle -- and a clump's noise, -1 to 1, times half ClumpSpread.
@@ -359,10 +390,14 @@ namespace DreamCity::KitMeshes
 			"    foot = max(foot, toKerb < 0.0 ? 0.0 : 0.3 * saturate(1.0 - toKerb / Gutter));\n"
 			"}\n"
 			"float at = 0.25 + (1.0 - Up) * 3.0 - 0.25 * Patch - foot;\n"
-			"float cover = saturate((saturate(Litter) * Amount * kerb * Mask * 1.25 - max(at, 0.05)) * 3.0);\n"))
+			"float cover = saturate((saturate(Litter) * Amount * kerb * Mask * 1.25 - max(at, 0.05)) * 3.0);\n"
+			// Trodden on (DreamCity::Trails): pushed off the path, piled up along it, their pattern moved the way it was trodden,
+			// as freshly as it was -- nothing changed where it was not.
+			"float fresh = DreamCityTrailsFresh(TrailAge, TrailWeight, LeafRecover);\n"
+			"cover = DreamCityTrailsTroddenCover(cover, fresh, PileUp);\n"))
 			+ LeafBrowns + TEXT(
 			"if (cover <= 0.0) { return float4(mean, 0.0); }\n"
-			"float2 p = Pos.xy;\n"
+			"float2 p = Pos.xy - TrailDirection * (fresh * PushDistance);\n"
 			"float fw = max(length(ddx(p)), length(ddy(p)));\n"
 			"float fine = saturate(2.0 - fw / 2.5);\n")
 			+ LeafPatches + TEXT(
@@ -616,6 +651,21 @@ namespace DreamCity::KitMeshes
 			Glass.NightShare = 1.0f;
 			return Glass;
 		}
+		case ESurface::Shutter:
+		{
+			// A roller shutter's slats: pale galvanised steel, each shutter a little brighter or duller than the next, drawn up
+			// into its box as its shop opens.
+			FSurfaceLook Slats = Look(FColor(150, 152, 150), 0.5f, 0.6f, 0.06f, 0.0f, 0.04f);
+			Slats.bShownByShop = true;
+			return Slats;
+		}
+		case ESurface::ShutterDown:
+		{
+			// The same steel, down whatever its shop's hours say.
+			FSurfaceLook Slats = LookOf(ESurface::Shutter);
+			Slats.bShownByShop = false;
+			return Slats;
+		}
 		default:
 			return FSurfaceLook();
 		}
@@ -655,6 +705,7 @@ namespace DreamCity::KitMeshes
 			Base.Season = GrassSeason();
 			Base.Season.Seasoned = Seasoned;
 			Base.Litter = 1.0f;
+			Base.bTrampled = true;
 			return Base;
 		};
 		// A road's: the fallen leaves along its kerbs alone, in the gutter its traffic leaves them, as the leaves' particles lie
@@ -782,7 +833,13 @@ namespace DreamCity::KitMeshes
 		Chalk.Specular = 0.3f;
 		Chalk.Grimy = 0.0f;
 		Chalk.Ink = 0.0f;
+		// And raised letters (City.md, Raised signs): white neon painted and lit in their instance's tint, their sign's colour, as
+		// bright as a brand's.
+		FSurfaceLook Raised = Neon(FColor::White);
+		Raised.NightTint = 1.0f;
+		Raised.NightGlow = 18.0f;
 		return {
+			{ FString(DreamCity::RaisedLettersMaterial), Raised },
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonRed"), Neon(FColor(226, 64, 52)) },
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonAmber"), Neon(FColor(240, 164, 56)) },
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonTeal"), Neon(FColor(58, 198, 186)) },
@@ -982,6 +1039,16 @@ namespace DreamCity::KitMeshes
 		Wind.ParameterName = DreamCity::Weather::Wind;
 		Wind.Id = DreamCity::Weather::ParameterId(DreamCity::Weather::Wind);
 		Wind.DefaultValue = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
+		// And the trodden ground's map (DreamCity::Trails): where it is, how far across and whether on -- off unless a game's
+		// world draws it -- and the time its cells' T are of, each the same identity every time too.
+		FCollectionVectorParameter& Trails = Parameters->VectorParameters.AddDefaulted_GetRef();
+		Trails.ParameterName = DreamCity::Trails::Parameter;
+		Trails.Id = DreamCity::Trails::ParameterId(DreamCity::Trails::Parameter);
+		Trails.DefaultValue = FLinearColor(0.0f, 0.0f, static_cast<float>(DreamCity::Trails::DefaultExtent), 0.0f);
+		FCollectionScalarParameter& TrailsNow = Parameters->ScalarParameters.AddDefaulted_GetRef();
+		TrailsNow.ParameterName = DreamCity::Trails::NowParameter;
+		TrailsNow.Id = DreamCity::Trails::ParameterId(DreamCity::Trails::NowParameter);
+		TrailsNow.DefaultValue = 0.0f;
 		Parameters->PostEditChange();
 		return Parameters;
 	}
@@ -1220,7 +1287,7 @@ namespace DreamCity::KitMeshes
 		return Function;
 	}
 
-	UMaterialFunction* CreateSeasonFunction(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	UMaterialFunction* CreateSeasonFunction(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Trails)
 	{
 		UMaterialFunction* Function = NewObject<UMaterialFunction>(Outer, Name, RF_Public | RF_Standalone);
 		Function->Description = TEXT("The season the city is in, from MPC_DreamCity's Season and Litter: a plant's colour and leaves (Foliage), the fallen leaves on the "
@@ -1354,6 +1421,20 @@ namespace DreamCity::KitMeshes
 			TEXT("A road's: the fallen leaves only within this many cm of a kerb, where its second texture coordinates say how far one is (DreamCity::KerbUV), a third of LitterAmount where they do not; 0 for anywhere."));
 		UMaterialExpressionFunctionInput* Occlusion = Input(TEXT("AmbientOcclusion"), FunctionInput_Scalar, FVector4f(1.0f, 0.0f, 0.0f, 0.0f),
 			TEXT("The ambient occlusion before the season, a ground's: none where fallen leaves lie over its seams."));
+		// The trodden ground (DreamCity::Trails, MF_DreamCityTrails): the fallen leaves pushed aside where something trod, a
+		// lawn pressed darker and flatter, each springing back. Every number an instance's to change, as a look of its own needs.
+		UMaterialExpressionFunctionInput* Trodden = Flag(TroddenName, true, TEXT("Whether fallen leaves are pushed aside where something treads (Ground's)."));
+		UMaterialExpressionFunctionInput* Trampled = Flag(TrampledName, false, TEXT("Whether the ground is pressed darker and flatter where something treads: a lawn's."));
+		UMaterialExpressionFunctionInput* PushDistance = Input(PushDistanceName, FunctionInput_Scalar, FVector4f(40.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("How far the fallen leaves' pattern moves the way it was trodden, cm, freshly trodden."));
+		UMaterialExpressionFunctionInput* PileUp = Input(PileUpName, FunctionInput_Scalar, FVector4f(0.5f, 0.0f, 0.0f, 0.0f),
+			TEXT("How many more of them lie along a path's edge, of those there."));
+		UMaterialExpressionFunctionInput* LeafRecover = Input(LeafRecoverName, FunctionInput_Scalar, FVector4f(60.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("How long, s, until the fallen leaves lie over a path again."));
+		UMaterialExpressionFunctionInput* TrampleDarken = Input(TrampleDarkenName, FunctionInput_Scalar, FVector4f(0.3f, 0.0f, 0.0f, 0.0f),
+			TEXT("How much darker a lawn is freshly trodden, of its colour."));
+		UMaterialExpressionFunctionInput* TrampleRecover = Input(TrampleRecoverName, FunctionInput_Scalar, FVector4f(20.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("How long, s, until a lawn springs back."));
 		// What says how far a kerb is: a carriageway's second texture coordinates, as the bake writes them (DreamCity::KerbUV),
 		// read only where Gutter is above 0 -- what they mean is each surface's own: an ad's or a sign's face has its atlas
 		// cell there, read by its own material.
@@ -1407,20 +1488,70 @@ namespace DreamCity::KitMeshes
 		Patch->NoiseFunction = NOISEFUNCTION_GradientTex;
 		Patch->OutputMin = -1.0f;
 		Patch->OutputMax = 1.0f;
+		// The trodden ground at the point, read once; where neither the leaves nor the lawn take it, never read, and a trail of
+		// nothing given -- so a surface of neither is drawn as it was, to the pixel.
+		UMaterialExpressionMaterialFunctionCall* Trail = CastChecked<UMaterialExpressionMaterialFunctionCall>(Make(UMaterialExpressionMaterialFunctionCall::StaticClass()));
+		Trail->SetMaterialFunction(Trails);
+		const auto TrailOut = [Trail](const TCHAR* Name)
+		{
+			return Trail->FunctionOutputs.IndexOfByPredicate([Name](const FFunctionExpressionOutput& Each) { return Each.ExpressionOutput && Each.ExpressionOutput->OutputName == Name; });
+		};
+		const auto FromTrail = [&Make, Trail, &TrailOut](const TCHAR* Name, const bool bTwo)
+		{
+			// A mask of the call's output, so it can be fed on as any expression is.
+			UMaterialExpressionComponentMask* Expression = CastChecked<UMaterialExpressionComponentMask>(Make(UMaterialExpressionComponentMask::StaticClass()));
+			Expression->Input.Connect(FMath::Max(0, TrailOut(Name)), Trail);
+			Expression->R = true;
+			Expression->G = bTwo;
+			Expression->B = false;
+			Expression->A = false;
+			return Expression;
+		};
+		UMaterialExpression* TrailWeight = Product(FromTrail(TEXT("Weight"), false), FromTrail(TEXT("Inside"), false));
+		UMaterialExpression* TrailAge = FromTrail(TEXT("Age"), false);
+		UMaterialExpression* TrailDirection = FromTrail(TEXT("Direction"), true);
+		UMaterialExpressionConstant2Vector* Nowhere = CastChecked<UMaterialExpressionConstant2Vector>(Make(UMaterialExpressionConstant2Vector::StaticClass()));
+		const auto Trodden3 = [&Switch, &Constant, Nowhere](UMaterialExpression* On, UMaterialExpression* Weight, UMaterialExpression* Age, UMaterialExpression* Direction)
+		{
+			return TArray<UMaterialExpression*>{ Switch(On, Weight, Constant(0.0f)), Switch(On, Age, Constant(1.0e6f)), Switch(On, Direction, Nowhere) };
+		};
+		const TArray<UMaterialExpression*> Leaves = Trodden3(Trodden, TrailWeight, TrailAge, TrailDirection);
 		UMaterialExpression* Fallen = Custom(LitterCover, CMOT_Float4, TEXT("Litter"), {
 			{ TEXT("Litter"), Collected(DreamCity::Weather::Litter) }, { TEXT("Amount"), LitterAmount }, { TEXT("Mask"), LitterMask }, { TEXT("Normal"), Facing },
 			{ TEXT("Rise"), Rise }, { TEXT("Rel"), Rel }, { TEXT("Foot"), LitterFoot }, { TEXT("Patch"), Patch }, { TEXT("Pos"), Here },
-			{ TEXT("Gutter"), Gutter }, { TEXT("Kerb"), KerbCoordinates } });
+			{ TEXT("Gutter"), Gutter }, { TEXT("Kerb"), KerbCoordinates },
+			{ TEXT("TrailWeight"), Leaves[0] }, { TEXT("TrailAge"), Leaves[1] }, { TEXT("TrailDirection"), Leaves[2] },
+			{ TEXT("PushDistance"), PushDistance }, { TEXT("PileUp"), PileUp }, { TEXT("LeafRecover"), LeafRecover } });
+		// The trodden ground's rules, the one copy the compute shader and the CPU's twin read too.
+		CastChecked<UMaterialExpressionCustom>(Fallen)->IncludeFilePaths.Add(DreamCity::TrailsShaders::RulesPath);
 		UMaterialExpression* Cover = Channels(Fallen, false);
 		UMaterialExpressionConstant3Vector* Flat = CastChecked<UMaterialExpressionConstant3Vector>(Make(UMaterialExpressionConstant3Vector::StaticClass()));
 		Flat->Constant = FLinearColor(0.0f, 0.0f, 1.0f);
+		// A lawn trodden on: darker and its normal flatter, as freshly as it was trodden on (DreamCity::Trails::Trampled).
+		const TArray<UMaterialExpression*> Lawn = Trodden3(Trampled, TrailWeight, TrailAge, TrailDirection);
+		UMaterialExpression* Pressed = Custom(TEXT("float fresh = DreamCityTrailsFresh(TrailAge, TrailWeight, Recover);\n")
+			TEXT("return float2(DreamCityTrailsTrampled(fresh, Darken), fresh * 0.6);"), CMOT_Float2, TEXT("Trampled"),
+			{ { TEXT("TrailWeight"), Lawn[0] }, { TEXT("TrailAge"), Lawn[1] }, { TEXT("Recover"), TrampleRecover }, { TEXT("Darken"), TrampleDarken } });
+		CastChecked<UMaterialExpressionCustom>(Pressed)->IncludeFilePaths.Add(DreamCity::TrailsShaders::RulesPath);
+		const auto PressedBy = [&Make, Pressed](const bool bFlatten)
+		{
+			UMaterialExpressionComponentMask* Expression = CastChecked<UMaterialExpressionComponentMask>(Make(UMaterialExpressionComponentMask::StaticClass()));
+			Expression->Input.Connect(0, Pressed);
+			Expression->R = !bFlatten;
+			Expression->G = bFlatten;
+			Expression->B = false;
+			Expression->A = false;
+			return Expression;
+		};
+		ColourOut = Switch(Trampled, Product(ColourOut, PressedBy(false)), ColourOut);
+		UMaterialExpression* PressedNormal = Switch(Trampled, Lerp(Normal, Flat, PressedBy(true)), Normal);
 		UMaterialExpression* GroundColour = Lerp(ColourOut, Product(Channels(Fallen, true), LitterTint), Cover);
 		UMaterialExpression* GroundRoughness = Lerp(Roughness, LitterRoughness, Cover);
-		UMaterialExpression* GroundNormal = Lerp(Normal, Flat, Cover);
+		UMaterialExpression* GroundNormal = Lerp(PressedNormal, Flat, Cover);
 		UMaterialExpression* GroundOcclusion = Lerp(Occlusion, Constant(1.0f), Cover);
 		ColourOut = Switch(Ground, GroundColour, ColourOut);
 		UMaterialExpression* RoughnessOut = Switch(Ground, GroundRoughness, Roughness);
-		UMaterialExpression* NormalOut = Switch(Ground, GroundNormal, Normal);
+		UMaterialExpression* NormalOut = Switch(Ground, GroundNormal, PressedNormal);
 		UMaterialExpression* LitterOut = Switch(Ground, Cover, Constant(0.0f));
 		UMaterialExpression* OcclusionOut = Switch(Ground, GroundOcclusion, Occlusion);
 
@@ -1724,7 +1855,7 @@ namespace DreamCity::KitMeshes
 	}
 
 	UMaterial* MakeMaster(UObject* Outer, const FName Name, const bool bRoofTiles, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather,
-		UMaterialFunction* Words = nullptr, UTexture* NoWords = nullptr, UMaterialFunction* Season = nullptr)
+		UMaterialFunction* Words = nullptr, UTexture* NoWords = nullptr, UMaterialFunction* Season = nullptr, const bool bFades = false)
 	{
 		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
 		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
@@ -1915,11 +2046,11 @@ namespace DreamCity::KitMeshes
 		if (Season)
 		{
 			UMaterialExpressionMaterialFunctionCall* Seasoning = CallWeather(Material, Season);
-			const auto Flag = [&Make](const FName Parameter)
+			const auto Flag = [&Make](const FName Parameter, const bool bDefault = false)
 			{
 				UMaterialExpressionStaticBoolParameter* Expression = CastChecked<UMaterialExpressionStaticBoolParameter>(Make(UMaterialExpressionStaticBoolParameter::StaticClass()));
 				Expression->ParameterName = Parameter;
-				Expression->DefaultValue = false;
+				Expression->DefaultValue = bDefault;
 				return Expression;
 			};
 			const auto Vector = [&Make](const FName Parameter)
@@ -1954,6 +2085,14 @@ namespace DreamCity::KitMeshes
 				{ GutterName, Scalar(GutterName, 0.0f) },
 				{ LitterFootName, Scalar(LitterFootName, 0.35f) },
 				{ LitterTintName, Vector(LitterTintName) },
+				// The trodden ground: fallen leaves pushed aside wherever they lie, a lawn pressed where an instance says.
+				{ TroddenName, Flag(TroddenName, true) },
+				{ TrampledName, Flag(TrampledName) },
+				{ PushDistanceName, Scalar(PushDistanceName, 40.0f) },
+				{ PileUpName, Scalar(PileUpName, 0.5f) },
+				{ LeafRecoverName, Scalar(LeafRecoverName, 60.0f) },
+				{ TrampleDarkenName, Scalar(TrampleDarkenName, 0.3f) },
+				{ TrampleRecoverName, Scalar(TrampleRecoverName, 20.0f) },
 			};
 			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
 			{
@@ -2099,12 +2238,61 @@ namespace DreamCity::KitMeshes
 				Added.InputName = Input.Key;
 				Added.Input.Connect(0, Input.Value);
 			}
-			// Tinted by its corners' colour as much as NightTint says: a brand's letters lit in its colour.
+			// Tinted by its corners' colour, and its instance's tint, as much as NightTint says: a brand's letters lit in its colour,
+			// written as triangles or quads, or raised and instanced (City.md, Raised signs). A surface's tint is white.
 			UMaterialExpressionLinearInterpolate* Tinted = CastChecked<UMaterialExpressionLinearInterpolate>(Make(UMaterialExpressionLinearInterpolate::StaticClass()));
 			Connect(LitColour, Tinted, TEXT("A"));
-			Connect(Product(LitColour, Make(UMaterialExpressionVertexColor::StaticClass())), Tinted, TEXT("B"));
+			Connect(Product(Product(LitColour, Make(UMaterialExpressionVertexColor::StaticClass())), Tint), Tinted, TEXT("B"));
 			Connect(Scalar(NightTintName, 0.0f), Tinted, TEXT("Alpha"));
 			Glow = Sum(Glow, Product(Product(Product(Tinted, Scalar(NightGlowName, 0.0f)), Lit), Bright));
+		}
+		// A piece shown by its shop's hours where its instance says so (the static switch ShownByShop, off unless said): what of
+		// it hangs below its pivot -- a shutter's slats -- drawn up to it as its shop opens, all of it as it is open, down as it
+		// shuts (DreamCity::Life::ShownAt; Life.md, Shutters). Off, no offset at all.
+		if (Parameters)
+		{
+			UMaterialExpressionPerInstanceCustomData3Vector* ShopLight = CastChecked<UMaterialExpressionPerInstanceCustomData3Vector>(Make(UMaterialExpressionPerInstanceCustomData3Vector::StaticClass()));
+			ShopLight->DataIndex = 5;
+			ShopLight->ConstDefaultValue = FLinearColor::Black;
+			UMaterialExpressionCollectionParameter* ShopHour = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+			ShopHour->Collection = Parameters;
+			ShopHour->ParameterName = DreamCity::Night::HourParameter;
+			ShopHour->ParameterId = Parameters->GetParameterId(DreamCity::Night::HourParameter);
+			UMaterialExpressionCustom* Shown = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Shown->Code = DreamCity::Life::ShownCode();
+			Shown->OutputType = CMOT_Float1;
+			Shown->Description = TEXT("Shown by its shop");
+			Shown->Inputs.Reset();
+			for (const TPair<FName, UMaterialExpression*>& Input : { TPair<FName, UMaterialExpression*>(TEXT("Light"), ShopLight), TPair<FName, UMaterialExpression*>(TEXT("Hour"), ShopHour) })
+			{
+				FCustomInput& Added = Shown->Inputs.AddDefaulted_GetRef();
+				Added.InputName = Input.Key;
+				Added.Input.Connect(0, Input.Value);
+			}
+			UMaterialExpressionTransformPosition* Pivot = CastChecked<UMaterialExpressionTransformPosition>(Make(UMaterialExpressionTransformPosition::StaticClass()));
+			Pivot->TransformSourceType = TRANSFORMPOSSOURCE_Instance;
+			Pivot->TransformType = TRANSFORMPOSSOURCE_TranslatedWorld;
+			Pivot->Input.Connect(0, Make(UMaterialExpressionConstant3Vector::StaticClass()));
+			UMaterialExpressionWorldPosition* Vertex = CastChecked<UMaterialExpressionWorldPosition>(Make(UMaterialExpressionWorldPosition::StaticClass()));
+			Vertex->WorldPositionShaderOffset = WPT_CameraRelativeNoOffsets;
+			UMaterialExpressionCustom* Drawn = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Drawn->Code = TEXT("return float3(0.0, 0.0, max(Pivot.z - Vertex.z, 0.0) * (1.0 - saturate(Shown)));\n");
+			Drawn->OutputType = CMOT_Float3;
+			Drawn->Description = TEXT("Drawn up as its shop opens");
+			Drawn->Inputs.Reset();
+			for (const TPair<FName, UMaterialExpression*>& Input : { TPair<FName, UMaterialExpression*>(TEXT("Pivot"), Pivot), TPair<FName, UMaterialExpression*>(TEXT("Vertex"), Vertex),
+					 TPair<FName, UMaterialExpression*>(TEXT("Shown"), Shown) })
+			{
+				FCustomInput& Added = Drawn->Inputs.AddDefaulted_GetRef();
+				Added.InputName = Input.Key;
+				Added.Input.Connect(0, Input.Value);
+			}
+			UMaterialExpressionStaticSwitchParameter* ByShop = CastChecked<UMaterialExpressionStaticSwitchParameter>(Make(UMaterialExpressionStaticSwitchParameter::StaticClass()));
+			ByShop->ParameterName = ShownByShopName;
+			ByShop->DefaultValue = false;
+			ByShop->A.Connect(0, Drawn);
+			ByShop->B.Connect(0, Make(UMaterialExpressionConstant3Vector::StaticClass()));
+			UMaterialEditingLibrary::ConnectMaterialProperty(ByShop, FString(), MP_WorldPositionOffset);
 		}
 		UMaterialEditingLibrary::ConnectMaterialProperty(Glow, FString(), MP_EmissiveColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Roughness, RoughnessPin, MP_Roughness);
@@ -2113,9 +2301,64 @@ namespace DreamCity::KitMeshes
 		// A sign's letters read from its city's atlas of words: its quad's corners where they fall in the word's cell (its first
 		// texture coordinates, in metres as a surface's are, a cell 1 across) and the cell (its second and third), masked where
 		// the glyphs are not, clipped at their edge; whole with no atlas, as their triangles are.
+		// A raised sign's letters near, its quad far, one handing over to the other over WordsNearFade within WordsNear (City.md,
+		// Raised signs): how far into the hand-over a pixel is, 0 nearer than it, 1 past it -- the camera's distance from the pixel,
+		// each the same at the same pixel. A words' master none says the distance of draws its quads at any distance, as far
+		// past it as anything is; the raised letters' master hands over where they are culled, DreamCity::RaisedNear.
+		UMaterialExpression* Shown = nullptr;
+		if (Words || bFades)
+		{
+			UMaterialExpressionDistance* Far = CastChecked<UMaterialExpressionDistance>(Make(UMaterialExpressionDistance::StaticClass()));
+			Connect(Make(UMaterialExpressionCameraPositionWS::StaticClass()), Far, TEXT("A"));
+			Connect(Make(UMaterialExpressionWorldPosition::StaticClass()), Far, TEXT("B"));
+			UMaterialExpressionSubtract* Past = CastChecked<UMaterialExpressionSubtract>(Make(UMaterialExpressionSubtract::StaticClass()));
+			Connect(Far, Past, TEXT("A"));
+			Connect(Scalar(FName(DreamCity::Words::NearParameter), Words ? 0.0f : DreamCity::RaisedNear), Past, TEXT("B"));
+			UMaterialExpression* Width = Scalar(FName(DreamCity::Words::NearFadeParameter), DreamCity::RaisedFade);
+			UMaterialExpressionDivide* Ramp = CastChecked<UMaterialExpressionDivide>(Make(UMaterialExpressionDivide::StaticClass()));
+			Connect(Sum(Past, Width), Ramp, TEXT("A"));
+			Connect(Width, Ramp, TEXT("B"));
+			UMaterialExpressionSaturate* Saturated = CastChecked<UMaterialExpressionSaturate>(Make(UMaterialExpressionSaturate::StaticClass()));
+			Saturated->Input.Connect(0, Ramp);
+			Shown = Saturated;
+		}
+		// That dithered across the screen and from frame to frame, kept past 0.5 -- clipped as a masked material is -- where the
+		// noise there is over 1 less it, the quad, or under 1 less it, the letters: each pixel kept by one of them, so the
+		// hand-over neither thins nor doubles the sign.
+		const auto Dithered = [&Make, Shown](const bool bQuad)
+		{
+			UMaterialExpressionCustom* Dither = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Dither->Code = bQuad ? TEXT("return Value + InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8) - 0.5;\n")
+								 : TEXT("return 1.5 - Value - InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8);\n");
+			Dither->OutputType = CMOT_Float1;
+			Dither->Description = bQuad ? TEXT("Dithered quad") : TEXT("Dithered letters");
+			Dither->Inputs.Reset();
+			FCustomInput& Input = Dither->Inputs.AddDefaulted_GetRef();
+			Input.InputName = TEXT("Value");
+			Input.Input.Connect(0, Shown);
+			return Dither;
+		};
 		if (Words)
 		{
-			UMaterialEditingLibrary::ConnectMaterialProperty(ReadWords(Material, Words, NoWords, 0, 1, 2, 1.0f), TEXT("Coverage"), MP_OpacityMask);
+			// Its branches fed as themselves: the editor names them by what they test ("A > B"), not as they are called.
+			UMaterialExpressionIf* Kept = CastChecked<UMaterialExpressionIf>(Make(UMaterialExpressionIf::StaticClass()));
+			Kept->A.Connect(0, Dithered(/*bQuad=*/true));
+			Kept->ConstB = 0.5f;
+			UMaterialExpressionMaterialFunctionCall* Read = ReadWords(Material, Words, NoWords, 0, 1, 2, 1.0f);
+			const int32 Coverage = OutputOf(Read, TEXT("Coverage"));
+			Kept->AGreaterThanB.Connect(Coverage, Read);
+			Kept->AEqualsB.Connect(Coverage, Read);
+			UMaterialExpressionConstant* None = CastChecked<UMaterialExpressionConstant>(Make(UMaterialExpressionConstant::StaticClass()));
+			None->R = 0.0f;
+			Kept->ALessThanB.Connect(0, None);
+			UMaterialEditingLibrary::ConnectMaterialProperty(Kept, FString(), MP_OpacityMask);
+			Material->BlendMode = BLEND_Masked;
+			Material->OpacityMaskClipValue = 0.5f;
+		}
+		else if (bFades)
+		{
+			// Raised letters, near alone: gone by where their instances are culled (DreamCity::ApplyCullDistance).
+			UMaterialEditingLibrary::ConnectMaterialProperty(Dithered(/*bQuad=*/false), FString(), MP_OpacityMask);
 			Material->BlendMode = BLEND_Masked;
 			Material->OpacityMaskClipValue = 0.5f;
 		}
@@ -2437,6 +2680,23 @@ namespace DreamCity::KitMeshes
 			"float3 A = Texture2DSampleLevel(Tex, TexSampler, (Cell + float2(0.0, First * Rows) + 0.5) * Texel, 0).xyz;\n"
 			"float3 B = Texture2DSampleLevel(Tex, TexSampler, (Cell + float2(0.0, Next * Rows) + 0.5) * Texel, 0).xyz;\n"
 			"float3 Standing = Texture2DSampleLevel(Tex, TexSampler, (Cell + float2(0.0, Count * Rows) + 0.5) * Texel, 0).xyz;\n"
+			"float Code = floor(Pose + 0.5);\n"
+			"float Way = Code - 8.0 * floor(Code / 8.0);\n"
+			"if (Way >= 1.0 && Way <= Poses && Way != 4.0)\n"
+			"{\n"
+			"    return Texture2DSampleLevel(Tex, TexSampler, (Cell + float2(0.0, (Count + Way) * Rows) + 0.5) * Texel, 0).xyz;\n"
+			"}\n"
+			"if (Way == 4.0 && RunFrames >= 1.0)\n"
+			"{\n"
+			"    float RunCount = max(RunFrames, 1.0);\n"
+			"    float RunPhase = frac(Walked / max(RunStride, 1.0)) * RunCount;\n"
+			"    float RunFirst = floor(RunPhase);\n"
+			"    float RunNext = fmod(RunFirst + 1.0, RunCount);\n"
+			"    float Base = Count + 1.0 + Poses;\n"
+			"    float3 RA = Texture2DSampleLevel(Tex, TexSampler, (Cell + float2(0.0, (Base + RunFirst) * Rows) + 0.5) * Texel, 0).xyz;\n"
+			"    float3 RB = Texture2DSampleLevel(Tex, TexSampler, (Cell + float2(0.0, (Base + RunNext) * Rows) + 0.5) * Texel, 0).xyz;\n"
+			"    return lerp(RA, RB, RunPhase - RunFirst);\n"
+			"}\n"
 			"return lerp(Standing, lerp(A, B, Phase - First), saturate((Speed - 10.0) / 30.0));\n");
 		Offset->Inputs.Reset();
 		const TPair<FName, UMaterialExpression*> Inputs[] = {
@@ -2444,11 +2704,15 @@ namespace DreamCity::KitMeshes
 			{ TEXT("Number"), Number },
 			{ TEXT("Walked"), Data(0) },
 			{ TEXT("Speed"), Data(1) },
+			{ TEXT("Pose"), Data(2) },
+			{ TEXT("Poses"), Scalar(Walk::Poses, 0.0f) },
 			{ TEXT("Width"), Scalar(Walk::Width, 1.0f) },
 			{ TEXT("Height"), Scalar(Walk::Height, 1.0f) },
 			{ TEXT("Rows"), Scalar(Walk::Rows, 1.0f) },
 			{ TEXT("Frames"), Scalar(Walk::Frames, 1.0f) },
 			{ TEXT("Stride"), Scalar(Walk::Stride, 150.0f) },
+			{ TEXT("RunFrames"), Scalar(Walk::RunFrames, 0.0f) },
+			{ TEXT("RunStride"), Scalar(Walk::RunStride, 250.0f) },
 		};
 		for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
 		{
@@ -2471,6 +2735,634 @@ namespace DreamCity::KitMeshes
 		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
 
 		// Drawn by the crowd's instances, never Nanite: Nanite moves no vertex cheaply.
+		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		return Material;
+	}
+
+	UMaterial* CreateFarMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	{
+		namespace Far = DreamCity::Far;
+		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		const auto Scalar = [&Make](const FName Parameter, const float Default)
+		{
+			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		};
+		const auto Data = [&Make](const int32 Index)
+		{
+			UMaterialExpressionPerInstanceCustomData* Expression = CastChecked<UMaterialExpressionPerInstanceCustomData>(Make(UMaterialExpressionPerInstanceCustomData::StaticClass()));
+			Expression->DataIndex = Index;
+			return Expression;
+		};
+		const auto Custom = [&Make](const TCHAR* Description, const ECustomMaterialOutputType Output, const TCHAR* Code, TConstArrayView<TPair<FName, UMaterialExpression*>> Inputs)
+		{
+			UMaterialExpressionCustom* Expression = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Expression->Description = Description;
+			Expression->OutputType = Output;
+			Expression->Code = Code;
+			Expression->Inputs.Reset();
+			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+			{
+				FCustomInput& Each = Expression->Inputs.AddDefaulted_GetRef();
+				Each.InputName = Input.Key;
+				Each.Input.Connect(0, Input.Value);
+			}
+			return Expression;
+		};
+		UMaterialExpressionLocalPosition* Local = CastChecked<UMaterialExpressionLocalPosition>(Make(UMaterialExpressionLocalPosition::StaticClass()));
+
+		// Hidden where every cell it lies in is drawn: folded into its origin, the middle of its bottom.
+		UMaterialExpressionTextureObjectParameter* Drawn = CastChecked<UMaterialExpressionTextureObjectParameter>(Make(UMaterialExpressionTextureObjectParameter::StaticClass()));
+		Drawn->ParameterName = Far::Parameters::DrawnCells;
+		Drawn->SamplerType = SAMPLERTYPE_LinearColor;
+		Drawn->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
+		const TPair<FName, UMaterialExpression*> HideInputs[] = {
+			{ TEXT("Tex"), Drawn },
+			{ TEXT("Local"), Local },
+			{ TEXT("CellX"), Data(Far::Data::CellX) },
+			{ TEXT("CellY"), Data(Far::Data::CellY) },
+			{ TEXT("SpanX"), Data(Far::Data::SpanX) },
+			{ TEXT("SpanY"), Data(Far::Data::SpanY) },
+			{ TEXT("GridWidth"), Scalar(Far::Parameters::GridWidth, 0.0f) },
+			{ TEXT("GridHeight"), Scalar(Far::Parameters::GridHeight, 0.0f) },
+		};
+		UMaterialExpressionCustom* Fold = Custom(TEXT("Far hidden"), CMOT_Float3, TEXT(
+			"float Hidden = 0.0;\n"
+			"if (GridWidth > 0.5 && GridHeight > 0.5)\n"
+			"{\n"
+			"    Hidden = 1.0;\n"
+			"    float2 Texel = 1.0 / float2(GridWidth, GridHeight);\n"
+			"    [unroll] for (int I = 0; I < 4; ++I)\n"
+			"    {\n"
+			"        [unroll] for (int J = 0; J < 4; ++J)\n"
+			"        {\n"
+			"            if (I <= SpanX + 0.5 && J <= SpanY + 0.5)\n"
+			"            {\n"
+			"                Hidden = min(Hidden, Texture2DSampleLevel(Tex, TexSampler, (float2(CellX + I, CellY + J) + 0.5) * Texel, 0).r);\n"
+			"            }\n"
+			"        }\n"
+			"    }\n"
+			"}\n"
+			"return -Local * step(0.5, Hidden);\n"), HideInputs);
+		UMaterialExpressionTransform* Moved = CastChecked<UMaterialExpressionTransform>(Make(UMaterialExpressionTransform::StaticClass()));
+		Moved->TransformSourceType = TRANSFORMSOURCE_Local;
+		Moved->TransformType = TRANSFORM_World;
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Fold, FString(), Moved, FString());
+		UMaterialEditingLibrary::ConnectMaterialProperty(Moved, FString(), MP_WorldPositionOffset);
+
+		// Its colour: a muted tint by its building's random, darker in a band at each storey -- how high it is, cm, its local
+		// height by its box's (its custom data: a pixel shader's local space is its primitive's, not its instance's).
+		const TPair<FName, UMaterialExpression*> ColourInputs[] = {
+			{ TEXT("Local"), Local },
+			{ TEXT("Height"), Data(Far::Data::Height) },
+			{ TEXT("Random"), Data(Far::Data::Random) },
+			{ TEXT("Storey"), Data(Far::Data::Storey) },
+			{ TEXT("First"), Data(Far::Data::First) },
+		};
+		UMaterialExpressionCustom* Colour = Custom(TEXT("Far colour"), CMOT_Float3, TEXT(
+			"float Rise = Local.z * Height / 100.0;\n"
+			"float R = frac(Random * 7.31);\n"
+			"if (Storey < 1.0)\n"
+			"{\n"
+			"    return lerp(float3(0.22, 0.22, 0.24), float3(0.42, 0.24, 0.18), frac(Random * 5.3)) * lerp(0.9, 1.05, frac(Random * 13.1));\n"
+			"}\n"
+			"float3 Concrete = float3(0.42, 0.40, 0.38);\n"
+			"float3 Pale = float3(0.52, 0.52, 0.53);\n"
+			"float3 Brick = float3(0.40, 0.31, 0.25);\n"
+			"float3 Tint = R < 0.45 ? lerp(Concrete, Pale, frac(Random * 3.7)) : lerp(Concrete, Brick, frac(Random * 5.3));\n"
+			"Tint *= lerp(0.9, 1.05, frac(Random * 13.1));\n"
+			"if (Rise > Storey * 0.5 && First < -0.5)\n"
+			"{\n"
+			"    float Band = frac(Rise / Storey);\n"
+			"    Tint *= lerp(1.0, 0.72, step(0.25, Band) * step(Band, 0.75));\n"
+			"}\n"
+			"return Tint;\n"), ColourInputs);
+		// Its facade: each cell of its faces its card, glass by day, lit at night as its window there would be near
+		// (DreamCity::Far::FacadeCode) -- by the hour, the night and the glows the collection says.
+		const auto Collected = [&Make, &Scalar, Parameters](const FName Parameter, const float Otherwise) -> UMaterialExpression*
+		{
+			if (!Parameters)
+			{
+				return Scalar(Parameter, Otherwise);
+			}
+			UMaterialExpressionCollectionParameter* Expression = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+			Expression->Collection = Parameters;
+			Expression->ParameterName = Parameter;
+			Expression->ParameterId = Parameters->GetParameterId(Parameter);
+			return Expression;
+		};
+		UMaterialExpressionTextureObjectParameter* Storeys = CastChecked<UMaterialExpressionTextureObjectParameter>(Make(UMaterialExpressionTextureObjectParameter::StaticClass()));
+		Storeys->ParameterName = Far::Parameters::Storeys;
+		Storeys->SamplerType = SAMPLERTYPE_LinearColor;
+		Storeys->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
+		UMaterialExpressionTextureObjectParameter* Cards = CastChecked<UMaterialExpressionTextureObjectParameter>(Make(UMaterialExpressionTextureObjectParameter::StaticClass()));
+		Cards->ParameterName = Far::Parameters::Cards;
+		Cards->SamplerType = SAMPLERTYPE_LinearColor;
+		Cards->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
+		UMaterialExpressionVectorParameter* CardsSize = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
+		CardsSize->ParameterName = Far::Parameters::CardsSize;
+		CardsSize->DefaultValue = FLinearColor(1.0f, 1.0f, 0.0f, 0.0f);
+		UMaterialExpressionWorldPosition* Where = CastChecked<UMaterialExpressionWorldPosition>(Make(UMaterialExpressionWorldPosition::StaticClass()));
+		Where->WorldPositionShaderOffset = WPT_ExcludeAllShaderOffsets;
+		TArray<TPair<FName, UMaterialExpression*>> FacadeInputs = {
+			{ TEXT("Tint"), Colour },
+			{ TEXT("Local"), Local },
+			{ TEXT("HalfX"), Data(Far::Data::HalfX) },
+			{ TEXT("HalfY"), Data(Far::Data::HalfY) },
+			{ TEXT("Height"), Data(Far::Data::Height) },
+			{ TEXT("Yaw"), Data(Far::Data::Yaw) },
+			{ TEXT("WorldPos"), Where },
+			{ TEXT("Storeys"), Storeys },
+			{ TEXT("Cards"), Cards },
+			{ TEXT("CardsSize"), CardsSize },
+			{ TEXT("Hour"), Collected(DreamCity::Night::HourParameter, 12.0f) },
+			{ TEXT("Night"), Collected(DreamCity::Night::Parameter, 0.0f) },
+			{ TEXT("ShopGlow"), Collected(DreamCity::Night::ShopGlowParameter, 1.0f) },
+			{ TEXT("WindowGlow"), Collected(DreamCity::Night::WindowGlowParameter, 1.0f) },
+			{ TEXT("Glow"), Scalar(Far::Parameters::WindowGlow, 2.5f) },
+			{ TEXT("Random"), Data(Far::Data::Random) },
+		};
+		const TPair<const TCHAR*, int32> Facts[] = {
+			{ TEXT("First"), Far::Data::First }, { TEXT("Runs"), Far::Data::Runs }, { TEXT("Inset"), Far::Data::Inset }, { TEXT("RiseBase"), Far::Data::RiseBase },
+			{ TEXT("Use"), Far::Data::Use }, { TEXT("Hours"), Far::Data::Hours },
+		};
+		for (const TPair<const TCHAR*, int32>& Fact : Facts)
+		{
+			FacadeInputs.Add({ FName(Fact.Key), Data(Fact.Value) });
+		}
+		const FString FacadeCode = Far::FacadeCode();
+		UMaterialExpressionCustom* Facade = Custom(TEXT("Far facade"), CMOT_Float3, *FacadeCode, FacadeInputs);
+		FCustomOutput& Emissive = Facade->AdditionalOutputs.AddDefaulted_GetRef();
+		Emissive.OutputName = TEXT("Emissive");
+		Emissive.OutputType = CMOT_Float3;
+		Facade->RebuildOutputs();
+		// Off, its boxes in bands alone, lit at night by the share of their windows (DreamCity::Far::LiteWindowsCode): a lighter far
+		// view.
+		const TPair<FName, UMaterialExpression*> LiteInputs[] = {
+			{ TEXT("Local"), Local },
+			{ TEXT("HalfX"), Data(Far::Data::HalfX) },
+			{ TEXT("HalfY"), Data(Far::Data::HalfY) },
+			{ TEXT("Height"), Data(Far::Data::Height) },
+			{ TEXT("Storey"), Data(Far::Data::Storey) },
+			{ TEXT("Random"), Data(Far::Data::Random) },
+			{ TEXT("Use"), Data(Far::Data::Use) },
+			{ TEXT("Hours"), Data(Far::Data::Hours) },
+			{ TEXT("RiseBase"), Data(Far::Data::RiseBase) },
+			{ TEXT("Hour"), Collected(DreamCity::Night::HourParameter, 12.0f) },
+			{ TEXT("Night"), Collected(DreamCity::Night::Parameter, 0.0f) },
+			{ TEXT("ShopGlow"), Collected(DreamCity::Night::ShopGlowParameter, 1.0f) },
+			{ TEXT("WindowGlow"), Collected(DreamCity::Night::WindowGlowParameter, 1.0f) },
+			{ TEXT("Glow"), Scalar(Far::Parameters::WindowGlow, 2.5f) },
+		};
+		const FString LiteCode = Far::LiteWindowsCode();
+		UMaterialExpressionCustom* LiteWindows = Custom(TEXT("Far light windows"), CMOT_Float3, *LiteCode, LiteInputs);
+		UMaterialExpressionStaticSwitchParameter* Shown = CastChecked<UMaterialExpressionStaticSwitchParameter>(Make(UMaterialExpressionStaticSwitchParameter::StaticClass()));
+		Shown->ParameterName = Far::Parameters::Facades;
+		Shown->DefaultValue = true;
+		Shown->A.Connect(0, Facade);
+		Shown->B.Connect(0, Colour);
+		// On, a box of no facade -- a landmark of meshes, a lot laid by hand -- lit at night as the light view lights it, by the
+		// share of its windows: never darker by night than the light view draws it.
+		const TPair<FName, UMaterialExpression*> UnfacedInputs[] = {
+			{ TEXT("First"), Data(Far::Data::First) },
+			{ TEXT("FacadeLit"), Facade },
+			{ TEXT("LiteLit"), LiteWindows },
+		};
+		UMaterialExpressionCustom* Unfaced = Custom(TEXT("Far unfaced at night"), CMOT_Float3, TEXT("return First < -0.5 ? LiteLit : FacadeLit;\n"), UnfacedInputs);
+		Unfaced->Inputs[1].Input.Connect(1, Facade);
+		UMaterialExpressionStaticSwitchParameter* Lit = CastChecked<UMaterialExpressionStaticSwitchParameter>(Make(UMaterialExpressionStaticSwitchParameter::StaticClass()));
+		Lit->ParameterName = Far::Parameters::Facades;
+		Lit->DefaultValue = true;
+		Lit->A.Connect(0, Unfaced);
+		Lit->B.Connect(0, LiteWindows);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Shown, FString(), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Lit, FString(), MP_EmissiveColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.85f), FString(), MP_Roughness);
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+
+		// Drawn by the far view's instances, never Nanite: Nanite moves no vertex cheaply. Both faces: the boxes' meshes are made
+		// as the game starts, their winding nothing to them.
+		Material->TwoSided = true;
+		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		return Material;
+	}
+
+	UMaterialInstanceConstant* CreateFarLiteInstance(UObject* Outer, const FName Name, UMaterialInterface* Master)
+	{
+		UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(Outer, Name, RF_Public | RF_Standalone);
+		Instance->SetParentEditorOnly(Master);
+		Instance->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(DreamCity::Far::Parameters::Facades), false);
+		Instance->PostEditChange();
+		return Instance;
+	}
+
+	UMaterial* CreateFarGroundMaster(UObject* Outer, const FName Name)
+	{
+		namespace Far = DreamCity::Far;
+		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		const auto Scalar = [&Make](const FName Parameter, const float Default)
+		{
+			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		};
+		const auto Vector = [&Make](const FName Parameter)
+		{
+			UMaterialExpressionVectorParameter* Expression = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
+			return Expression;
+		};
+		const auto Texture = [&Make](const FName Parameter)
+		{
+			UMaterialExpressionTextureObjectParameter* Expression = CastChecked<UMaterialExpressionTextureObjectParameter>(Make(UMaterialExpressionTextureObjectParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->SamplerType = SAMPLERTYPE_LinearColor;
+			Expression->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
+			return Expression;
+		};
+		const auto Data = [&Make](const int32 Index)
+		{
+			UMaterialExpressionPerInstanceCustomData* Expression = CastChecked<UMaterialExpressionPerInstanceCustomData>(Make(UMaterialExpressionPerInstanceCustomData::StaticClass()));
+			Expression->DataIndex = Index;
+			return Expression;
+		};
+		const auto Custom = [&Make](const TCHAR* Description, const ECustomMaterialOutputType Output, const TCHAR* Code, TConstArrayView<TPair<FName, UMaterialExpression*>> Inputs)
+		{
+			UMaterialExpressionCustom* Expression = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Expression->Description = Description;
+			Expression->OutputType = Output;
+			Expression->Code = Code;
+			Expression->Inputs.Reset();
+			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+			{
+				FCustomInput& Each = Expression->Inputs.AddDefaulted_GetRef();
+				Each.InputName = Input.Key;
+				Each.Input.Connect(0, Input.Value);
+			}
+			return Expression;
+		};
+		UMaterialExpressionVectorParameter* Origin = Vector(Far::Parameters::GroundOrigin);
+		UMaterialExpressionScalarParameter* Step = Scalar(Far::Parameters::GroundStep, 800.0f);
+		UMaterialExpressionVectorParameter* Squares = Vector(Far::Parameters::GroundSquares);
+		// Where each vertex stands, before it is moved: its height there.
+		UMaterialExpressionWorldPosition* Before = CastChecked<UMaterialExpressionWorldPosition>(Make(UMaterialExpressionWorldPosition::StaticClass()));
+		Before->WorldPositionShaderOffset = WPT_ExcludeAllShaderOffsets;
+		const TPair<FName, UMaterialExpression*> LiftInputs[] = {
+			{ TEXT("Heights"), Texture(Far::Parameters::GroundHeights) },
+			{ TEXT("Pos"), Before },
+			{ TEXT("Origin"), Origin },
+			{ TEXT("Step"), Step },
+			{ TEXT("Squares"), Squares },
+		};
+		UMaterialExpressionCustom* Lift = Custom(TEXT("Far ground lift"), CMOT_Float3, TEXT(
+			"float2 Corner = (Pos.xy - Origin.xy) / max(Step, 1.0);\n"
+			"float2 Uv = (Corner + 0.5) / max(Squares.xy + 1.0, 1.0);\n"
+			"float Height = Texture2DSampleLevel(Heights, HeightsSampler, Uv, 0).r;\n"
+			"return float3(0.0, 0.0, Height - Pos.z);\n"), LiftInputs);
+		// Its cell drawn now: folded into its corner.
+		const TPair<FName, UMaterialExpression*> HiddenInputs[] = {
+			{ TEXT("Drawn"), Texture(Far::Parameters::DrawnCells) },
+			{ TEXT("CellX"), Data(Far::Data::CellX) },
+			{ TEXT("CellY"), Data(Far::Data::CellY) },
+			{ TEXT("GridWidth"), Scalar(Far::Parameters::GridWidth, 0.0f) },
+			{ TEXT("GridHeight"), Scalar(Far::Parameters::GridHeight, 0.0f) },
+		};
+		UMaterialExpressionCustom* Hidden = Custom(TEXT("Far ground hidden"), CMOT_Float1, TEXT(
+			"if (GridWidth < 0.5 || GridHeight < 0.5)\n"
+			"{\n"
+			"    return 0.0;\n"
+			"}\n"
+			"return step(0.5, Texture2DSampleLevel(Drawn, DrawnSampler, (float2(CellX, CellY) + 0.5) / float2(GridWidth, GridHeight), 0).r);\n"), HiddenInputs);
+		UMaterialExpressionLocalPosition* Local = CastChecked<UMaterialExpressionLocalPosition>(Make(UMaterialExpressionLocalPosition::StaticClass()));
+		UMaterialExpressionMultiply* Back = CastChecked<UMaterialExpressionMultiply>(Make(UMaterialExpressionMultiply::StaticClass()));
+		Back->ConstB = -1.0f;
+		Back->A.Connect(0, Local);
+		UMaterialExpressionTransform* Folded = CastChecked<UMaterialExpressionTransform>(Make(UMaterialExpressionTransform::StaticClass()));
+		Folded->TransformSourceType = TRANSFORMSOURCE_Local;
+		Folded->TransformType = TRANSFORM_World;
+		Folded->Input.Connect(0, Back);
+		UMaterialExpressionLinearInterpolate* Moved = CastChecked<UMaterialExpressionLinearInterpolate>(Make(UMaterialExpressionLinearInterpolate::StaticClass()));
+		Moved->A.Connect(0, Lift);
+		Moved->B.Connect(0, Folded);
+		Moved->Alpha.Connect(0, Hidden);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Moved, FString(), MP_WorldPositionOffset);
+
+		// What the ground is where each pixel is.
+		const TPair<FName, UMaterialExpression*> ColourInputs[] = {
+			{ TEXT("Kinds"), Texture(Far::Parameters::GroundKinds) },
+			{ TEXT("Pos"), Make(UMaterialExpressionWorldPosition::StaticClass()) },
+			{ TEXT("Origin"), Origin },
+			{ TEXT("Step"), Step },
+			{ TEXT("Squares"), Squares },
+		};
+		UMaterialExpressionCustom* Colour = Custom(TEXT("Far ground colour"), CMOT_Float3, TEXT(
+			"float2 Uv = (Pos.xy - Origin.xy) / max(Step, 1.0) / max(Squares.xy, 1.0);\n"
+			"float Kind = floor(Texture2DSample(Kinds, KindsSampler, Uv).r * 255.0 + 0.5);\n"
+			"if (Kind == 1.0) { return float3(0.10, 0.10, 0.11); }\n"
+			"if (Kind == 2.0) { return float3(0.36, 0.36, 0.35); }\n"
+			"if (Kind == 3.0) { return float3(0.16, 0.25, 0.10); }\n"
+			"if (Kind == 4.0) { return float3(0.06, 0.12, 0.18); }\n"
+			"if (Kind == 5.0) { return float3(0.22, 0.19, 0.16); }\n"
+			"return float3(0.28, 0.24, 0.19);\n"), ColourInputs);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Colour, FString(), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.9f), FString(), MP_Roughness);
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+
+		// Drawn by the far view's instances, never Nanite; both faces, its patch made as the game starts.
+		Material->TwoSided = true;
+		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		return Material;
+	}
+
+	UMaterial* CreateFarLightsMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	{
+		namespace Far = DreamCity::Far;
+		namespace LightData = DreamCity::Far::LightData;
+		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		const auto Scalar = [&Make](const FName Parameter, const float Default)
+		{
+			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		};
+		const auto Data = [&Make](const int32 Index)
+		{
+			UMaterialExpressionPerInstanceCustomData* Expression = CastChecked<UMaterialExpressionPerInstanceCustomData>(Make(UMaterialExpressionPerInstanceCustomData::StaticClass()));
+			Expression->DataIndex = Index;
+			return Expression;
+		};
+		const auto Custom = [&Make](const TCHAR* Description, const ECustomMaterialOutputType Output, const FString& Code, TConstArrayView<TPair<FName, UMaterialExpression*>> Inputs)
+		{
+			UMaterialExpressionCustom* Expression = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Expression->Description = Description;
+			Expression->OutputType = Output;
+			Expression->Code = Code;
+			Expression->Inputs.Reset();
+			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+			{
+				FCustomInput& Each = Expression->Inputs.AddDefaulted_GetRef();
+				Each.InputName = Input.Key;
+				Each.Input.Connect(0, Input.Value);
+			}
+			return Expression;
+		};
+		const auto Collected = [&Make, &Scalar, Parameters](const FName Parameter, const float Otherwise) -> UMaterialExpression*
+		{
+			if (!Parameters)
+			{
+				return Scalar(Parameter, Otherwise);
+			}
+			UMaterialExpressionCollectionParameter* Expression = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+			Expression->Collection = Parameters;
+			Expression->ParameterName = Parameter;
+			Expression->ParameterId = Parameters->GetParameterId(Parameter);
+			return Expression;
+		};
+		const auto ViewAxis = [&Make](const FLinearColor& Along)
+		{
+			UMaterialExpressionConstant3Vector* Unit = CastChecked<UMaterialExpressionConstant3Vector>(Make(UMaterialExpressionConstant3Vector::StaticClass()));
+			Unit->Constant = Along;
+			UMaterialExpressionTransform* World = CastChecked<UMaterialExpressionTransform>(Make(UMaterialExpressionTransform::StaticClass()));
+			World->TransformSourceType = TRANSFORMSOURCE_View;
+			World->TransformType = TRANSFORM_World;
+			UMaterialEditingLibrary::ConnectMaterialExpressions(Unit, FString(), World, FString());
+			return World;
+		};
+		const auto View = [&Make](const EMaterialExposedViewProperty Property)
+		{
+			UMaterialExpressionViewProperty* Expression = CastChecked<UMaterialExpressionViewProperty>(Make(UMaterialExpressionViewProperty::StaticClass()));
+			Expression->Property = Property;
+			return Expression;
+		};
+
+		// Hidden where its cell is drawn now, as its city's boxes are: a light of no cell never.
+		UMaterialExpressionTextureObjectParameter* Drawn = CastChecked<UMaterialExpressionTextureObjectParameter>(Make(UMaterialExpressionTextureObjectParameter::StaticClass()));
+		Drawn->ParameterName = Far::Parameters::DrawnCells;
+		Drawn->SamplerType = SAMPLERTYPE_LinearColor;
+		Drawn->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
+		const TPair<FName, UMaterialExpression*> HiddenInputs[] = {
+			{ TEXT("Drawn"), Drawn },
+			{ TEXT("CellX"), Data(LightData::CellX) },
+			{ TEXT("CellY"), Data(LightData::CellY) },
+			{ TEXT("GridWidth"), Scalar(Far::Parameters::GridWidth, 0.0f) },
+			{ TEXT("GridHeight"), Scalar(Far::Parameters::GridHeight, 0.0f) },
+			{ TEXT("Kind"), Data(LightData::Kind) },
+			{ TEXT("Kinds"), Scalar(Far::Parameters::LightKinds, static_cast<float>((1u << Far::FarLightKinds) - 1u)) },
+		};
+		// And wherever its kind is not drawn at the far view's quality (DreamCity::Far::LightKindsAt).
+		UMaterialExpressionCustom* Hidden = Custom(TEXT("Far light hidden"), CMOT_Float1, TEXT(
+			"if (fmod(floor(Kinds / exp2(floor(Kind + 0.5))), 2.0) < 0.5)\n"
+			"{\n"
+			"    return 1.0;\n"
+			"}\n"
+			"if (CellX < -0.5 || GridWidth < 0.5 || GridHeight < 0.5)\n"
+			"{\n"
+			"    return 0.0;\n"
+			"}\n"
+			"return step(0.5, Texture2DSampleLevel(Drawn, DrawnSampler, (float2(CellX, CellY) + 0.5) / float2(GridWidth, GridHeight), 0).r);\n"), HiddenInputs);
+
+		// Turned to face the view, as large as it is, a pixel and a half to six on screen; folded into its middle where hidden.
+		UMaterialExpressionWorldPosition* Before = CastChecked<UMaterialExpressionWorldPosition>(Make(UMaterialExpressionWorldPosition::StaticClass()));
+		Before->WorldPositionShaderOffset = WPT_ExcludeAllShaderOffsets;
+		const TPair<FName, UMaterialExpression*> FacingInputs[] = {
+			{ TEXT("Local"), Make(UMaterialExpressionLocalPosition::StaticClass()) },
+			{ TEXT("Pos"), Before },
+			{ TEXT("Right"), ViewAxis(FLinearColor(1.0f, 0.0f, 0.0f)) },
+			{ TEXT("Up"), ViewAxis(FLinearColor(0.0f, 1.0f, 0.0f)) },
+			{ TEXT("CameraPos"), Make(UMaterialExpressionCameraPositionWS::StaticClass()) },
+			{ TEXT("TanHalfFov"), View(MEVP_TanHalfFieldOfView) },
+			{ TEXT("ViewSize"), View(MEVP_ViewSize) },
+			{ TEXT("Size"), Data(LightData::Size) },
+			{ TEXT("Hidden"), Hidden },
+		};
+		UMaterialExpressionCustom* Facing = Custom(TEXT("Far light facing"), CMOT_Float3, Far::LightsFacingCode(), FacingInputs);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Facing, FString(), MP_WorldPositionOffset);
+
+		// Lit: a street light by the night and its lamps' glow; a shop's as its shop is open (DreamCity::Life::ShownCode, as its
+		// shutters roll); a sign as a raised sign's letters (DreamCity::Night::WindowLitCode); an aviation light as it blinks.
+		UMaterialExpression* Hour = Collected(DreamCity::Night::HourParameter, 12.0f);
+		const TPair<FName, UMaterialExpression*> OpenInputs[] = { { TEXT("Hours"), Data(LightData::Hours) }, { TEXT("Hour"), Hour } };
+		UMaterialExpressionCustom* Open = Custom(TEXT("Far light open"), CMOT_Float1,
+			FString::Printf(TEXT("float3 Light = float3(%.9g, 0.0, Hours);\n"), DreamCity::Windows::WhileOpen) + DreamCity::Life::ShownCode(), OpenInputs);
+		const TPair<FName, UMaterialExpression*> ColourInputs[] = { { TEXT("R"), Data(LightData::Red) }, { TEXT("G"), Data(LightData::Green) }, { TEXT("B"), Data(LightData::Blue) } };
+		UMaterialExpressionCustom* Colour = Custom(TEXT("Far light colour"), CMOT_Float3, TEXT("return float3(R, G, B);\n"), ColourInputs);
+		const TPair<FName, UMaterialExpression*> LitInputs[] = {
+			{ TEXT("Kind"), Data(LightData::Kind) },
+			{ TEXT("Colour"), Colour },
+			{ TEXT("Bright"), Data(LightData::Bright) },
+			{ TEXT("Hours"), Data(LightData::Hours) },
+			{ TEXT("Random"), Data(LightData::Random) },
+			{ TEXT("Hour"), Hour },
+			{ TEXT("Seconds"), Make(UMaterialExpressionTime::StaticClass()) },
+			{ TEXT("Night"), Collected(DreamCity::Night::Parameter, 0.0f) },
+			{ TEXT("LampGlow"), Collected(DreamCity::Night::LampGlowParameter, 1.0f) },
+			{ TEXT("ShopGlow"), Collected(DreamCity::Night::ShopGlowParameter, 1.0f) },
+			{ TEXT("ShopOpen"), Open },
+			{ TEXT("Glow"), Scalar(Far::Parameters::LightGlow, 20.0f) },
+			{ TEXT("Uv"), Make(UMaterialExpressionTextureCoordinate::StaticClass()) },
+		};
+		UMaterialExpressionCustom* Lit = Custom(TEXT("Far light"), CMOT_Float3, Far::LightsCode(), LitInputs);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Lit, FString(), MP_EmissiveColor);
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+
+		// Light alone, added over what is behind; drawn by the far view's instances, its quads made as the game starts.
+		Material->BlendMode = BLEND_Additive;
+		Material->SetShadingModel(MSM_Unlit);
+		Material->TwoSided = true;
+		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		return Material;
+	}
+
+	UMaterial* CreateFarTrafficMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	{
+		namespace Far = DreamCity::Far;
+		namespace BandData = DreamCity::Far::BandData;
+		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		const auto Scalar = [&Make](const FName Parameter, const float Default)
+		{
+			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		};
+		const auto Data = [&Make](const int32 Index)
+		{
+			UMaterialExpressionPerInstanceCustomData* Expression = CastChecked<UMaterialExpressionPerInstanceCustomData>(Make(UMaterialExpressionPerInstanceCustomData::StaticClass()));
+			Expression->DataIndex = Index;
+			return Expression;
+		};
+		const auto Custom = [&Make](const TCHAR* Description, const ECustomMaterialOutputType Output, const FString& Code, TConstArrayView<TPair<FName, UMaterialExpression*>> Inputs)
+		{
+			UMaterialExpressionCustom* Expression = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Expression->Description = Description;
+			Expression->OutputType = Output;
+			Expression->Code = Code;
+			Expression->Inputs.Reset();
+			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+			{
+				FCustomInput& Each = Expression->Inputs.AddDefaulted_GetRef();
+				Each.InputName = Input.Key;
+				Each.Input.Connect(0, Input.Value);
+			}
+			return Expression;
+		};
+		const auto Collected = [&Make, &Scalar, Parameters](const FName Parameter, const float Otherwise) -> UMaterialExpression*
+		{
+			if (!Parameters)
+			{
+				return Scalar(Parameter, Otherwise);
+			}
+			UMaterialExpressionCollectionParameter* Expression = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+			Expression->Collection = Parameters;
+			Expression->ParameterName = Parameter;
+			Expression->ParameterId = Parameters->GetParameterId(Parameter);
+			return Expression;
+		};
+		const auto ToWorld = [&Make](UMaterialExpression* Vector)
+		{
+			UMaterialExpressionTransform* World = CastChecked<UMaterialExpressionTransform>(Make(UMaterialExpressionTransform::StaticClass()));
+			World->TransformSourceType = TRANSFORMSOURCE_Local;
+			World->TransformType = TRANSFORM_World;
+			UMaterialEditingLibrary::ConnectMaterialExpressions(Vector, FString(), World, FString());
+			return World;
+		};
+		const auto View = [&Make](const EMaterialExposedViewProperty Property)
+		{
+			UMaterialExpressionViewProperty* Expression = CastChecked<UMaterialExpressionViewProperty>(Make(UMaterialExpressionViewProperty::StaticClass()));
+			Expression->Property = Property;
+			return Expression;
+		};
+		UMaterialExpression* Night = Collected(DreamCity::Night::Parameter, 0.0f);
+		UMaterialExpression* CameraPos = Make(UMaterialExpressionCameraPositionWS::StaticClass());
+		UMaterialExpressionWorldPosition* Before = CastChecked<UMaterialExpressionWorldPosition>(Make(UMaterialExpressionWorldPosition::StaticClass()));
+		Before->WorldPositionShaderOffset = WPT_ExcludeAllShaderOffsets;
+
+		// Faded in past the vehicles about the players, from where they stand for it to where they no longer do.
+		const TPair<FName, UMaterialExpression*> FadeInputs[] = {
+			{ TEXT("Pos"), Before },
+			{ TEXT("CameraPos"), CameraPos },
+			{ TEXT("NearFrom"), Scalar(Far::Parameters::NearFrom, Far::NearFrom) },
+			{ TEXT("NearTo"), Scalar(Far::Parameters::NearTo, Far::NearTo) },
+		};
+		UMaterialExpressionCustom* Fade = Custom(TEXT("Far traffic fade"), CMOT_Float1, TEXT("return smoothstep(NearFrom, NearTo, length(Pos - CameraPos));\n"), FadeInputs);
+
+		// Turned across to face the view, a metre and a half wide or a pixel and a half; onto its start by day or near.
+		UMaterialExpression* Local = Make(UMaterialExpressionLocalPosition::StaticClass());
+		UMaterialExpressionConstant3Vector* AlongX = CastChecked<UMaterialExpressionConstant3Vector>(Make(UMaterialExpressionConstant3Vector::StaticClass()));
+		AlongX->Constant = FLinearColor(1.0f, 0.0f, 0.0f);
+		UMaterialExpression* Way = ToWorld(AlongX);
+		const TPair<FName, UMaterialExpression*> FacingInputs[] = {
+			{ TEXT("Local"), Local },
+			{ TEXT("LocalW"), ToWorld(Local) },
+			{ TEXT("Pos"), Before },
+			{ TEXT("Along"), Way },
+			{ TEXT("CameraPos"), CameraPos },
+			{ TEXT("TanHalfFov"), View(MEVP_TanHalfFieldOfView) },
+			{ TEXT("ViewSize"), View(MEVP_ViewSize) },
+			{ TEXT("Night"), Night },
+			{ TEXT("Fade"), Fade },
+		};
+		UMaterialExpressionCustom* Facing = Custom(TEXT("Far traffic facing"), CMOT_Float3, Far::TrafficFacingCode(), FacingInputs);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Facing, FString(), MP_WorldPositionOffset);
+
+		// Whether the view is ahead of its cars, seeing their headlights: worked out where its way is known, at its vertices.
+		const TPair<FName, UMaterialExpression*> TowardInputs[] = { { TEXT("Along"), Way }, { TEXT("CameraPos"), CameraPos }, { TEXT("Pos"), Before } };
+		UMaterialExpressionCustom* TowardAtVertex = Custom(TEXT("Far traffic toward"), CMOT_Float1, TEXT("return dot(Along, CameraPos - Pos) > 0.0 ? 1.0 : 0.0;\n"), TowardInputs);
+		UMaterialExpressionVertexInterpolator* Toward = CastChecked<UMaterialExpressionVertexInterpolator>(Make(UMaterialExpressionVertexInterpolator::StaticClass()));
+		Toward->Input.Connect(0, TowardAtVertex);
+
+		// The tide of its day at the collection's hour (DreamCity::Far::TideTableOf).
+		UMaterialExpressionTextureObjectParameter* Table = CastChecked<UMaterialExpressionTextureObjectParameter>(Make(UMaterialExpressionTextureObjectParameter::StaticClass()));
+		Table->ParameterName = Far::Parameters::TideTable;
+		Table->SamplerType = SAMPLERTYPE_LinearColor;
+		Table->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+		const TPair<FName, UMaterialExpression*> TideInputs[] = { { TEXT("Table"), Table }, { TEXT("Hour"), Collected(DreamCity::Night::HourParameter, 12.0f) } };
+		UMaterialExpressionCustom* Tide = Custom(TEXT("Far traffic tide"), CMOT_Float1, TEXT(
+			"float At = fmod(Hour, 24.0);\n"
+			"At = At < 0.0 ? At + 24.0 : At;\n"
+			"return Texture2DSampleLevel(Table, TableSampler, float2((At * 4.0 + 0.5) / 96.0, 0.5), 0).r;\n"), TideInputs);
+
+		// Its cars' lamps, lit as the vehicles' are (DreamCity::Far::TrafficCode).
+		const TPair<FName, UMaterialExpression*> LampsInputs[] = {
+			{ TEXT("Uv"), Make(UMaterialExpressionTextureCoordinate::StaticClass()) },
+			{ TEXT("Along"), Data(BandData::Along) },
+			{ TEXT("Length"), Data(BandData::Length) },
+			{ TEXT("Random"), Data(BandData::Random) },
+			{ TEXT("ToStop"), Data(BandData::ToStop) },
+			{ TEXT("Seconds"), Make(UMaterialExpressionTime::StaticClass()) },
+			{ TEXT("Tide"), Tide },
+			{ TEXT("Density"), Scalar(Far::Parameters::Density, Far::LaneDensity) },
+			{ TEXT("Night"), Night },
+			{ TEXT("LampGlow"), Collected(DreamCity::Night::LampGlowParameter, 1.0f) },
+			{ TEXT("Glow"), Scalar(Far::Parameters::TrafficGlow, 0.3f) },
+			{ TEXT("Toward"), Toward },
+			{ TEXT("Fade"), Fade },
+		};
+		UMaterialExpressionCustom* Lamps = Custom(TEXT("Far traffic"), CMOT_Float3, Far::TrafficCode(), LampsInputs);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Lamps, FString(), MP_EmissiveColor);
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+
+		// Light alone, added over what is behind; drawn by the far view's instances, its bands made as the game starts.
+		Material->BlendMode = BLEND_Additive;
+		Material->SetShadingModel(MSM_Unlit);
+		Material->TwoSided = true;
 		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
 		Material->PreEditChange(nullptr);
 		Material->PostEditChange();
@@ -2928,6 +3820,11 @@ namespace DreamCity::KitMeshes
 		return MakeMaster(Outer, Name, false, Parameters, Weather, Words, NoWords);
 	}
 
+	UMaterial* CreateRaisedMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Season)
+	{
+		return MakeMaster(Outer, Name, false, Parameters, Weather, nullptr, nullptr, Season, /*bFades=*/true);
+	}
+
 	UMaterialInstanceConstant* CreateRoofInstance(UObject* Outer, const FName Name, UMaterialInterface* Master, const FRoofLook& Look)
 	{
 		UMaterialInstanceConstant* Instance = CreateInstance(Outer, Name, Master, Look.Surface);
@@ -3006,6 +3903,14 @@ namespace DreamCity::KitMeshes
 			{
 				Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(Value.Key), Value.Value);
 			}
+		}
+		if (Look.bShownByShop)
+		{
+			Instance->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(ShownByShopName), true);
+		}
+		if (Look.bTrampled)
+		{
+			Instance->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(TrampledName), true);
 		}
 		if (Look.Litter > 0.0f)
 		{
@@ -3110,7 +4015,9 @@ namespace DreamCity::KitMeshes
 		Red->B = false;
 		Red->A = false;
 		Red->Input.Connect(0, VertexColour);
-		TArray<TPair<FName, UMaterialExpression*>> GlowInputs = { { TEXT("Red"), Red }, { TEXT("Flags"), Flags }, { TEXT("Seconds"), Make(UMaterialExpressionTime::StaticClass()) } };
+		// Seconds and the vehicle's own random: each vehicle's turn signals blink in a phase of their own.
+		TArray<TPair<FName, UMaterialExpression*>> GlowInputs = { { TEXT("Red"), Red }, { TEXT("Flags"), Flags }, { TEXT("Seconds"), Make(UMaterialExpressionTime::StaticClass()) },
+			{ TEXT("Random"), Random } };
 		// Whether the lamp's face turns to the vehicle's side, a side marker's: its normal in the vehicle's own frame -- near by,
 		// its component's; far off, each instance's own -- turned at the vertex and carried to the pixel, its Y either way at
 		// least SideMarkerFacing.
@@ -3333,6 +4240,18 @@ namespace DreamCity::KitMeshes
 		Thin->TransmittanceColor.Connect(0, Through);
 		FinishVehicleMaster(Material);
 		return Material;
+	}
+
+	UMaterialInstanceConstant* CreateShopGlassInstance(UObject* Outer, const FName Name, UMaterialInterface* Glass)
+	{
+		UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(Outer, Name, RF_Public | RF_Standalone);
+		Instance->SetParentEditorOnly(Glass);
+		// Nearly clear and a touch cool, so a room's light comes through and the pane still reads as glass. A building's piece
+		// carries no vehicle's Random: what is read in its place lets through a little more, which the pane is saturated past.
+		Instance->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(TEXT("GlassTint")), FLinearColor(0.80f, 0.84f, 0.83f));
+		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("GlassOpacity")), 0.0f);
+		Instance->PostEditChange();
+		return Instance;
 	}
 
 	UMaterial* CreateVehicleGlassFarMaster(UObject* Outer, const FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather)

@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamCityShotTour.h"
+#include "DreamCityTestPlayer.h"
 
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -8,6 +9,10 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "DreamCityActor.h"
+#include "DreamCityAgentsSubsystem.h"
+#include "DreamCityData.h"
+#include "DreamCityInteriorComponent.h"
+#include "DreamCityRoomDrawing.h"
 #include "DreamCityCrowdComponent.h"
 #include "DreamCityLeaves.h"
 #include "DreamCityWeather.h"
@@ -16,13 +21,13 @@
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraSystemInstanceController.h"
-#include "DreamCityNavigation.h"
 #include "NavigationData.h"
 #include "NavigationInvokerComponent.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
 #include "NavMesh/RecastNavMesh.h"
 #include "DreamCityCrowdSim.h"
+#include "DreamCityStimuli.h"
 #include "DreamCityLaneGraph.h"
 #include "DreamCityNight.h"
 #include "DreamCityTrafficComponent.h"
@@ -43,11 +48,15 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "PhysicsEngine/ConstraintInstance.h"
+#include "PrimitiveSceneProxy.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "EngineUtils.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "Components/CapsuleComponent.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -74,6 +83,50 @@ namespace DreamCityShotTourPrivate
 	FString PathOf(const FString& Name)
 	{
 		return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DreamCityShots") / (Name + TEXT(".png")));
+	}
+
+	/** How many of the world's crowds react to a stimulus now, by what they do (Life.md, Reactions): all of them, and those
+	 *  within Near of Camera -- the ones a picture from it shows. The reactions' letters over their heads are a HUD's, which a
+	 *  picture leaves out; this is what they would say. */
+	FString ReactingReport(UWorld& World, const FVector& Camera, const double Near)
+	{
+		const UEnum* Kinds = StaticEnum<EDreamCityStimulusReaction>();
+		TMap<EDreamCityStimulusReaction, int32> All;
+		TMap<EDreamCityStimulusReaction, int32> Close;
+		for (TObjectIterator<UDreamCityCrowdComponent> It; It; ++It)
+		{
+			const FDreamCityCrowdSim* Sim = It->GetWorld() == &World ? It->GetSim() : nullptr;
+			if (!Sim)
+			{
+				continue;
+			}
+			Sim->GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+			{
+				const EDreamCityStimulusReaction Reaction = It->GetReaction(int32(Person.Number));
+				if (Reaction == EDreamCityStimulusReaction::None)
+				{
+					return;
+				}
+				++All.FindOrAdd(Reaction);
+				if (FVector::Dist(Sim->TransformOf(Slot, 1.0).GetLocation(), Camera) < Near)
+				{
+					++Close.FindOrAdd(Reaction);
+				}
+			});
+		}
+		const auto Said = [Kinds](const TMap<EDreamCityStimulusReaction, int32>& Counts)
+		{
+			FString Out;
+			for (int64 Value = 1; Value < Kinds->GetMaxEnumValue(); ++Value)
+			{
+				if (const int32* Count = Counts.Find(EDreamCityStimulusReaction(Value)))
+				{
+					Out += FString::Printf(TEXT(" %s %d"), *Kinds->GetNameStringByValue(Value), *Count);
+				}
+			}
+			return Out.IsEmpty() ? FString(TEXT(" none")) : Out;
+		};
+		return FString::Printf(TEXT("reacting:%s; within %.0f m of the camera:%s"), *Said(All), Near / 100.0, *Said(Close));
 	}
 
 	/** A vehicle's box in its own frame, cm: its mesh's, or a car's where it has none. */
@@ -137,7 +190,7 @@ void UDreamCityShotTour::OnWorldBeginPlay(UWorld& InWorld)
 							Assets.Add(FString::Printf(TEXT("%s %s"), *Object->GetClass()->GetName(), *Object->GetName()));
 						}
 						return true;
-					}, /*bIncludeNestedObjects*/ false);
+					}, EGetObjectsFlags::None);
 				}
 				Found = Package ? FString::Printf(TEXT("is there: %s"), *FString::Join(Assets, TEXT(", "))) : TEXT("is there but does not load");
 			}
@@ -168,6 +221,7 @@ void UDreamCityShotTour::OnWorldBeginPlay(UWorld& InWorld)
 		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: plates of %s"), PlateMaterial ? *PlateMaterial->GetPathName() : TEXT("nothing: it did not load"));
 	}
 	bNavMesh = FParse::Param(FCommandLine::Get(), TEXT("DreamCityShotNavMesh"));
+	FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotReactingNear="), ReactingNear);
 	FString MoveText;
 	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotMove="), MoveText, /*bShouldStopOnSeparator*/ false))
 	{
@@ -196,6 +250,23 @@ void UDreamCityShotTour::OnWorldBeginPlay(UWorld& InWorld)
 			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: physics steps at most %.4f s a frame, in parts %s (at most %d of %.4f s)"), Physics->MaxPhysicsDeltaTime,
 				Physics->bSubstepping ? TEXT("yes") : TEXT("no"), Physics->MaxSubsteps, Physics->MaxSubstepDeltaTime);
 		}
+	}
+	FString WalkText;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotWalk="), WalkText, /*bShouldStopOnSeparator*/ false))
+	{
+		TArray<FString> Points;
+		WalkText.ParseIntoArray(Points, TEXT(";"));
+		for (const FString& Point : Points)
+		{
+			FString X;
+			FString Y;
+			if (Point.Split(TEXT(","), &X, &Y))
+			{
+				Walk.Add(FVector2D(FCString::Atod(*X), FCString::Atod(*Y)));
+			}
+		}
+		FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotWalkSpeed="), WalkSpeed);
+		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: the player walks %d points at %.0f cm/s"), Walk.Num(), WalkSpeed);
 	}
 	FString PathText;
 	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotPath="), PathText, /*bShouldStopOnSeparator*/ false))
@@ -233,9 +304,20 @@ void UDreamCityShotTour::OnWorldBeginPlay(UWorld& InWorld)
 		Shot.Name = Words[0];
 		Shot.Location = FVector(FCString::Atod(*Words[1]), FCString::Atod(*Words[2]), FCString::Atod(*Words[3]));
 		Shot.Rotation = FRotator(FCString::Atod(*Words[4]), FCString::Atod(*Words[5]), 0.0);
-		if (Words.IsValidIndex(6))
+		if (Words.IsValidIndex(6) && !Words[6].Contains(TEXT("=")))
 		{
 			Shot.FieldOfView = FCString::Atof(*Words[6]);
+		}
+		for (int32 Word = 6; Word < Words.Num(); ++Word)
+		{
+			if (Words[Word].StartsWith(TEXT("h=")))
+			{
+				Shot.Hour = FCString::Atof(*Words[Word].Mid(2));
+			}
+			else if (Words[Word].StartsWith(TEXT("at=")))
+			{
+				Shot.At = FCString::Atod(*Words[Word].Mid(3));
+			}
 		}
 	}
 	UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %d shots from %s, %.0f s to settle at each"), Shots.Num(), *File, Settle);
@@ -254,14 +336,28 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 		return false;
 	}
 	// The player plays no more: its pawn hidden, deaf to it and nothing a body meets where it stood -- not destroyed, which
-	// a game answers with a new one and the view on it -- and nothing of its own on the screen.
-	if (APawn* Pawn = Player->GetPawn())
+	// a game answers with a new one and the view on it -- and nothing of its own on the screen. Walking, its pawn stays, seen
+	// and on the ground, deaf to the player still: the tour moves it.
+	APawn* Pawn = Player->GetPawn();
+	if (!Walk.IsEmpty())
 	{
-		Pawn->SetActorHiddenInGame(true);
-		Pawn->SetActorEnableCollision(false);
+		// The walker held where it is until the walk sets off, the ground under it streamed in by then.
+		if (ACharacter* Walker = WalkerOf(*Player))
+		{
+			Walker->GetCharacterMovement()->DisableMovement();
+			Pawn = Walker;
+		}
+	}
+	if (Pawn)
+	{
+		if (Walk.IsEmpty())
+		{
+			Pawn->SetActorHiddenInGame(true);
+			Pawn->SetActorEnableCollision(false);
+		}
 		Pawn->DisableInput(Player);
 	}
-	Player->SetIgnoreMoveInput(true);
+	Player->SetIgnoreMoveInput(Walk.IsEmpty());
 	Player->SetIgnoreLookInput(true);
 	if (AHUD* Hud = Player->GetHUD())
 	{
@@ -288,17 +384,12 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 	}
 	Player->SetViewTarget(Camera);
 
-	// A navigation mesh round the camera, the city marked on it, shown.
+	// A navigation mesh round the camera, shown: the city's cells mark it as they are loaded (Navigation.md).
 	if (bNavMesh)
 	{
 		UNavigationInvokerComponent* Invoker = NewObject<UNavigationInvokerComponent>(Camera, TEXT("ShotNavigation"));
 		Invoker->SetGenerationRadii(8000.0f, 12000.0f);
 		Invoker->RegisterComponent();
-		for (TActorIterator<ADreamCityActor> It(&World); It; ++It)
-		{
-			UDreamCityNavigationComponent* Marks = NewObject<UDreamCityNavigationComponent>(*It, TEXT("ShotNavigationMarks"));
-			Marks->RegisterComponent();
-		}
 		Player->ConsoleCommand(TEXT("show Navigation"));
 		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: a navigation mesh round the camera"));
 	}
@@ -317,8 +408,17 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 			{
 				CarsText.ParseIntoArray(Entries, TEXT(","));
 			}
-			for (const FString& Given : Entries)
+			for (const FString& Written : Entries)
 			{
+				// A duty after a caret: ^Duty, ^Patrol:Zone:Stay (Traffic.md, Duties).
+				FString Given = Written;
+				FString DutyText;
+				if (Written.Contains(TEXT("^")))
+				{
+					Written.Split(TEXT("^"), &Given, &DutyText);
+				}
+				TArray<FString> DutyParts;
+				DutyText.ParseIntoArray(DutyParts, TEXT(":"));
 				FString Painted = Given;
 				FString PaintText;
 				if (Given.Contains(TEXT("!")))
@@ -353,9 +453,14 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 					Vehicle.Actor = ActorPath.IsEmpty() ? nullptr : LoadObject<UClass>(nullptr, *ActorPath);
 					Vehicle.Weight = WeightText.IsEmpty() ? 1.0f : FMath::Max(FCString::Atof(*WeightText), 0.0f);
 					Vehicle.Paint = static_cast<EDreamCityVehiclePaintRule>(Paint);
-					UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: car %s, near the players %s, weight %g, painted %s"), *Mesh->GetPathName(),
+					const int64 Duty = DutyParts.IsEmpty() ? 0 : StaticEnum<EDreamCityDuty>()->GetValueByNameString(DutyParts[0]);
+					Vehicle.Duty = Duty == INDEX_NONE ? EDreamCityDuty::None : static_cast<EDreamCityDuty>(Duty);
+					Vehicle.Zone = DutyParts.IsValidIndex(1) ? FName(*DutyParts[1]) : NAME_None;
+					Vehicle.Stay = DutyParts.IsValidIndex(2) ? FCString::Atoi(*DutyParts[2]) : Vehicle.Stay;
+					UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: car %s, near the players %s, weight %g, painted %s, on duty %s%s"), *Mesh->GetPathName(),
 						Vehicle.Actor ? *Vehicle.Actor->GetPathName() : TEXT("the traffic's own"), Vehicle.Weight,
-						*StaticEnum<EDreamCityVehiclePaintRule>()->GetNameStringByValue(Paint));
+						*StaticEnum<EDreamCityVehiclePaintRule>()->GetNameStringByValue(Paint), *StaticEnum<EDreamCityDuty>()->GetNameStringByValue(int64(Vehicle.Duty)),
+						Vehicle.Duty == EDreamCityDuty::Patrol ? *FString::Printf(TEXT(" in %s, %d kept"), *Vehicle.Zone.ToString(), Vehicle.Stay) : TEXT(""));
 				}
 			}
 		}
@@ -401,6 +506,14 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 			Traffic->SetupAttachment(It->GetRootComponent());
 			Traffic->RegisterComponent();
 		}
+		// -DreamCityShotNoBodies: the vehicles near the camera actors the traffic places, none of them bodies in the physics
+		// scene -- what the traffic does, and nothing of how the cars' bodies drive.
+		if (UDreamCityTrafficComponent* Any = It->FindComponentByClass<UDreamCityTrafficComponent>(); Any && FParse::Param(FCommandLine::Get(), TEXT("DreamCityShotNoBodies")))
+		{
+			Any->PhysicsRadius = 0.0f;
+			Any->MaxBodies = 0;
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: no vehicle a body in the physics scene"));
+		}
 		if (!It->FindComponentByClass<UDreamCityTrainsComponent>())
 		{
 			UDreamCityTrainsComponent* Trains = NewObject<UDreamCityTrainsComponent>(*It, TEXT("ShotTrains"));
@@ -425,7 +538,78 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: traffic, trains and people on %s"), *It->GetName());
 	}
 
-	// The meshes the tour stands in the world: -DreamCityShotSpawn=<mesh>@X,Y,Z,Yaw;...
+	// The stimuli it reports as it goes, and the rain.
+	FString StimuliText;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotStimulus="), StimuliText, /*bShouldStopOnSeparator*/ false))
+	{
+		TArray<FString> Entries;
+		StimuliText.ParseIntoArray(Entries, TEXT(";"));
+		for (const FString& Entry : Entries)
+		{
+			FString Tag;
+			FString Where;
+			TArray<FString> Numbers;
+			if (Entry.Split(TEXT("@"), &Tag, &Where) && Where.ParseIntoArray(Numbers, TEXT(",")) >= 4)
+			{
+				FStimulusAt& Stimulus = Stimuli.AddDefaulted_GetRef();
+				Stimulus.Tag = Tag.Contains(TEXT(".")) ? Tag : TEXT("DreamCity.Stimulus.") + Tag;
+				Stimulus.Location = FVector(FCString::Atod(*Numbers[0]), FCString::Atod(*Numbers[1]), FCString::Atod(*Numbers[2]));
+				Stimulus.At = FCString::Atod(*Numbers[3]);
+			}
+		}
+	}
+	FString DispatchText;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotDispatch="), DispatchText, /*bShouldStopOnSeparator*/ false))
+	{
+		TArray<FString> Entries;
+		DispatchText.ParseIntoArray(Entries, TEXT(";"));
+		for (const FString& Entry : Entries)
+		{
+			FString Duty;
+			FString Where;
+			TArray<FString> Numbers;
+			if (Entry.Split(TEXT("@"), &Duty, &Where) && Where.ParseIntoArray(Numbers, TEXT(",")) >= 4)
+			{
+				FDispatchAt& Dispatch = Dispatches.AddDefaulted_GetRef();
+				Dispatch.Duty = Duty;
+				Dispatch.Location = FVector(FCString::Atod(*Numbers[0]), FCString::Atod(*Numbers[1]), FCString::Atod(*Numbers[2]));
+				Dispatch.At = FCString::Atod(*Numbers[3]);
+				Dispatch.Dwell = Numbers.IsValidIndex(4) ? FCString::Atod(*Numbers[4]) : Dispatch.Dwell;
+			}
+		}
+	}
+	FString ParkText;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotPark="), ParkText, /*bShouldStopOnSeparator*/ false))
+	{
+		TArray<FString> Entries;
+		ParkText.ParseIntoArray(Entries, TEXT(";"));
+		for (const FString& Entry : Entries)
+		{
+			FString Kind;
+			FString Where;
+			TArray<FString> Numbers;
+			if (Entry.Split(TEXT("@"), &Kind, &Where) && Where.ParseIntoArray(Numbers, TEXT(",")) >= 4)
+			{
+				FParkAt& Park = Parks.AddDefaulted_GetRef();
+				Park.bIn = !Kind.Equals(TEXT("Out"), ESearchCase::IgnoreCase);
+				Park.Location = FVector(FCString::Atod(*Numbers[0]), FCString::Atod(*Numbers[1]), FCString::Atod(*Numbers[2]));
+				Park.At = FCString::Atod(*Numbers[3]);
+			}
+		}
+	}
+	float RainSet = -1.0f;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotRain="), RainSet))
+	{
+		if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&World))
+		{
+			Agents->SetRain(RainSet);
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: the rain set at %.2f"), RainSet);
+		}
+	}
+
+	// The meshes the tour stands in the world: -DreamCityShotSpawn=<mesh>[|<material>,...]@X,Y,Z,Yaw[,ScaleX,ScaleY,ScaleZ];...
+	// -- with materials or a scale, a static mesh drawn as one instance of an instanced mesh, as a city draws its pieces, each
+	// slot the material given for it (none, or an empty one, the mesh's own), a scale below 0 mirroring it.
 	FString SpawnText;
 	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotSpawn="), SpawnText, /*bShouldStopOnSeparator*/ false))
 	{
@@ -440,9 +624,40 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 			{
 				continue;
 			}
+			TArray<FString> MaterialPaths;
+			FString MeshOnly;
+			FString MaterialsText;
+			if (MeshPath.Split(TEXT("|"), &MeshOnly, &MaterialsText))
+			{
+				MeshPath = MeshOnly;
+				MaterialsText.ParseIntoArray(MaterialPaths, TEXT(","), /*InCullEmpty*/ false);
+			}
 			const FVector At(FCString::Atod(*Numbers[0]), FCString::Atod(*Numbers[1]), FCString::Atod(*Numbers[2]));
 			const FRotator Facing(0.0, FCString::Atod(*Numbers[3]), 0.0);
 			const FString Object = MeshPath.Contains(TEXT(".")) ? MeshPath : MeshPath + TEXT(".") + FPackageName::GetShortName(MeshPath);
+			if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Object); Mesh && (Numbers.Num() >= 7 || !MaterialPaths.IsEmpty()))
+			{
+				const FVector Scale = Numbers.Num() >= 7 ? FVector(FCString::Atod(*Numbers[4]), FCString::Atod(*Numbers[5]), FCString::Atod(*Numbers[6])) : FVector::OneVector;
+				AActor* Actor = World.SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Spawn);
+				UInstancedStaticMeshComponent* Instances = NewObject<UInstancedStaticMeshComponent>(Actor);
+				Instances->SetMobility(EComponentMobility::Movable);
+				Instances->SetStaticMesh(Mesh);
+				for (int32 Slot = 0; Slot < MaterialPaths.Num(); ++Slot)
+				{
+					const FString Material = MaterialPaths[Slot].TrimStartAndEnd();
+					if (!Material.IsEmpty())
+					{
+						const FString MaterialObject = Material.Contains(TEXT(".")) ? Material : Material + TEXT(".") + FPackageName::GetShortName(Material);
+						Instances->SetMaterial(Slot, LoadObject<UMaterialInterface>(nullptr, *MaterialObject));
+					}
+				}
+				Actor->SetRootComponent(Instances);
+				Instances->RegisterComponent();
+				Instances->AddInstance(FTransform(Facing, At, Scale), /*bWorldSpace*/ true);
+				UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s instanced at %s scale %s, materials %s, Nanite %s"), *MeshPath, *At.ToString(), *Scale.ToString(),
+					*FString::Join(MaterialPaths, TEXT(",")), Instances->SceneProxy && Instances->SceneProxy->IsNaniteMesh() ? TEXT("yes") : TEXT("no"));
+				continue;
+			}
 			if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Object))
 			{
 				AStaticMeshActor* Actor = World.SpawnActor<AStaticMeshActor>(At, Facing, Spawn);
@@ -455,6 +670,54 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 				Actor->GetSkeletalMeshComponent()->SetSkeletalMeshAsset(Skeletal);
 			}
 			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s at %s"), *MeshPath, *At.ToString());
+		}
+	}
+
+	// The rooms of the shops near the places the tour goes, as the city's room component grows and lays them near a player --
+	// their shop's front made clear, a light in each, their seats -- every place the tour goes looked from at once, and each
+	// room within that of its door laid before the first picture: -DreamCityShotRooms=<cm>.
+	double RoomsWithin = 0.0;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotRooms="), RoomsWithin) && RoomsWithin > 0.0)
+	{
+		TArray<FVector> Places;
+		for (const FShot& Shot : Shots)
+		{
+			Places.Add(Shot.Location);
+		}
+		for (TActorIterator<ADreamCityActor> It(&World); It; ++It)
+		{
+			if (!It->City || It->City->Rooms.IsEmpty())
+			{
+				continue;
+			}
+			UDreamCityInteriorComponent* Rooms = It->FindComponentByClass<UDreamCityInteriorComponent>();
+			if (!Rooms)
+			{
+				Rooms = NewObject<UDreamCityInteriorComponent>(*It, NAME_None, RF_Transient);
+				Rooms->City = It->City;
+				Rooms->RegisterComponent();
+			}
+			Rooms->Start();
+			Rooms->EnterRadius = static_cast<float>(RoomsWithin);
+			Rooms->LeaveRadius = static_cast<float>(RoomsWithin) * 1.5f;
+			Rooms->MaxRooms = It->City->Rooms.Num();
+			Rooms->PiecesPerFrame = MAX_int32;
+			Rooms->SetViewPoints(Places);
+			Rooms->Update();
+			for (int32 Frame = 0; Frame < 100000 && !Rooms->IsSettled(); ++Frame)
+			{
+				Rooms->WaitForGrowth();
+				Rooms->Step();
+			}
+			for (const int32 Room : Rooms->RoomsAt(EDreamCityRoomStage::Shown))
+			{
+				const FDreamCityRoom& Of = It->City->Rooms[Room];
+				const UDreamCityRoomDrawing* Drawing = Rooms->DrawingOf(Room);
+				UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: room %s (%s) furnished by %s, %d pieces laid, %d panes made clear, %d seats and tills, %s"),
+					*Of.Id.ToString(), *Of.Category.ToString(), *Of.Grammar.ToString(), Drawing ? Drawing->LaidCount() : 0, Rooms->GlassOf(Room).Num(),
+					Rooms->SpotsOf(Room).Num(), Rooms->LightOf(Room) ? TEXT("lit") : TEXT("unlit"));
+			}
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %d rooms furnished, %d panes missed"), Rooms->NumShown(), Rooms->NumGlassMissed());
 		}
 	}
 
@@ -473,10 +736,143 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 	return true;
 }
 
+ACharacter* UDreamCityShotTour::WalkerOf(APlayerController& Player) const
+{
+	APawn* Pawn = Player.GetPawn();
+	if (ACharacter* Character = Cast<ACharacter>(Pawn))
+	{
+		return Character;
+	}
+	UWorld* World = Player.GetWorld();
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	const FVector2D From = Walk[0];
+	ADreamCityTestPlayer* Walker = World ? World->SpawnActor<ADreamCityTestPlayer>(FVector(From, 200.0), FRotator::ZeroRotator, Spawn) : nullptr;
+	if (!Walker)
+	{
+		UE_LOG(LogTemp, Error, TEXT("DreamCity shot tour: no character to walk, and none could be made"));
+		return nullptr;
+	}
+	if (Pawn)
+	{
+		Player.UnPossess();
+		Pawn->Destroy();
+	}
+	Player.Possess(Walker);
+	UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: the player walks a test player, the game's pawn being no character"));
+	return Walker;
+}
+
+void UDreamCityShotTour::StandWalker(APawn& Pawn) const
+{
+	UWorld* World = Pawn.GetWorld();
+	const FVector2D From = Walk[0];
+	const FVector2D Towards = Walk.IsValidIndex(1) ? Walk[1] - From : FVector2D(1.0, 0.0);
+	FHitResult Ground;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(DreamCityShotWalk), false, &Pawn);
+	const bool bGround = World && World->LineTraceSingleByChannel(Ground, FVector(From, 100000.0), FVector(From, -100000.0), ECC_Visibility, Query);
+	const double Feet = bGround ? Ground.ImpactPoint.Z : 0.0;
+	const ACharacter* Character = Cast<ACharacter>(&Pawn);
+	const double Half = Character && Character->GetCapsuleComponent() ? Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.0;
+	Pawn.SetActorLocationAndRotation(FVector(From, Feet + Half + 2.0), FRotator(0.0, FMath::RadiansToDegrees(FMath::Atan2(Towards.Y, Towards.X)), 0.0),
+		false, nullptr, ETeleportType::TeleportPhysics);
+	if (AController* Controller = Pawn.GetController())
+	{
+		Controller->SetControlRotation(Pawn.GetActorRotation());
+	}
+	UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: the walker stands at %s, ground %s"), *Pawn.GetActorLocation().ToCompactString(), bGround ? TEXT("found") : TEXT("not found"));
+}
+
+void UDreamCityShotTour::TendWalk(UWorld& World, const float DeltaTime)
+{
+	if (Walked < 0.0)
+	{
+		return;
+	}
+	Walked += DeltaTime;
+	APlayerController* Player = World.GetFirstPlayerController();
+	ACharacter* Walker = Player ? Cast<ACharacter>(Player->GetPawn()) : nullptr;
+	if (!Walker || !Walk.IsValidIndex(WalkNext))
+	{
+		return;
+	}
+	const FVector2D At(Walker->GetActorLocation());
+	FVector2D To = Walk[WalkNext] - At;
+	if (To.Size() < 30.0)
+	{
+		if (++WalkNext >= Walk.Num())
+		{
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: the walker reached the last point after %.1f s, at %s"), Walked, *Walker->GetActorLocation().ToCompactString());
+			return;
+		}
+		To = Walk[WalkNext] - At;
+	}
+	if (UCharacterMovementComponent* Movement = Walker->GetCharacterMovement())
+	{
+		Movement->MaxWalkSpeed = static_cast<float>(WalkSpeed);
+	}
+	Walker->AddMovementInput(FVector(To.GetSafeNormal(), 0.0), 1.0f);
+}
+
+bool UDreamCityShotTour::HourReady(UWorld& World, const float DeltaTime)
+{
+	if (bHourReady)
+	{
+		return true;
+	}
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&World);
+	if (!Agents || !(Agents->IsHourOfDayHeld() || Agents->HasTimeSource()))
+	{
+		bHourReady = true;
+		return true;
+	}
+	const auto CountPeople = [&World]()
+	{
+		int32 People = 0;
+		for (TObjectIterator<UDreamCityCrowdComponent> It; It; ++It)
+		{
+			People += It->GetWorld() == &World ? It->NumPeople() : 0;
+		}
+		return People;
+	};
+	if (!bRedealt)
+	{
+		bRedealt = true;
+		// The first place's hour held again: the city's night, the first time it looks, sets the clock to its sun's hour,
+		// after the tour held it -- and keeps it after only where the sun moves.
+		if (Shots[0].Hour.IsSet())
+		{
+			Agents->HoldHourOfDay(Shots[0].Hour.GetValue());
+		}
+		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: dealing the city again for %.2f h before the first picture (%d people)"), Agents->GetHourOfDay(), CountPeople());
+		Agents->RedealCity(/*bEvenSeen*/ true);
+		return false;
+	}
+	HourWaited += DeltaTime;
+	const int32 People = CountPeople();
+	PeopleSteady = People == PeopleWas ? PeopleSteady + DeltaTime : 0.0;
+	PeopleWas = People;
+	if ((HourWaited >= 2.0 && PeopleSteady >= 0.5) || HourWaited >= 15.0)
+	{
+		bHourReady = true;
+		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: the city dealt for %.2f h after %.1f s, %d people%s"), Agents->GetHourOfDay(), HourWaited, People,
+			PeopleSteady >= 0.5 ? TEXT("") : TEXT(", their number not yet settled"));
+	}
+	return bHourReady;
+}
+
 void UDreamCityShotTour::Place(const FShot& Shot)
 {
 	Camera->SetActorLocationAndRotation(Shot.Location, Shot.Rotation);
 	Camera->GetCameraComponent()->SetFieldOfView(Shot.FieldOfView);
+	if (Shot.Hour.IsSet())
+	{
+		if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(Camera->GetWorld()))
+		{
+			Agents->HoldHourOfDay(Shot.Hour.GetValue());
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s with the clock held at %.2f h"), *Shot.Name, Shot.Hour.GetValue());
+		}
+	}
 	Waited = 0.0;
 	Streamed = 0.0;
 	Asked = INDEX_NONE;
@@ -509,6 +905,111 @@ void UDreamCityShotTour::Place(const FShot& Shot)
 	}
 }
 
+void UDreamCityShotTour::TendStimuli(UWorld& World, const float DeltaTime)
+{
+	TourTime += DeltaTime;
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&World);
+	for (FStimulusAt& Stimulus : Stimuli)
+	{
+		if (Stimulus.bReported || Stimulus.At > TourTime || !Agents)
+		{
+			continue;
+		}
+		Stimulus.bReported = true;
+		const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(FName(*Stimulus.Tag), /*ErrorIfNotFound*/ false);
+		const bool bReported = Tag.IsValid() && Agents->ReportStimulus(Tag, Stimulus.Location);
+		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s at %s, %.1f s in: %s"), *Stimulus.Tag, *Stimulus.Location.ToString(), TourTime,
+			bReported ? TEXT("reported") : TEXT("no such stimulus"));
+	}
+	for (FDispatchAt& Dispatch : Dispatches)
+	{
+		if (Dispatch.bSent || Dispatch.At > TourTime)
+		{
+			continue;
+		}
+		Dispatch.bSent = true;
+		const int64 Duty = StaticEnum<EDreamCityDuty>()->GetValueByNameString(Dispatch.Duty);
+		int32 Number = INDEX_NONE;
+		for (TObjectIterator<UDreamCityTrafficComponent> It; It && Duty != INDEX_NONE && Number == INDEX_NONE; ++It)
+		{
+			Number = It->GetWorld() == &World ? It->Dispatch(static_cast<EDreamCityDuty>(Duty), Dispatch.Location, float(Dispatch.Dwell)) : INDEX_NONE;
+		}
+		if (Number != INDEX_NONE)
+		{
+			Dispatched.Add(Number);
+			SentOnFrame = FMath::Max(Moved, 0);
+		}
+		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s sent to %s, %.1f s in: %s"), *Dispatch.Duty, *Dispatch.Location.ToString(), TourTime,
+			Number != INDEX_NONE ? *FString::Printf(TEXT("vehicle #%d"), Number) : TEXT("none sent"));
+	}
+	for (FParkAt& Park : Parks)
+	{
+		if (Park.bDone || Park.At > TourTime)
+		{
+			continue;
+		}
+		Park.bDone = true;
+		FString Told = TEXT("none there");
+		for (TObjectIterator<UDreamCityTrafficComponent> It; It && Told == TEXT("none there"); ++It)
+		{
+			const FDreamCityVehicleSim* Sim = It->GetWorld() == &World ? It->GetSim() : nullptr;
+			const UDreamCityData* City = It->GetCity();
+			if (!Sim || !City)
+			{
+				continue;
+			}
+			if (Park.bIn)
+			{
+				// The vehicles 30 to 150 m from there coming towards it on that side of the road, nearest first, until one has a
+				// free spot by its way near there.
+				TArray<TPair<double, int32>> Near;
+				Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Vehicle)
+				{
+					FVector Way;
+					const FVector At = Sim->GetGraph().PointAt(Vehicle.Place.Track, Vehicle.Place.Distance, &Way);
+					const FVector To = (Park.Location - At).GetSafeNormal2D();
+					const double Off = FMath::Abs(FVector::CrossProduct(Way.GetSafeNormal2D(), Park.Location - At).Z);
+					const double Far = FVector::Dist2D(At, Park.Location);
+					if (Far > 3000.0 && Far < 15000.0 && Vehicle.PullStage == EDreamCityPullStage::None && FVector::DotProduct(Way.GetSafeNormal2D(), To) > 0.8 && Off < 500.0)
+					{
+						Near.Emplace(Far, int32(Vehicle.Number));
+					}
+				});
+				Near.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; });
+				for (const TPair<double, int32>& Each : Near)
+				{
+					if (It->ParkVehicle(Each.Value, Park.Location))
+					{
+						Dispatched.Add(Each.Value);
+						SentOnFrame = FMath::Max(Moved, 0);
+						Told = FString::Printf(TEXT("vehicle #%d, %.0f m off, parks"), Each.Value, Each.Key / 100.0);
+						break;
+					}
+				}
+			}
+			else
+			{
+				int32 Nearest = INDEX_NONE;
+				double NearestFar = 3000.0;
+				for (int32 Spot = 0; Spot < City->Traffic.Parking.Num(); ++Spot)
+				{
+					const double Far = FVector::Dist2D(City->Traffic.Parking[Spot].Location, Park.Location);
+					if (Far < NearestFar && It->IsParked(Spot) && !It->IsSliding(Spot) && It->GetSpotLane(Spot) != INDEX_NONE)
+					{
+						Nearest = Spot;
+						NearestFar = Far;
+					}
+				}
+				if (Nearest != INDEX_NONE && It->LeaveSpot(Nearest))
+				{
+					Told = FString::Printf(TEXT("spot %d at %s leaves"), Nearest, *City->Traffic.Parking[Nearest].Location.ToCompactString());
+				}
+			}
+		}
+		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: park %s at %s, %.1f s in: %s"), Park.bIn ? TEXT("in") : TEXT("out"), *Park.Location.ToString(), TourTime, *Told);
+	}
+}
+
 void UDreamCityShotTour::Tick(const float DeltaTime)
 {
 	using namespace DreamCityShotTourPrivate;
@@ -528,6 +1029,8 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 		}
 		return;
 	}
+	TendWalk(*World, DeltaTime);
+	TendStimuli(*World, DeltaTime);
 	// A picture asked for: a few frames for it to be written, then on to the next place, or done.
 	if (Asked != INDEX_NONE)
 	{
@@ -584,6 +1087,7 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 			}
 		}
 		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s after %.1f s -> %s (%d people in %d crowds)"), *Shots[Current].Name, Waited, *PathOf(Shots[Current].Name), People, Crowds);
+		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s %s"), *Shots[Current].Name, *ReactingReport(*Camera->GetWorld(), Camera->GetActorLocation(), ReactingNear));
 		// How each city's night stood as the picture was taken: its lights, their shadows, whether MegaLights lit them.
 		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: night: %s"), *DreamCity::Night::Report(*Camera->GetWorld()));
 		// Over the whole city: its vehicles, how many go at least as fast as a vehicle stirs leaves up at, and where.
@@ -625,6 +1129,25 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 	const UWorldPartitionSubsystem* Partition = World->GetSubsystem<UWorldPartitionSubsystem>();
 	const bool bStreamed = Waited > 0.5 && (!Partition || Partition->IsStreamingCompleted());
 	Streamed = bStreamed ? Streamed + DeltaTime : 0.0;
+	// The first place, settled, waits as well for the city to be dealt for its held hour: nothing there goes on before.
+	if (Current == 0 && Streamed >= Settle && Waited < MostWait && !HourReady(*World, DeltaTime))
+	{
+		Streamed = Settle - UE_KINDA_SMALL_NUMBER;
+	}
+	// The walk sets off as the first place has settled, its picture taken as it does; a shot at=<s> waits for it.
+	if (!Walk.IsEmpty() && Walked < 0.0 && (Streamed >= Settle || Waited >= MostWait))
+	{
+		Walked = 0.0;
+		WalkNext = Walk.IsValidIndex(1) ? 1 : INDEX_NONE;
+		APlayerController* Player = World->GetFirstPlayerController();
+		if (ACharacter* Walker = Player ? Cast<ACharacter>(Player->GetPawn()) : nullptr)
+		{
+			StandWalker(*Walker);
+			Walker->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+		}
+		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: the walker sets off"));
+	}
+	const bool bWalkDue = !Shots[Current].At.IsSet() || Walked < 0.0 || Walked >= Shots[Current].At.GetValue();
 	// The way over the navigation mesh, told point by point, as the shot is taken.
 	if ((Streamed >= Settle || Waited >= MostWait) && bNavMesh && Path.Num() >= 2 && !bAimed)
 	{
@@ -643,6 +1166,97 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 				UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour:   at %s in %s"), *Point.Location.ToString(), Area ? *Area->GetName() : TEXT("?"));
 			}
 		}
+	}
+	if ((Streamed >= Settle || Waited >= MostWait) && !bAimed && Shots[Current].Name.StartsWith(TEXT("pose_")))
+	{
+		// Someone settled sitting, leaning or lying, nearest where the shot stands, seen from before them a little to their side --
+		// lying, from beside them: drawn as from far off (pose_far_, the crowd's actors only within a centimetre of a player), or as
+		// the actor they are near (pose_near_, the one last framed so if they are still there); or truly far off, 70 m the same way
+		// (pose_distant_, the crowd's actors as it has them).
+		bAimed = true;
+		const FString& Name = Shots[Current].Name;
+		const bool bNear = Name.StartsWith(TEXT("pose_near_"));
+		const bool bDistant = Name.StartsWith(TEXT("pose_distant_"));
+		const uint8 Want = Name.Contains(TEXT("_seat")) ? 1 : Name.Contains(TEXT("_lean")) ? 2 : Name.Contains(TEXT("_lie")) ? 3 : 0;
+		UDreamCityCrowdComponent* Found = nullptr;
+		int32 FoundSlot = INDEX_NONE;
+		double Best = TNumericLimits<double>::Max();
+		for (TObjectIterator<UDreamCityCrowdComponent> It; It; ++It)
+		{
+			const FDreamCityCrowdSim* Sim = It->GetWorld() == World ? It->GetSim() : nullptr;
+			if (!Sim)
+			{
+				continue;
+			}
+			It->ActorRadius = bNear || bDistant ? 5000.0f : 1.0f;
+			Sim->GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+			{
+				if (FDreamCityCrowdSim::PoseOf(Person) != Want || Person.AtSpot.Stage != EDreamCityAtSpot::There)
+				{
+					return;
+				}
+				const bool bSame = bNear && PoseKind == Want && PoseCrowd.Get() == *It && PoseSlot == Slot;
+				const double Distance = bSame ? -1.0 : FVector::Dist(Sim->TransformOf(Slot, 1.0).GetLocation(), Shots[Current].Location);
+				if (Distance < Best)
+				{
+					Best = Distance;
+					Found = *It;
+					FoundSlot = Slot;
+				}
+			});
+		}
+		if (!Found && Waited < MostWait)
+		{
+			// Nobody so there yet: look again next frame.
+			bAimed = false;
+			return;
+		}
+		if (Found)
+		{
+			const FDreamCityCrowdSim* Sim = Found->GetSim();
+			const FTransform Them = Sim->TransformOf(FoundSlot, 1.0);
+			FTransform Point;
+			Sim->GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+			{
+				if (Slot == FoundSlot)
+				{
+					Point = Person.AtSpot.Point;
+				}
+			});
+			const FVector Ahead = Point.GetRotation().GetForwardVector();
+			const FVector Side = Point.GetRotation().GetRightVector();
+			const FVector At = Them.GetLocation();
+			const FVector Look = At + FVector(0.0, 0.0, Want == 3 ? 40.0 : Want == 1 ? 60.0 : 90.0);
+			const FVector Close = Want == 3 ? At + Side * 320.0 + FVector(0.0, 0.0, 220.0) : At + Ahead.GetSafeNormal2D() * 300.0 + Side * 140.0 + FVector(0.0, 0.0, 130.0);
+			// 70 m off: the first way round from before them, a little above, with nothing in between.
+			FVector From = Close;
+			if (bDistant)
+			{
+				const FVector Before = Ahead.GetSafeNormal2D(UE_SMALL_NUMBER, FVector::ForwardVector);
+				FCollisionQueryParams Query(TEXT("DreamCityShotPose"), false);
+				for (int32 Step = 0; Step < 16; ++Step)
+				{
+					const double Turn = (Step % 2 == 0 ? 1.0 : -1.0) * double((Step + 1) / 2) * 22.5;
+					const FVector Way = (Before.RotateAngleAxis(Turn, FVector::UpVector) + FVector(0.0, 0.0, 0.2)).GetSafeNormal();
+					From = Look + Way * 7000.0;
+					FHitResult Hit;
+					if (!World->LineTraceSingleByChannel(Hit, Look + Way * 150.0, From, ECC_Visibility, Query))
+					{
+						break;
+					}
+				}
+			}
+			Camera->SetActorLocationAndRotation(From, (Look - From).Rotation());
+			PoseCrowd = Found;
+			PoseSlot = FoundSlot;
+			PoseKind = Want;
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s at someone %s (slot %d, pose %d%s) at %s, the point at %s facing %s, seen from %s"), *Name,
+				bNear ? TEXT("near") : bDistant ? TEXT("70 m off") : TEXT("as from far off"),
+				FoundSlot, Want, Best < 0.0 ? TEXT(", the one framed before") : TEXT(""), *At.ToString(), *Point.GetLocation().ToString(), *Ahead.ToString(), *From.ToString());
+		}
+		// A moment more for the view to settle -- an actor to come in for one framed near.
+		Streamed = Settle - (bNear ? 2.0 : 0.5);
+		return;
 	}
 	if ((Streamed >= Settle || Waited >= MostWait) && !bAimed && Shots[Current].Name.StartsWith(TEXT("near_")))
 	{
@@ -773,7 +1387,7 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 		return;
 	}
 	// Moving: a step ahead along the ground each frame, each frame saved, the last as the place's picture is.
-	if (MoveFrames > 0 && (Moved != INDEX_NONE || Streamed >= Settle || Waited >= MostWait))
+	if (MoveFrames > 0 && (Moved != INDEX_NONE || ((Streamed >= Settle || Waited >= MostWait) && bWalkDue)))
 	{
 		if (FScreenshotRequest::IsScreenshotRequested())
 		{
@@ -841,6 +1455,65 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 			}
 		}
 		Moved = Moved == INDEX_NONE ? 0 : Moved + 1;
+		// Every tenth frame, who reacts, by what they do: the letters the frames leave out; and where each vehicle sent is --
+		// each frame for fifteen after one is sent.
+		if (Moved % 10 == 0)
+		{
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d %s"), *Shots[Current].Name, Moved, *ReactingReport(*World, Camera->GetActorLocation(), ReactingNear));
+			// Cars parking or leaving, or -DreamCityShotTellNear: every vehicle within 40 m of the camera, how it goes -- its duty,
+			// its hazard lights (H) and beacon (B).
+			static const bool bTellNear = FParse::Param(FCommandLine::Get(), TEXT("DreamCityShotTellNear"));
+			for (TObjectIterator<UDreamCityTrafficComponent> It; It && (!Parks.IsEmpty() || bTellNear); ++It)
+			{
+				const FDreamCityVehicleSim* Sim = It->GetWorld() == World ? It->GetSim() : nullptr;
+				FString Near;
+				if (Sim)
+				{
+					Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Each)
+					{
+						const FVector At = Sim->GetGraph().PointAt(Each.Place.Track, Each.Place.Distance);
+						if (FVector::Dist2D(At, Camera->GetActorLocation()) < 4000.0)
+						{
+							namespace Bit = DreamCity::Traffic::VehicleFlags;
+							const EDreamCityDuty Duty = It->GetDuty(Each.Kind);
+							const bool bHazards = (Each.Lamps & (Bit::TurnLeft | Bit::TurnRight)) == (Bit::TurnLeft | Bit::TurnRight);
+							Near += FString::Printf(TEXT(" [#%u%s%s%s (%.0f, %.0f) %.0f km/h stage %d side %.0f standing %.0f s]"), Each.Number,
+								Duty == EDreamCityDuty::None ? TEXT("") : *(TEXT(" ") + StaticEnum<EDreamCityDuty>()->GetNameStringByValue(int64(Duty))),
+								bHazards ? TEXT(" H") : TEXT(""), (Each.Lamps & Bit::Extra) != 0 ? TEXT(" B") : TEXT(""), At.X, At.Y, Each.Speed * 0.036, int32(Each.PullStage), Each.Side, Each.Standing);
+						}
+					});
+					UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d near the camera:%s"), *Shots[Current].Name, Moved, *Near);
+				}
+			}
+		}
+		if (Moved % 10 == 0 || (SentOnFrame != INDEX_NONE && Moved - SentOnFrame < 15))
+		{
+			for (const int32 Number : Dispatched)
+			{
+				bool bThere = false;
+				for (TObjectIterator<UDreamCityTrafficComponent> It; It; ++It)
+				{
+					const FDreamCityVehicleSim* Sim = It->GetWorld() == World ? It->GetSim() : nullptr;
+					const FDreamCityVehicle* Vehicle = nullptr;
+					if (Sim)
+					{
+						Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Each) { Vehicle = int32(Each.Number) == Number ? &Each : Vehicle; });
+					}
+					bThere |= Vehicle != nullptr;
+					if (Vehicle)
+					{
+						UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d vehicle #%d at %s, %.0f km/h, siren %s, pulled over %d, called %d, leaving %d, %.0f m from the camera"),
+							*Shots[Current].Name, Moved, Number, *Sim->GetGraph().PointAt(Vehicle->Place.Track, Vehicle->Place.Distance).ToCompactString(), Vehicle->Speed * 0.036,
+							Vehicle->HasWay() ? TEXT("on") : TEXT("off"), int32(Vehicle->PullStage), It->HasCall(Number), Vehicle->Leaves(),
+							FVector::Dist(Sim->GetGraph().PointAt(Vehicle->Place.Track, Vehicle->Place.Distance), Camera->GetActorLocation()) / 100.0);
+					}
+				}
+				if (!bThere)
+				{
+					UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d vehicle #%d gone"), *Shots[Current].Name, Moved, Number);
+				}
+			}
+		}
 		const FVector Ahead = Camera->GetActorRotation().Vector().GetSafeNormal2D();
 		Camera->SetActorLocation(Camera->GetActorLocation() + Ahead * MoveSpeed * DeltaTime);
 		const FString Frame = PathOf(FString::Printf(TEXT("%s_m%03d"), *Shots[Current].Name, Moved));
@@ -910,9 +1583,16 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 		}
 		return;
 	}
-	if (Streamed >= Settle || Waited >= MostWait)
+	if ((Streamed >= Settle || Waited >= MostWait) && bWalkDue)
 	{
 		IFileManager::Get().MakeDirectory(*FPaths::GetPath(PathOf(Shots[Current].Name)), true);
+		if (Walked >= 0.0)
+		{
+			const APlayerController* Player = World->GetFirstPlayerController();
+			const APawn* Walker = Player ? Player->GetPawn() : nullptr;
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s, %.1f s into the walk, the walker at %s"), *Shots[Current].Name, Walked,
+				Walker ? *Walker->GetActorLocation().ToCompactString() : TEXT("nowhere"));
+		}
 		// What the city's fallen leaves draw as the picture is taken.
 		if (UWorld* Shown = GetWorld())
 		{

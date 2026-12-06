@@ -3,8 +3,13 @@
 // modelled lying down, its own Z out of the roof.
 kit "@dreamcity/kits/Tower"
 {
+    // A downpipe down a wall along a gap between lots: the street kit's rail post until a mesh is made for it, stretched up the wall.
+    Downpipe            { Mesh = "/DreamCity/Kits/Street/SM_RailPost"; Size = (10cm, 95cm, 10cm); Pivot = (5cm, 0, 5cm); Material = "/DreamCity/Kits/Materials/MI_Metal"; }
     L00_CornerEx        { Mesh = "/DreamCity/Kits/Tower/SM_L00_CornerEx"; Size = (60cm, 480cm, 40cm); }
-    L00_Foundation_02   { Mesh = "/DreamCity/Kits/Tower/SM_L00_Foundation_02"; Size = (300cm, 480cm, 30cm); Tags = "window"; }
+    L00_Foundation_02   { Mesh = "/DreamCity/Kits/Tower/SM_L00_Foundation_02"; Size = (300cm, 480cm, 30cm); Tags = "window"; Collision = Apart; }
+    // A shop front's roller shutter, its pivot at the top of its box: down while its shop is shut, rolled up into its box as it
+    // opens (Life.md, Shutters); nothing to collide with, its shop's door locked while it is down.
+    Shutter             { Mesh = "/DreamCity/Kits/Tower/SM_Shutter"; Size = (300cm, 380cm, 30cm); Pivot = (0, 380cm, 0); Collision = None; Tags = "shutter"; }
     // A ground floor's wall with no shop: two 4-sheet posters' frames, marked point("ad") 63 cm either side, 162.5 cm up.
     L00_Posters         { Mesh = "/DreamCity/Kits/Tower/SM_L00_Posters"; Size = (300cm, 480cm, 30cm); }
     L01_CornerEx        { Mesh = "/DreamCity/Kits/Tower/SM_L01_CornerEx"; Size = (60cm, 420cm, 40cm); }

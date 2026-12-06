@@ -140,6 +140,30 @@ namespace DreamCity
 		UPhysicsAsset* Physics = ObjectNamed<UPhysicsAsset>(Class, Population, TEXT("PhysicsAsset"));
 		UAnimSequenceBase* Walk = ObjectNamed<UAnimSequenceBase>(Class, Population, TEXT("WalkAnimation"));
 		UAnimSequenceBase* Idle = ObjectNamed<UAnimSequenceBase>(Class, Population, TEXT("IdleAnimation"));
+		// What they carry in the rain, in which hand, and played under it.
+		UStaticMesh* Umbrella = ObjectNamed<UStaticMesh>(Class, Population, TEXT("Umbrella"));
+		const FName UmbrellaSocket = NameNamed(Class, Population, TEXT("UmbrellaSocket"));
+		UAnimSequenceBase* UmbrellaPose = ObjectNamed<UAnimSequenceBase>(Class, Population, TEXT("UmbrellaPose"));
+		// How its people are at the points someone uses: each a kind, a loop, and sitting down and getting up where given.
+		TArray<FDreamCityPersonPose> Poses;
+		const FArrayProperty* PoseArray = CastField<FArrayProperty>(Class->FindPropertyByName(TEXT("Poses")));
+		if (const FStructProperty* PoseStruct = PoseArray ? CastField<FStructProperty>(PoseArray->Inner) : nullptr)
+		{
+			FScriptArrayHelper Each(PoseArray, PoseArray->ContainerPtrToValuePtr<void>(Population));
+			for (int32 Index = 0; Index < Each.Num(); ++Index)
+			{
+				const void* Item = Each.GetRawPtr(Index);
+				FDreamCityPersonPose Pose;
+				Pose.Kind = NameNamed(PoseStruct->Struct, Item, TEXT("Kind"));
+				Pose.Loop = ObjectNamed<UAnimSequenceBase>(PoseStruct->Struct, Item, TEXT("Loop"));
+				Pose.Enter = ObjectNamed<UAnimSequenceBase>(PoseStruct->Struct, Item, TEXT("Enter"));
+				Pose.Leave = ObjectNamed<UAnimSequenceBase>(PoseStruct->Struct, Item, TEXT("Leave"));
+				if (!Pose.Kind.IsNone() && Pose.Loop)
+				{
+					Poses.Add(MoveTemp(Pose));
+				}
+			}
+		}
 		FScriptArrayHelper Items(Variants, Variants->ContainerPtrToValuePtr<void>(Population));
 		for (int32 Index = 0; Index < Items.Num(); ++Index)
 		{
@@ -172,6 +196,10 @@ namespace DreamCity
 			Type.PhysicsAsset = Physics;
 			Type.WalkAnimation = Walk;
 			Type.IdleAnimation = Idle;
+			Type.Poses = Poses;
+			Type.Umbrella = Umbrella;
+			Type.UmbrellaSocket = UmbrellaSocket;
+			Type.UmbrellaPose = UmbrellaPose;
 		}
 		return Types;
 	}

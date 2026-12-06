@@ -1,0 +1,211 @@
+// The library's room grammars (Grammar.md, Room grammars): what furnishes a shop's room when someone comes near it, over
+// @dreamcity/kits/Interior. A city that imports this file furnishes each shop's room with the one named as what the shop
+// sells -- a Cafe's, a Convenience store's -- and any other's with GenericShop (City.md, Rooms). Each lines its walls round
+// their holes, its front's lining reaching back to its facade, hangs its staff door in its back wall's, tiles its floor and
+// its ceiling and hangs its lamps 3.6 m or so apart; and keeps the ground before its doors, and an aisle 1.2 m wide from its main door to its
+// middle, clear, and what it lays within its walls. Its floor is laid out X along its main door's wall and Y into the room,
+// set in from every wall, its middle open from the door to the back, so what is ordered or paid at is reached; what stands
+// against a wall stands back from its ends, and a wall or a ceiling too short for what it holds holds none of it.
+
+// A cafe: its counter along the back wall, a bar along the main door's wall's glass with its stools, and tables for four in a
+// band along each side, the middle open.
+grammar Cafe(Kit = "@dreamcity/kits/Interior", Room = true)
+{
+    Room        -> keep(Aisle = 1.2m) Shell Seating
+
+    Shell       -> extrude(room.height) comp(Faces) { Front: FrontWall  Back: BackWall  Side: SideWall  Top: CeilingFace  Bottom: FloorFace }
+    FrontLined  -> lining() Lining
+    BackLined   -> lining(Staff = StaffDoor) Panel
+    SideWall    -> lining() Panel
+    Lining      -> mesh(Kit.FrontLining, Fit = Stretch)
+    Panel       -> mesh(Kit.WallPanel, Fit = Stretch)
+    StaffDoor   -> mesh(Kit.StaffDoor, Fit = Stretch)
+    FloorFace   -> mesh(Kit.Floor, Fit = Tile)
+    CeilingFace -> CeilingTiles Lamps
+    CeilingTiles -> mesh(Kit.Ceiling, Fit = Tile)
+    Lamps when scope.size.x >= 3.6m && scope.size.y >= 3.6m -> split(X) "[LampRow]*"
+    Lamps       -> Lamp LampLight
+    LampRow(Size = 3.6m, Scalable) when scope.size.y >= 3.6m -> split(Y) "[LampAt]*"
+    LampRow     -> nil
+    LampAt(Size = 3.6m, Scalable) -> Lamp LampLight
+    Lamp        -> mesh(Kit.Pendant, Fit = Center)
+    LampLight   -> point("light", Offset = (0, 0, 65cm))
+
+    // On the main door's wall: where the room has no back wall long enough for its counter -- a shop glazed all round -- the
+    // counter, beside the door, on the side of it with more room; else the bar, a stool before each length of it, in a room
+    // deep enough for it and its seats.
+    FrontWall when scope.first && room.back < 4.6m && scope.size.x >= 4.6m -> FrontLined DoorCounter
+    FrontWall when scope.first && scope.size.x >= 2.4m && room.depth >= 6m -> FrontLined Bar
+    FrontWall   -> FrontLined
+    Bar         -> split(X) "[BarEnd][BarSeat]*[BarEnd]"
+    BarEnd(Size = 60cm, Scalable) -> nil
+    BarSeat(Size = Kit.Ledge.Size.x) -> Ledge BarStool
+    Ledge       -> mesh(Kit.Ledge, Fit = None)
+    BarStool    -> mesh(Kit.Stool, Fit = None, Offset = (40cm, 0, 35cm))
+    DoorCounter -> split(Y) "[BesideDoor][CounterAbove]"
+    BesideDoor(Size = Kit.Counter.Size.y) when room.door_x - room.door_width * 0.5 >= 2.9m && room.door_x >= scope.size.x * 0.5 -> split(X) "[CounterLead][CounterAt][DoorRest]"
+    BesideDoor when scope.size.x - room.door_x - room.door_width * 0.5 >= 2.9m -> split(X) "[DoorRest][CounterAt][CounterTrail]"
+    BesideDoor  -> nil
+    CounterLead(Size = room.door_x - room.door_width * 0.5 - 2.8m) -> nil
+    CounterTrail(Size = scope.size.x - room.door_x - room.door_width * 0.5 - 2.8m) -> nil
+    DoorRest(Size = 10cm, Scalable) -> nil
+
+    // The counter along a back wall long enough for it, from 1.5 m in from the start of its face -- clear of a door in the
+    // wall there -- the staff door standing towards its end (City.md, Rooms), which it leaves clear: a short wall's counter
+    // shortened to.
+    BackWall when scope.size.x >= 4.6m -> BackLined Counters
+    BackWall    -> BackLined
+    Counters    -> split(Y) "[CounterRow][CounterAbove]"
+    CounterRow(Size = Kit.Counter.Size.y) when scope.size.x >= 5.9m -> split(X) "[CounterEnd][CounterAt][CounterRest]"
+    CounterRow  -> split(X) "[CounterEnd][CounterShort][StaffRoom]"
+    CounterAbove(Size = 10cm, Scalable) -> nil
+    CounterEnd(Size = 1.5m) -> nil
+    CounterAt(Size = Kit.Counter.Size.x) -> mesh(Kit.Counter, Fit = None)
+    CounterRest(Size = 2m, Scalable) -> nil
+    CounterShort(Size = 1m, Scalable) -> mesh(Kit.Counter, Fit = Stretch)
+    StaffRoom(Size = 2m) -> nil
+
+    // The seats, 10 cm in from the walls: clear before the bar and before the counter, between them a band of tables along
+    // each side.
+    Seating when scope.size.y >= 5.6m -> offset(-10cm) Seated
+    Seating     -> nil
+    Seated      -> split(Y) "[BarRoom][Seats][CounterRoom]"
+    BarRoom(Size = 1.3m) -> nil
+    CounterRoom(Size = 2.9m) -> nil
+    Seats(Size = 1m, Scalable) when scope.size.x >= 5.2m -> split(X) "[Band][Open][Band]"
+    Seats when scope.size.x >= 4m -> split(X) "[Open][Band]"
+    Seats       -> nil
+    Open(Size = 1.4m, Scalable) -> nil
+    Band(Size = 1.9m) when scope.size.y >= 1.6m -> split(Y) "[Table]+"
+    Band        -> nil
+    Table(Size = 1.6m, Scalable) -> mesh(Kit.Set4, Fit = Center)
+}
+
+// A convenience store: its register against the main door's wall on the side of it with more room, fridges along the back
+// wall, shelves along the sides, and rows of shelving square to the front with aisles between them.
+grammar Convenience(Kit = "@dreamcity/kits/Interior", Room = true)
+{
+    Room        -> keep(Aisle = 1.2m) Shell Aisles
+
+    Shell       -> extrude(room.height) comp(Faces) { Front: FrontWall  Back: BackWall  Side: SideWall  Top: CeilingFace  Bottom: FloorFace }
+    FrontLined  -> lining() Lining
+    BackLined   -> lining(Staff = StaffDoor) Panel
+    SideLined   -> lining() Panel
+    Lining      -> mesh(Kit.FrontLining, Fit = Stretch)
+    Panel       -> mesh(Kit.WallPanel, Fit = Stretch)
+    StaffDoor   -> mesh(Kit.StaffDoor, Fit = Stretch)
+    FloorFace   -> mesh(Kit.Floor, Fit = Tile)
+    CeilingFace -> CeilingTiles Lamps
+    CeilingTiles -> mesh(Kit.Ceiling, Fit = Tile)
+    Lamps when scope.size.x >= 3.6m && scope.size.y >= 3.6m -> split(X) "[LampRow]*"
+    Lamps       -> Lamp LampLight
+    LampRow(Size = 3.6m, Scalable) when scope.size.y >= 3.6m -> split(Y) "[LampAt]*"
+    LampRow     -> nil
+    LampAt(Size = 3.6m, Scalable) -> Lamp LampLight
+    Lamp        -> mesh(Kit.Pendant, Fit = Center)
+    LampLight   -> point("light", Offset = (0, 0, 65cm))
+
+    // The register against the main door's wall, beside the door on the side of it with more room.
+    FrontWall when scope.first && scope.size.x >= 3m -> FrontLined Till
+    FrontWall   -> FrontLined
+    Till when room.door_x - room.door_width * 0.5 >= 2.1m && room.door_x >= scope.size.x * 0.5 -> split(X) "[TillLead][TillAt][TillRest]"
+    Till when scope.size.x - room.door_x - room.door_width * 0.5 >= 2.1m -> split(X) "[TillRest][TillAt][TillTrail]"
+    Till        -> nil
+    TillLead(Size = room.door_x - room.door_width * 0.5 - 2m) -> nil
+    TillTrail(Size = scope.size.x - room.door_x - room.door_width * 0.5 - 2m) -> nil
+    TillRest(Size = 10cm, Scalable) -> nil
+    TillAt(Size = Kit.Register.Size.x) -> mesh(Kit.Register, Fit = None)
+
+    // Fridges along the back, shelves along the sides, where each wall is long enough.
+    BackWall when scope.size.x >= 2.2m -> BackLined Fridges
+    BackWall    -> BackLined
+    Fridges     -> split(X) "[FridgeEnd][FridgeAt]*[FridgeEnd]"
+    FridgeEnd(Size = 60cm, Scalable) -> nil
+    FridgeAt(Size = Kit.Fridge.Size.x) -> mesh(Kit.Fridge, Fit = None)
+    SideWall when scope.size.x >= 3.2m -> SideLined Shelves
+    SideWall    -> SideLined
+    Shelves     -> split(X) "[ShelfEnd][ShelfAt]*[ShelfEnd]"
+    ShelfEnd(Size = 1m, Scalable) -> nil
+    ShelfAt(Size = Kit.Shelf.Size.x) -> mesh(Kit.Shelf, Fit = None)
+
+    // The floor, 1.5 m in from the walls: clear before the register and before the fridges, rows of shelving between,
+    // 1.2 m aisles beside them.
+    Aisles when scope.size.y >= 5.6m -> offset(-1.5m) Shelving
+    Aisles      -> nil
+    Shelving    -> split(Y) "[TillRoom][Rows][FridgeRoom]"
+    TillRoom(Size = 1.1m) -> nil
+    FridgeRoom(Size = 50cm) -> nil
+    Rows(Size = 1m, Scalable) when scope.size.x >= 1.5m && scope.size.y >= 1.3m -> split(X) "[RowEnd][Row][Walk, Row]*[RowEnd]"
+    Rows        -> nil
+    RowEnd(Size = 30cm, Scalable) -> nil
+    Walk(Size = 1.2m) -> nil
+    Row(Size = Kit.Gondola.Size.x) when scope.size.y >= 1.3m -> split(Y) "[GondolaAt]+[RowGap]"
+    Row         -> nil
+    GondolaAt(Size = Kit.Gondola.Size.y) -> mesh(Kit.Gondola, Fit = Center)
+    RowGap(Size = 10cm, Scalable) -> nil
+}
+
+// Any other shop: its register along the back wall, shelves along the sides, and racks and display tables in a band along
+// each side, the middle open.
+grammar GenericShop(Kit = "@dreamcity/kits/Interior", Room = true)
+{
+    Room        -> keep(Aisle = 1.2m) Shell Floor
+
+    Shell       -> extrude(room.height) comp(Faces) { Front: FrontWall  Back: BackWall  Side: SideWall  Top: CeilingFace  Bottom: FloorFace }
+    FrontLined  -> lining() Lining
+    BackLined   -> lining(Staff = StaffDoor) Panel
+    SideLined   -> lining() Panel
+    Lining      -> mesh(Kit.FrontLining, Fit = Stretch)
+    Panel       -> mesh(Kit.WallPanel, Fit = Stretch)
+    StaffDoor   -> mesh(Kit.StaffDoor, Fit = Stretch)
+    FloorFace   -> mesh(Kit.Floor, Fit = Tile)
+    CeilingFace -> CeilingTiles Lamps
+    CeilingTiles -> mesh(Kit.Ceiling, Fit = Tile)
+    Lamps when scope.size.x >= 3.6m && scope.size.y >= 3.6m -> split(X) "[LampRow]*"
+    Lamps       -> Lamp LampLight
+    LampRow(Size = 3.6m, Scalable) when scope.size.y >= 3.6m -> split(Y) "[LampAt]*"
+    LampRow     -> nil
+    LampAt(Size = 3.6m, Scalable) -> Lamp LampLight
+    Lamp        -> mesh(Kit.Pendant, Fit = Center)
+    LampLight   -> point("light", Offset = (0, 0, 65cm))
+
+    // The register along a back wall long enough for it, from 1.5 m in from the start of its face -- clear of a door in the
+    // wall there -- and of the staff door towards its end; where the room has none so long, against the main door's wall
+    // beside the door. Shelves along the sides, where each is long enough.
+    BackWall when scope.size.x >= 5.2m -> BackLined Till
+    BackWall    -> BackLined
+    Till        -> split(X) "[TillEnd][TillAt][TillRest]"
+    TillEnd(Size = 1.5m) -> nil
+    TillRest(Size = 1m, Scalable) -> nil
+    TillAt(Size = Kit.Register.Size.x) -> mesh(Kit.Register, Fit = None)
+    FrontWall when scope.first && room.back < 5.2m && scope.size.x >= 3m -> FrontLined DoorTill
+    FrontWall   -> FrontLined
+    DoorTill when room.door_x - room.door_width * 0.5 >= 2.1m && room.door_x >= scope.size.x * 0.5 -> split(X) "[TillLead][TillAt][DoorRest]"
+    DoorTill when scope.size.x - room.door_x - room.door_width * 0.5 >= 2.1m -> split(X) "[DoorRest][TillAt][TillTrail]"
+    DoorTill    -> nil
+    TillLead(Size = room.door_x - room.door_width * 0.5 - 2m) -> nil
+    TillTrail(Size = scope.size.x - room.door_x - room.door_width * 0.5 - 2m) -> nil
+    DoorRest(Size = 10cm, Scalable) -> nil
+    SideWall when scope.size.x >= 3.2m -> SideLined Shelves
+    SideWall    -> SideLined
+    Shelves     -> split(X) "[ShelfEnd][ShelfAt]*[ShelfEnd]"
+    ShelfEnd(Size = 1m, Scalable) -> nil
+    ShelfAt(Size = Kit.Shelf.Size.x) -> mesh(Kit.Shelf, Fit = None)
+
+    // The floor, a metre in from the walls: clear before the door and before the register, between them a band of racks and
+    // displays along each side.
+    Floor when scope.size.y >= 5.2m -> offset(-1m) Laid
+    Floor       -> nil
+    Laid        -> split(Y) "[DoorRoom][Things][TillRoom]"
+    DoorRoom(Size = 40cm) -> nil
+    TillRoom(Size = 1.8m) -> nil
+    Things(Size = 1m, Scalable) when scope.size.x >= 4.2m -> split(X) "[Band][Open][Band]"
+    Things when scope.size.x >= 2.8m -> split(X) "[Open][Band]"
+    Things      -> nil
+    Open(Size = 1.4m, Scalable) -> nil
+    Band(Size = 1.4m) when scope.size.y >= 1.8m -> split(Y) "[Spot]+"
+    Band        -> nil
+    Spot(Size = 1.8m, Scalable) -> { RackAt: 1, DisplayAt: 1 }
+    RackAt      -> mesh(Kit.Rack, Fit = Center)
+    DisplayAt   -> mesh(Kit.Display, Fit = Center)
+}

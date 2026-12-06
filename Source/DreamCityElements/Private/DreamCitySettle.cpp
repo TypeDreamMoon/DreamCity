@@ -7,6 +7,7 @@
 #include "Async/ParallelFor.h"
 #include "DreamCityCeilings.h"
 #include "DreamCityCity.h"
+#include "DreamCityData.h"
 #include "DreamCityConnections.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityGrammarCodes.h"
@@ -1438,6 +1439,14 @@ namespace DreamCitySettlePrivate
 						Place.Zone.Add(FShape::Of(Base));
 					}
 					Own[Index] = FShape::Of(Base);
+					// What its slot says it takes, where it says: a tree its trunk, about its mesh's origin, placed as the mesh is.
+					if (Slot.Footprint.X >= 0.0 && Slot.Footprint.Y >= 0.0)
+					{
+						const FVector2D Half = Slot.Footprint * 0.5;
+						const FVector2D Taken[] = { FVector2D(Transform.TransformPosition(FVector(-Half.X, -Half.Y, 0.0))), FVector2D(Transform.TransformPosition(FVector(Half.X, -Half.Y, 0.0))),
+							FVector2D(Transform.TransformPosition(FVector(Half.X, Half.Y, 0.0))), FVector2D(Transform.TransformPosition(FVector(-Half.X, Half.Y, 0.0))) };
+						Own[Index] = Slot.Footprint.X <= 0.0 && Slot.Footprint.Y <= 0.0 ? TOptional<FShape>() : TOptional<FShape>(FShape::Of(Taken));
+					}
 				}
 				else
 				{
@@ -1445,7 +1454,7 @@ namespace DreamCitySettlePrivate
 					const FVector2D Where[] = { FVector2D(At) };
 					Own[Index] = FShape::Of(Where);
 				}
-				// A footprint given takes the place of the box, its middle the member's origin, turned as its scope was.
+				// A footprint given takes the place of the box or the slot's, its middle the member's origin, turned as its scope was.
 				if (Member.Said && Member.Said->Footprint.X >= 0.0 && Member.Said->Footprint.Y >= 0.0)
 				{
 					const FVector2D Size = Member.Said->Footprint;
@@ -2268,6 +2277,15 @@ FString FDreamCitySettleReport::Summary() const
 	{
 		Held += FString::Printf(TEXT("; %d left out, their places taken by what found no room else"), Taken);
 	}
+	if (!Carried.IsEmpty())
+	{
+		int32 InTheWay = 0;
+		for (const FDreamCitySettleCarried& Each : Carried)
+		{
+			InTheWay += Each.bDoor ? 1 : 0;
+		}
+		Held += FString::Printf(TEXT("; %d of the buildings' pieces to carry left out where they stood in the dressing, %d in a door's way"), Carried.Num() - InTheWay, InTheWay);
+	}
 	return FString::Printf(TEXT("Settled %d pieces of dressing by %s: %d kept where they were laid, %d moved, %d left out (%d in a zone, %d of them anchors, %d under what is over a street, %d too near another, %d over a limit, %d over a cap); %d anchors stand in a zone, kept%s"),
 		Pieces, *By, Kept, Moved, Left.Num(),
 		LeftFor(EDreamCitySettleReason::Zone), Anchors, LeftFor(EDreamCitySettleReason::Overhead), LeftFor(EDreamCitySettleReason::Apart), LeftFor(EDreamCitySettleReason::Limit),
@@ -2281,6 +2299,218 @@ namespace DreamCity
 	{
 		DreamCitySettlePrivate::FSettler Settler(Streets, Layout, Inputs, SlotOf);
 		return Settler.Run();
+	}
+
+	int32 SettleCarried(TArray<FDreamCityGrammarOutput>& Buildings, const TConstArrayView<FDreamCityId> Lots, const TConstArrayView<FDreamCityDressedStreet> Streets,
+		const TFunctionRef<const FDreamCityKitSlot*(int32 Building, FName Slot)> BuildingSlotOf, const TFunctionRef<const FDreamCityKitSlot*(FName Profile, FName Slot)> SlotOf,
+		FDreamCitySettleReport& Report)
+	{
+		using DreamCitySettlePrivate::FShape;
+		// A piece by the base of its slot's box, placed as it is, from its bottom to its top. Its base is the face square to
+		// whichever of its scope's axes stands up in the world -- Z in a street's profile, Y on a building's face, where Z runs
+		// out of it.
+		struct FStands
+		{
+			FShape Base;
+			double Bottom = 0.0;
+			double Top = 0.0;
+		};
+		const auto StandsOf = [](const FDreamCityKitSlot& Slot, const FTransform& Transform)
+		{
+			FStands Stands;
+			FVector Corners[8];
+			Stands.Bottom = TNumericLimits<double>::Max();
+			Stands.Top = -TNumericLimits<double>::Max();
+			for (int32 Corner = 0; Corner < 8; ++Corner)
+			{
+				const FVector Local((Corner & 1 ? Slot.Size.X : 0.0) - Slot.Pivot.X, (Corner & 2 ? Slot.Size.Y : 0.0) - Slot.Pivot.Y, (Corner & 4 ? Slot.Size.Z : 0.0) - Slot.Pivot.Z);
+				Corners[Corner] = Transform.TransformPosition(Local);
+				Stands.Bottom = FMath::Min(Stands.Bottom, Corners[Corner].Z);
+				Stands.Top = FMath::Max(Stands.Top, Corners[Corner].Z);
+			}
+			int32 Up = 2;
+			double Most = -1.0;
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				const double Rise = FMath::Abs(Transform.TransformVectorNoScale(FVector(Axis == 0 ? 1.0 : 0.0, Axis == 1 ? 1.0 : 0.0, Axis == 2 ? 1.0 : 0.0)).Z);
+				if (Rise > Most)
+				{
+					Most = Rise;
+					Up = Axis;
+				}
+			}
+			// The other two axes' bits, the corners round the base in turn.
+			const int32 A = Up == 0 ? 2 : 1;
+			const int32 B = Up == 2 ? 2 : 4;
+			const FVector2D Base[] = { FVector2D(Corners[0]), FVector2D(Corners[A]), FVector2D(Corners[A | B]), FVector2D(Corners[B]) };
+			Stands.Base = DreamCitySettlePrivate::Judged(FShape::Of(Base));
+			return Stands;
+		};
+		// The dressing as it stands, by the cells of plan its boxes reach.
+		constexpr double Cell = 400.0;
+		const auto CellsOf = [](const FBox2D& Box, TFunctionRef<void(const FIntPoint&)> Each)
+		{
+			for (int32 Y = FMath::FloorToInt32(Box.Min.Y / Cell); Y <= FMath::FloorToInt32(Box.Max.Y / Cell); ++Y)
+			{
+				for (int32 X = FMath::FloorToInt32(Box.Min.X / Cell); X <= FMath::FloorToInt32(Box.Max.X / Cell); ++X)
+				{
+					Each(FIntPoint(X, Y));
+				}
+			}
+		};
+		struct FDressing
+		{
+			FStands Stands;
+			FDreamCityId Id;
+			FName Slot;
+		};
+		TArray<FDressing> Dressing;
+		TMap<FIntPoint, TArray<int32>> Cells;
+		for (const FDreamCityDressedStreet& Street : Streets)
+		{
+			TSet<FDreamCityId> TakesNone;
+			for (const FDreamCityGrammarSettle& Said : Street.Output.Settles)
+			{
+				if (!Said.bPoint && (Said.Stage == EDreamCitySettleStage::Decal || (Said.Footprint.X == 0.0 && Said.Footprint.Y == 0.0)))
+				{
+					TakesNone.Add(Said.Of);
+				}
+			}
+			for (const FDreamCityGrammarInstance& Instance : Street.Output.Instances)
+			{
+				const FDreamCityKitSlot* Slot = SlotOf(Street.Profile, Instance.Slot);
+				if (!Slot || Slot->bDecal || TakesNone.Contains(Instance.Instance) || Slot->Size.X <= 0.0 || Slot->Size.Y <= 0.0)
+				{
+					continue;
+				}
+				const int32 Index = Dressing.Add({ StandsOf(*Slot, Instance.Transform), Instance.Instance, Instance.Slot });
+				CellsOf(Dressing[Index].Stands.Base.Box, [&Cells, Index](const FIntPoint& At) { Cells.FindOrAdd(At).Add(Index); });
+			}
+		}
+		// The doors and the entries the buildings marked, by the cells of plan their clearance reaches.
+		struct FDoorWay
+		{
+			FVector At;
+			FDreamCityId Id;
+			FName Tag;
+		};
+		TArray<FDoorWay> Doors;
+		TMap<FIntPoint, TArray<int32>> DoorCells;
+		for (const FDreamCityGrammarOutput& Output : Buildings)
+		{
+			for (const FDreamCityGrammarPoint& Point : Output.Points)
+			{
+				const bool bDoor = Point.Tags.Contains(DreamCity::PointTags::Door);
+				if (bDoor || Point.Tags.Contains(DreamCity::PointTags::Entry))
+				{
+					const int32 Index = Doors.Add({ Point.Transform.GetLocation(), Point.Instance, bDoor ? DreamCity::PointTags::Door : DreamCity::PointTags::Entry });
+					const FVector2D At(Doors[Index].At);
+					CellsOf(FBox2D(At - FVector2D(SettleDoorClear), At + FVector2D(SettleDoorClear)), [&DoorCells, Index](const FIntPoint& Cell) { DoorCells.FindOrAdd(Cell).Add(Index); });
+				}
+			}
+		}
+		// How far a point in plan lies from a base, 0 within it.
+		const auto Off = [](const FShape& Base, const FVector2D& Point)
+		{
+			if (Base.IsPoint())
+			{
+				return Base.Points.IsEmpty() ? TNumericLimits<double>::Max() : FVector2D::Distance(Base.Points[0], Point);
+			}
+			if (DreamCityGeometry::PointInRing(Point, Base.View()))
+			{
+				return 0.0;
+			}
+			double Least = TNumericLimits<double>::Max();
+			for (int32 Edge = 0; Edge < Base.Points.Num(); ++Edge)
+			{
+				const FVector2D From = Base.Points[Edge];
+				const FVector2D To = Base.Points[(Edge + 1) % Base.Points.Num()];
+				const FVector2D Along = To - From;
+				const double T = Along.SizeSquared() > 0.0 ? FMath::Clamp(FVector2D::DotProduct(Point - From, Along) / Along.SizeSquared(), 0.0, 1.0) : 0.0;
+				Least = FMath::Min(Least, FVector2D::Distance(From + Along * T, Point));
+			}
+			return Least;
+		};
+		int32 Count = 0;
+		for (int32 Building = 0; Building < Buildings.Num(); ++Building)
+		{
+			FDreamCityGrammarOutput& Output = Buildings[Building];
+			TSet<FDreamCityId> Gone;
+			TBitArray<> InstanceGone(false, Output.Instances.Num());
+			for (int32 Index = 0; Index < Output.Instances.Num(); ++Index)
+			{
+				const FDreamCityGrammarInstance& Instance = Output.Instances[Index];
+				const FDreamCityKitSlot* Slot = BuildingSlotOf(Building, Instance.Slot);
+				if (!Slot || !Slot->Interaction.Carry.bSaid)
+				{
+					continue;
+				}
+				const FStands Mine = StandsOf(*Slot, Instance.Transform);
+				int32 Stood = INDEX_NONE;
+				CellsOf(Mine.Base.Box, [&](const FIntPoint& At)
+				{
+					const TArray<int32>* There = Cells.Find(At);
+					for (int32 Each = 0; There && Each < There->Num(); ++Each)
+					{
+						const FDressing& Their = Dressing[(*There)[Each]];
+						const bool bHeight = Mine.Bottom < Their.Stands.Top - SettleTouch && Their.Stands.Bottom < Mine.Top - SettleTouch;
+						if (bHeight && (Stood == INDEX_NONE || (*There)[Each] < Stood) && DreamCitySettlePrivate::Meet(Mine.Base, Their.Stands.Base))
+						{
+							Stood = (*There)[Each];
+						}
+					}
+				});
+				// Else, a door's way: the nearest door or entry within SettleDoorClear of its base, as high as it stands give or take
+				// a storey.
+				int32 Way = INDEX_NONE;
+				double Nearest = SettleDoorClear;
+				if (Stood == INDEX_NONE)
+				{
+					CellsOf(Mine.Base.Box, [&](const FIntPoint& At)
+					{
+						const TArray<int32>* There = DoorCells.Find(At);
+						for (int32 Each = 0; There && Each < There->Num(); ++Each)
+						{
+							const FDoorWay& Door = Doors[(*There)[Each]];
+							const double Here = Off(Mine.Base, FVector2D(Door.At));
+							if (FMath::Abs(Door.At.Z - Mine.Bottom) < 300.0 && (Here < Nearest || (Here == Nearest && Way != INDEX_NONE && (*There)[Each] < Way)))
+							{
+								Nearest = Here;
+								Way = (*There)[Each];
+							}
+						}
+					});
+				}
+				if (Stood == INDEX_NONE && Way == INDEX_NONE)
+				{
+					continue;
+				}
+				InstanceGone[Index] = true;
+				Gone.Add(Instance.Instance);
+				FDreamCitySettleCarried& Said = Report.Carried.AddDefaulted_GetRef();
+				Said.Lot = Lots.IsValidIndex(Building) ? Lots[Building] : FDreamCityId();
+				Said.Id = Instance.Instance;
+				Said.At = Instance.Transform.GetLocation();
+				Said.Other = Stood != INDEX_NONE ? Dressing[Stood].Id : Doors[Way].Id;
+				Said.OtherSlot = Stood != INDEX_NONE ? Dressing[Stood].Slot : Doors[Way].Tag;
+				Said.bDoor = Stood == INDEX_NONE;
+				++Count;
+			}
+			if (Gone.IsEmpty())
+			{
+				continue;
+			}
+			// What its rule said for settling it goes with it.
+			Output.Settles.RemoveAll([&Gone](const FDreamCityGrammarSettle& Settle) { return !Settle.bPoint && Gone.Contains(Settle.Of); });
+			for (int32 Index = InstanceGone.Num() - 1; Index >= 0; --Index)
+			{
+				if (InstanceGone[Index])
+				{
+					Output.Instances.RemoveAt(Index);
+				}
+			}
+		}
+		return Count;
 	}
 
 	TArray<TArray<FVector2D>> SettleZoneGround(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityDressedStreet> Streets, const FDreamCitySettleZoneRule& Zone,

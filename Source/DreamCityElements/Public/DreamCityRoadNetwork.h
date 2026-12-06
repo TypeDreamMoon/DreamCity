@@ -57,6 +57,10 @@ struct DREAMCITYELEMENTS_API FDreamCityParentEdge
 	UPROPERTY()
 	FString Title;
 
+	/** Title is its street's name, written on once the streets were named (DreamCity::StreetNames::TitleParents), not drawn so:
+	 *  naming the streets again names it as if it had none. Only while a city is built; not kept. */
+	bool bTitleNamed = false;
+
 	/** It is a roundabout's ring (FDreamCityRoad::bRoundabout). */
 	UPROPERTY()
 	bool bRoundabout = false;

@@ -101,12 +101,11 @@ profile Lived(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     LeftBenches when road.length > 20m -> split(Y) "[Rest, LeftBench]*[Rest]"
     LeftBenches -> nil
     Rest(Size = 14m, Scalable) -> nil
-    RightBench(Size = Kit.Bench.Size.y) -> RightBenchMesh RightSeat
-    LeftBench(Size = Kit.Bench.Size.y)  -> LeftBenchMesh LeftSeat
+    RightBench(Size = Kit.Bench.Size.y) -> RightBenchMesh
+    LeftBench(Size = Kit.Bench.Size.y)  -> LeftBenchMesh
+    // Each sat on as the street kit's Bench says: three seats along it, facing the road, and lain on whole.
     RightBenchMesh -> mesh(Kit.Bench, Fit = None, Place = 1)
     LeftBenchMesh  -> mesh(Kit.Bench, Fit = None, Place = 0, Mirror = true)
-    RightSeat -> point("seat", Place = 1, Offset = (-35cm, 0, 0), Facing = (1, 0, 0))
-    LeftSeat  -> point("seat", Place = 0, Offset = (35cm, 0, 0), Facing = (-1, 0, 0))
 
     // A cover every 24 m on the paving's 50 cm courses, measured along the whole road.
     Covers when road.length > 2.5m - (road.u - floor(road.u / 50cm) * 50cm) + 1m -> split(Y, Fit = Start) "[CoverLead][Cover, CoverRun]*[Over]"
@@ -144,10 +143,16 @@ grammar Walkup(Kit = "@dreamcity/kits/Tower")
     // Its back, built to the lot's rear line -- against the back of the walk-up behind it or onto the block's inside: a plain
     // wall, as high as the parapet, that no one sees but over a lower neighbour's roof.
     Blank -> poly(Material = "/DreamCity/Kits/Materials/MI_Wall")
+    GapWall(Size = 50cm, Scalable) -> poly(Material = "/DreamCity/Kits/Materials/MI_Wall")
+    Downpipe(Size = Kit.Downpipe.Size.x) -> GapWall DownpipeMesh
+    DownpipeMesh -> mesh(Kit.Downpipe, Fit = Stretch)
 
     // Its bays and pilasters, the cornice over them: from four storeys up, as many as the walk-up has.
     FineFront when scope.elevation > 50cm || scope.size.y < 16.5m -> Wall
     FineFront -> split(Y) "[L00][L02][L06]*[L10][L20]"
+    // A side along a gap between lots is the walk-up's own, blind, with a downpipe at each end.
+    Wall when edge.gap && scope.size.x >= 1m -> split(X) "[Downpipe][GapWall][Downpipe]"
+    Wall when edge.gap -> GapWall
     Wall when scope.elevation > 50cm && scope.size.y < 4.8m -> mesh(Kit.L06_Window_01, Fit = Tile)
     Wall when scope.elevation > 50cm -> split(Y) "[L06]*[L20]"
     Wall -> split(Y) "[L00][L06]*[L20]"
@@ -193,7 +198,8 @@ grammar WornSquare(Kit = "@dreamcity/kits/Street")
     Planted -> offset(-4m) scatter(Spacing = 9m, Margin = 1m) Planting
     Planting -> { Tree: 2, Seat: 1 }
     Tree -> mesh(Kit.Tree, Fit = Center, Grime = 0)
-    Seat -> rotate(Z, floor(0 .. 4) * 90deg) mesh(Kit.Bench, Fit = Center)
+    // A bench of the square looks out over it.
+    Seat -> rotate(Z, floor(0 .. 4) * 90deg) mesh(Kit.Bench, Fit = Center, Tags = "view")
 
     Ground -> Dropped Spilt
     Dropped -> scatter(Spacing = 40cm, Density = 0.45 * (1 - field.Upkeep) + 0.3 * season.Autumn, Margin = 50cm) Litter

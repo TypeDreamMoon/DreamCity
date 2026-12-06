@@ -60,6 +60,26 @@ city Terraced(Seed = 7)
 }
 )DCG");
 
+	/** Every seat of a city's -- kept with how its pieces are used -- where it stands, and the lot its item is on. */
+	TArray<TPair<FVector, FDreamCityId>> SeatsOf(const UDreamCityData& Data)
+	{
+		TArray<TPair<FVector, FDreamCityId>> Seats;
+		TArray<FDreamCitySpot> Spots;
+		for (int32 Item = 0; Item < Data.Interaction.Items.Num(); ++Item)
+		{
+			Spots.Reset();
+			DreamCity::Interaction::SpotsOf(Data.Interaction, Item, Spots);
+			for (const FDreamCitySpot& Spot : Spots)
+			{
+				if (Spot.Kind == DreamCity::Interaction::Seat)
+				{
+					Seats.Emplace(Spot.Transform.GetLocation(), Data.Interaction.Items.Owners[Item]);
+				}
+			}
+		}
+		return Seats;
+	}
+
 	/** A grammar for open ground that lays a box just inside each side of the ground's box, and paves it. */
 	const TCHAR* const Rims = TEXT(R"DCG(
 grammar Rims(Kit = "@dreamcity/kits/Box")
@@ -316,15 +336,16 @@ bool FDreamCityOpenDressTest::RunTest(const FString& Parameters)
 		DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
 		int32 Seats = 0;
 		int32 OffLevel = 0;
-		for (const FDreamCityPoint& Point : Data->Points)
+		for (const TPair<FVector, FDreamCityId>& Seat : SeatsOf(*Data))
 		{
-			const FDreamCityParkTerrace* Terrace = Cut.Terraces.FindByPredicate([&Point](const FDreamCityParkTerrace& Each) { return Each.Id == Point.Lot; });
-			if (Point.HasTag(TEXT("seat")) && Terrace)
+			const FDreamCityParkTerrace* Terrace = Cut.Terraces.FindByPredicate([&Seat](const FDreamCityParkTerrace& Each) { return Each.Id == Seat.Value; });
+			if (Terrace)
 			{
 				++Seats;
-				OffLevel += FMath::IsNearlyEqual(Point.Location.Z, Terrace->Z, 1.0) ? 0 : 1;
+				OffLevel += FMath::IsNearlyEqual(Seat.Key.Z, Terrace->Z, 1.0) ? 0 : 1;
 			}
 		}
+		TestTrue(TEXT("there are terraces to sit on"), Cut.Terraces.Num() > 0);
 		// A seat where the grammar puts it -- the middle of a terrace's box -- and not where that lies off the terrace.
 		TestTrue(FString::Printf(TEXT("a seat on each terrace whose middle lies on it (%d of %d)"), Seats, Cut.Terraces.Num()), Seats * 4 >= Cut.Terraces.Num() * 3 && Seats <= Cut.Terraces.Num());
 		TestEqual(TEXT("each at its terrace's height"), OffLevel, 0);
@@ -359,18 +380,15 @@ bool FDreamCityOpenDressTest::RunTest(const FString& Parameters)
 		int32 Seats = 0;
 		int32 Astray = 0;
 		const FDreamCityFittedGround Ground(Built.Layout);
-		for (const FDreamCityPoint& Point : Data->Points)
+		for (const TPair<FVector, FDreamCityId>& Seat : SeatsOf(*Data))
 		{
-			if (!Point.HasTag(TEXT("seat")))
-			{
-				continue;
-			}
+			const FVector& Location = Seat.Key;
 			++Seats;
-			const int32 Block = Built.Layout.Blocks.IndexOfByPredicate([&Point](const FDreamCityBlock& Each)
+			const int32 Block = Built.Layout.Blocks.IndexOfByPredicate([&Location](const FDreamCityBlock& Each)
 			{
-				return Each.Shape.ContainsByPredicate([&Point](const FDreamCityArea& Area) { return InRing(FVector2D(Point.Location), Area.Outer.Points); });
+				return Each.Shape.ContainsByPredicate([&Location](const FDreamCityArea& Area) { return InRing(FVector2D(Location), Area.Outer.Points); });
 			});
-			Astray += FMath::IsNearlyEqual(Point.Location.Z, DreamCity::OpenGroundHeight(Built.Layout, Ground, Block, FVector2D(Point.Location)), 1.0) ? 0 : 1;
+			Astray += FMath::IsNearlyEqual(Location.Z, DreamCity::OpenGroundHeight(Built.Layout, Ground, Block, FVector2D(Location)), 1.0) ? 0 : 1;
 		}
 		TestTrue(FString::Printf(TEXT("a seat on the plazas whose middles lie on them (%d of %d)"), Seats, Built.Layout.Plazas.Num()), Seats >= 1 && Seats <= Built.Layout.Plazas.Num());
 		TestEqual(TEXT("each at its plaza's height"), Astray, 0);

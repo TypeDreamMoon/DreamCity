@@ -19,9 +19,13 @@ public class DreamCityCrowd : ModuleRules
 			"DreamCityCore",
 			"DreamCityElements",
 			"DreamCityAgents",
+			// The points people sit on, lean on and stand at, held in the one table of the world's.
+			"DreamCityInteraction",
 			"StateTreeModule",
 			"PropertyBindingUtils",
 			"DreamCityTraffic",
+			// A stimulus's tag, in what a behaviour is asked of one.
+			"GameplayTags",
 		});
 
 		// The way back to the walkways from off them, over the world's navigation mesh.

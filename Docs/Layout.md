@@ -183,6 +183,7 @@ recipe does; the sidecar's `parent` is the thing an identity belongs to, recorde
 | Yard | `lot(lot, "yard", cell, k)`, `lot(lot, "yard", "whole")` | laid once the buildings have grown (`City.md`, Yards): the cell round its building, k along it |
 | Way out's ground | `lot(point, "way")` | the point its building's grammar marked; k appended for a second piece |
 | Block's open land | `lot(face, "open land", k)` | k by centroid quantised to 1 m: position-anchored |
+| Street | `street(anchor)` | the parent edge the street is known by: its road drawn by hand, else the smallest of its fill's parent edges ([Named streets](#named-streets)) |
 
 Identities shared by two things are an error, `DCT5103`, with both recipes: a road copied with its source GUID is
 the usual cause. Lot seeds are `SeedFor(SeedRoot(city, seed), lot)`; nothing else in the layout reads the seed.
@@ -225,6 +226,36 @@ its line buffered once, out to its bank, so its rounded end is the same however 
 offset again by the bank turned each step of the round into a corner of its own, which moved the shore's straight side,
 and the junctions of the roads crossing it, by centimetres.
 
+### Named streets
+
+A name belongs to a street, not to a road: `FDreamCityLayout::NamedStreets`, made from the network once everything else is
+laid out and read by nothing in the layout but the doors' addresses (`DreamCity::NamedStreets::Chain`,
+`DreamCityNamedStreets.h`; City.md, Addresses).
+
+- A road drawn by hand is a street of its own, however many districts it crosses, and so is a closed road a fill laid.
+- The roads the fills laid run on into one another where they meet end to end at a junction: the two of one class, each the
+  straightest way on for the other, turning no more than 30 degrees; of two ways on as straight, the one of the smaller parent
+  edge. A grid's line across its blocks is one street, across the road between them too; a fill's road going on from the end
+  of one drawn by hand is a street of its own.
+- A street starts at whichever of its ends is nearer the city's origin -- or the point its city numbers its streets from,
+  `AddressFrom` -- a closed one at its anchor's start, and lists its parent edges in order from there, with the way it runs
+  along each. Which end it starts at changes no identity; its doors are numbered from there.
+
+A street's identity is its anchor's: `street(the parent edge)` of its road drawn by hand, else of the smallest of its parent
+edges. Moving a road or reshaping it, adding a dead end or another street, keeps every street
+(`DreamCity.NamedStreets.MovingADrawnRoadOrAddingADeadEndKeepsEveryStreetsIdentity`); a road cutting a block in two lays its
+fill again, and the streets laid there may be new. Nudged by its last bits or a tenth of a millimetre, a layout keeps every
+street and its parent edges (`DreamCity.Layout.Perturbation.*`, `DreamCity.City.Perturbation.*`). Chaining changes nothing of
+what it reads: the lots, roads, nodes and blocks of the library's cities and the test town are what they were
+(`DreamCity.NamedStreets.ChainingChangesNoIdentityOfTheLayout`, which a change meaning to move them updates in the same
+commit, saying why).
+
+The layout names no street. A project's build names them once it is laid out, from what the city writes and its names
+tables (City.md, Streets and names); a road drawn by hand with a `Title` is named so, whether or not the city names a table.
+Names are values: nudged, the island keeps every street's name too (`DreamCity.City.Perturbation.*`, its streets named from
+a table of the test's own). So are its doors' addresses, made once its doors meet their streets (City.md, Addresses): nudged
+by its last bits it keeps every one, and by a tenth of a millimetre all but the few beside a lot come or gone.
+
 ## Lots
 
 The buildable land of a block is the block less every road surface reaching into it. With shaped streets (the
@@ -259,8 +290,25 @@ Every block may have rules of its own: `SubdivideBlocks` and `BuildLayout` take 
 chooses by district.
 
 Each lot draws its frontage, wide roll and cut angle, in that order, from a stream seeded by its own identity
-alone, so neither the city seed nor any other lot moves it. A stretch's last lot takes what is left when less
-than half a minimum frontage would remain. Where another street lies across less than two lots deep and the
+alone, so neither the city seed nor any other lot moves it. A stretch runs only as far as the land behind it is
+`MinWidth` deep: where the land grows thinner on to an end of it -- a street opposite coming within `MinWidth` of the
+frontage, as a loop lane's turn can, or a tip of the land sharper than `MinCorner` -- that end is drawn in to where the land
+is still that deep, and the lot there ends square on it; within a corner of the land `MinCorner` or wider the land is thin
+by the corner alone, and the corner lot takes it. A lot run on into such land ends in a tail no building fills, and its
+depth, taken in the middle of its frontage, is taken where the street opposite is near
+(`DreamCity.Lots.ALotRunsAlongItsStreetOnlyWhereTheLandBehindItIsDeepEnoughToBuildOn`). A stretch with no land that deep
+behind it anywhere is cut as it is. A stretch's last lot takes what is left when less
+than half a minimum frontage would remain. A cut between two lots that would land, short of its depth, on land a lot
+already took -- or on the buildable land's edge -- within `Notch` of a corner of it that turns by 5 degrees or more, is
+turned onto that corner, by 15 degrees at most and where it reaches that corner before anything else of that land: the two
+cuts meet at one point, and leave no short wall between two corners where three lots meet, which tidying could never fold
+(`DreamCity.Lots.Quality.NoMoreShortStepsAreLeftBetweenLotsThanToday`). The next lot starts along the turned cut; no lot's
+frontage or draw changes. It is not turned where that would make a corner either side of it there sharper than `MinCorner`
+(or than the cut as drawn makes), make this lot or the next one thinner while it is within a metre of `MinWidth`, or take a
+lot away or make one, of the two: lots are counted along their street, and one more or less would name every lot after it
+otherwise. A cut that would land sharper than `MinCorner` -- leaving a tip that tidying cuts off across and leaves open
+between the lots -- turns, by the same rules, to land at `MinCorner`, or onto such a corner where the corners it makes there
+are no sharper than `MinCorner`, whichever turns it less; one it cannot turn so far is left to tidying. Where another street lies across less than two lots deep and the
 land between is unclaimed, a lot takes half of it, so lots on opposite streets meet back to back; land backing
 onto the boundary or open ground is taken whole. What no frontage reaches, less its arms narrower than `MinWidth`
 -- such as the strip a building drawn by hand leaves between its front and the street -- which stay open ground,
@@ -287,19 +335,34 @@ nothing open. A raised road or rail line whose class passes through buildings ke
 in are cut, at that ground, into the pieces of their buildings beside it and under it (`City.md`, Ways through buildings),
 each piece under it frozen against tidying. What is left of the
 block once the shaped streets and the lots are taken -- a stretch too short for a lot, a piece a dead end cut off, a
-corner -- joins the lot it shares the most boundary with when that lot stays at least 85% of its convex hull, and
-stays open ground otherwise; the lot keeps its identity.
+corner -- joins the lot it shares the most boundary with when that lot stays at least 85% of its convex hull; the lot
+keeps its identity. One with a lot across every edge that no lot takes so is shared among them: each lot round it, the
+one sharing the most first, takes its own column of it -- cut off along the two edges of the lot that leave its boundary
+with the scrap, carried on across it -- where the lot's shape is no worse for it (as for a hairline, below); a piece left
+between two lots that meet at a corner of it without a boundary between them is cut across that corner's bisector, each
+part to a lot beside it. A strip left between the backs of two rows of lots goes so to the lots behind which it lies
+(`DreamCity.Lots.AStripLeftBetweenTwoRowsOfLotsGoesToTheLotsBehindWhichItLies`). What no lot takes stays open ground.
 
 Once the lots are cut and carved, they and the land among them no lot holds are one mesh (`FDreamCityLotMesh`): every
 corner once, every boundary once, corners closer than a centimetre one corner, and a corner that near another's edge on it
 -- lots grown each its own way into the land behind them can meet a hair apart. From then on nothing is done to one lot
 alone: what joins a scrap or a sliver to a lot, straightens a boundary or trims a tip changes the mesh, so whatever lies on
-either side changes with it, and the lots meet edge to edge, to the last bit, with no slit between them. A lot's neighbour
+either side changes with it, and the lots meet edge to edge, to the last bit, with no slit between them. A ring that the
+mesh makes come by a corner twice -- two of its corners a centimetre apart made one -- keeps its larger loop; another, under a
+quarter of a square metre with a lot across every edge, is a hairline, no land anyone cut, and it joins a lot beside it, the
+one it shares the most boundary with first, however little, whose shape is no worse for it: as near its convex hull as a
+scrap's lot keeps, or as it was; no corner sharper than `MinCorner`, or than its own sharpest; no notch or step it did not have,
+edge by edge (`DreamCity.Lots.Quality.AHairlineOfLandBetweenLotsGoesToALotBesideIt`). A lot's neighbour
 across an edge is the region of the mesh across it. The land no lot holds once they are finished is kept as the mesh has
 it (`FDreamCityLayout::OpenLand`, each block's from its westmost corner): a ring each, and across each of its edges what a
-lot's edge there would face -- a lot, a street, open public ground, or nothing. It changes nothing of the lots; the yards
-are laid on it, with the yard grammar zoning chose for its block (`FDreamCityOpenLand::Yard`; `City.md`, Yards), and the asset
-does not keep it. Nor does it keep each block inside its street lines (`FDreamCityLayout::BlockLand`): the block's land less
+lot's edge there would face -- a lot, a street, open public ground, or nothing. Land too small or too narrow for a lot or a
+yard is a gap between lots (`FDreamCityOpenLand::Why`, `EDreamCityOpenLandWhy::Gap`): with lots all round it, under 20 m² or
+2 m across somewhere; or under 2 m across with two lots or more along six tenths of its edges at least, open at an end -- the
+gap between two houses onto their street. Each lot's edge along a gap is tagged `gap` (`DreamCity::LotEdgeTags::Gap`), so
+its building builds a blind wall of its own there (`edge.gap`; Grammar.md), and the yards dress the gap as one (`City.md`,
+Yards) (`DreamCity.Lots.AGapLeftBetweenLotsIsMarkedOnTheLandAndOnTheLotsBesideIt`). Marking them moves no lot and changes no
+identity. It changes nothing of the lots; the yards are laid on it, with the yard grammar zoning chose for its block
+(`FDreamCityOpenLand::Yard`; `City.md`, Yards), and the asset does not keep it. Nor does it keep each block inside its street lines (`FDreamCityLayout::BlockLand`): the block's land less
 what its streets and dead ends, and their junctions, pave and walk on as they are shaped -- what the mesh was built from, before
 anything was kept out of it -- less the footprints of the landmarks standing in it, where the open public ground in the
 block is dressed (`City.md`, Dressing open ground).

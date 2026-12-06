@@ -1,0 +1,13 @@
+{
+    Parameters = { int Lanes = 60; }
+
+    State Root {
+        -> Root
+        State Sweeping {
+            if (Hour(4, 7) or Hour(22, 24)) and not Swept(Params.Lanes)
+            do Drive(MaxSpeed = 10, Side = 40, KerbLane = true), TurnRule(Sweep), Beacon(), Wait(60)
+        }
+        State Back { do DriveTo("Industry", true)  -> Gone }
+        State Gone { do Leave() }
+    }
+}

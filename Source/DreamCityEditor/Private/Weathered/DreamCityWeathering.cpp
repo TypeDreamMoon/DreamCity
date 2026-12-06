@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "DreamCityLog.h"
+#include "DreamCityTrails.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "MaterialEditingLibrary.h"
@@ -60,6 +61,17 @@ namespace DreamCityWeatheringPrivate
 		{ TEXT("LitterTint"), true, 1.0f },
 		{ TEXT("LitterRoughness"), false, 0.85f },
 		{ TEXT("Gutter"), false, 0.0f },
+	};
+
+	/** The trodden bend's inputs a plant's copy takes as parameters of the same names, and what each is unless set: grass's,
+	 *  a shrub's instance setting its own. */
+	const FSeasonInput BendInputs[] = {
+		{ TEXT("BendMax"), false, 60.0f },
+		{ TEXT("Flatten"), false, 0.3f },
+		{ TEXT("ReboundTime"), false, 4.0f },
+		{ TEXT("Overshoot"), false, 0.1f },
+		{ TEXT("BendSteps"), false, 0.0f },
+		{ TEXT("BendHeight"), false, 150.0f },
 	};
 
 	const TCHAR* SuffixOf(const DreamCity::Weathering::ECopy Kind)
@@ -194,6 +206,12 @@ namespace DreamCity::Weathering
 				UE_LOG(LogDreamCity, Error, TEXT("%s does not load: the plugin's content is older than the season's function"), SeasonPath);
 				return false;
 			}
+			Bend = LoadObject<UMaterialFunction>(nullptr, DreamCity::Trails::BendFunctionPath);
+			if (!Bend)
+			{
+				UE_LOG(LogDreamCity, Error, TEXT("%s does not load: the plugin's content is older than the trodden bend's function"), DreamCity::Trails::BendFunctionPath);
+				return false;
+			}
 		}
 		return true;
 	}
@@ -292,6 +310,22 @@ namespace DreamCity::Weathering
 			for (const FSeasonInput& Input : bPlant ? TConstArrayView<FSeasonInput>(SeasonInputs) : TConstArrayView<FSeasonInput>(GroundInputs))
 			{
 				FeedParameter(Copy, Seasoning, Input);
+			}
+			// A plant's: bent over where something treads (MF_DreamCityTrailBend), after what offsets it already -- its wind.
+			if (bPlant && Bend)
+			{
+				UMaterialExpressionMaterialFunctionCall* Bending = CastChecked<UMaterialExpressionMaterialFunctionCall>(
+					UMaterialEditingLibrary::CreateMaterialExpression(Copy, UMaterialExpressionMaterialFunctionCall::StaticClass()));
+				Bending->SetMaterialFunction(Bend);
+				if (Data->WorldPositionOffset.Expression)
+				{
+					Feed(Bending, TEXT("Offset"), Data->WorldPositionOffset);
+				}
+				for (const FSeasonInput& Input : BendInputs)
+				{
+					FeedParameter(Copy, Bending, Input);
+				}
+				Take(Data->WorldPositionOffset, Bending, TEXT("WorldPositionOffset"));
 			}
 			Colour = OutputOf(Seasoning, TEXT("BaseColor"));
 			Rough = OutputOf(Seasoning, TEXT("Roughness"));

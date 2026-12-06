@@ -110,12 +110,15 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityOperatorsGoldenTest, "DreamCity.Gramm
 
 bool FDreamCityOperatorsGoldenTest::RunTest(const FString& Parameters)
 {
-	// The grammar the golden pins down uses every operator, tail, terminal, mesh fit and fit-string element there is:
-	// one added to the language fails here until Operators.dcg uses it too.
+	// The grammar the golden pins down uses every operator, tail, terminal, mesh fit and fit-string element there is -- with
+	// the room grammar beside it, what a room grammar alone says: one added to the language fails here until Operators.dcg
+	// uses it too.
 	FString Source;
 	FDreamCityGrammarIR Grammar;
+	FDreamCityGrammarIR RoomGrammar;
 	const FDreamCityKit Kit = OperatorsKit();
-	if (!LoadSource(*this, TEXT("Operators.dcg"), Source) || !CompileGrammar(*this, Source, TEXT("Operators"), Grammar, &Kit))
+	if (!LoadSource(*this, TEXT("Operators.dcg"), Source) || !CompileGrammar(*this, Source, TEXT("Operators"), Grammar, &Kit)
+		|| !CompileGrammar(*this, Source, TEXT("OperatorsRoom"), RoomGrammar, &Kit))
 	{
 		return false;
 	}
@@ -126,6 +129,14 @@ bool FDreamCityOperatorsGoldenTest::RunTest(const FString& Parameters)
 	TSet<EDreamCityFitNodeKind> Nodes;
 	TSet<EDreamCityFitRepeat> Repeats;
 	bool bFitGiven = false;
+	for (const FDreamCityGrammarRule& Rule : RoomGrammar.Rules)
+	{
+		for (const FDreamCityGrammarOp& Op : Rule.Ops)
+		{
+			Ops.Add(Op.Kind);
+		}
+		Tails.Add(Rule.Tail);
+	}
 	for (const FDreamCityGrammarRule& Rule : Grammar.Rules)
 	{
 		for (const FDreamCityGrammarOp& Op : Rule.Ops)

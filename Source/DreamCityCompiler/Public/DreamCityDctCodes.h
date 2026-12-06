@@ -94,4 +94,60 @@ namespace DreamCity::DctCodes
 
 	// Settling the dressing.
 	inline const TCHAR* const Settled = TEXT("DCT9001");
+
+	// Streets and names (City.md, Streets and names).
+	/** A city's or a district's Names names no names table its imports hold, or a district, a landmark or a wall names one as
+	 *  its grammar. */
+	inline const TCHAR* const NamesNotFound = TEXT("DCT4000");
+	/** A street the city's streets block names that the city does not have: the name stays in the file, given to nothing
+	 *  (warning). */
+	inline const TCHAR* const PinnedStreetGone = TEXT("DCT4001");
+	/** A street the streets block names twice: the first is kept. */
+	inline const TCHAR* const StreetPinnedTwice = TEXT("DCT4002");
+	/** The stems of a names table ran out for a format: the streets past them are told apart by {seq}, said once with how many
+	 *  (info). */
+	inline const TCHAR* const StemsRanOut = TEXT("DCT4003");
+	/** A street of the streets block giving both Name and Stem, or neither, or a Stem the names table its street is named from
+	 *  does not have. */
+	inline const TCHAR* const StreetPinWrong = TEXT("DCT4004");
+	/** A format of a names table a city or a district names its streets from is for a class of road the city does not declare:
+	 *  it names no street (warning). */
+	inline const TCHAR* const NamesClassUnknown = TEXT("DCT4005");
+	/** Four doors or more on one side of a street share a number (City.md, Addresses): its numbering's Step may be too wide for
+	 *  the doors along it. Said once for each street, of its most crowded number (warning). */
+	inline const TCHAR* const NumbersCrowded = TEXT("DCT4006");
+	/** AddressFrom given as anything but a point of two lengths, or in a district: the city's alone (City.md, Addresses). */
+	inline const TCHAR* const AddressFromWrong = TEXT("DCT4007");
+	/** Characters of the city's door plates its atlas of plates has no room for (DreamCity::Words::MostPlateGlyphs): the plates
+	 *  with them are written as triangles. Said once, naming them (warning). */
+	inline const TCHAR* const PlatesLeft = TEXT("DCT4008");
+	/** Shops whose buildings' grammars mark no room with interior() (City.md, Rooms): each one's room is cut from its building's
+	 *  footprint, as high as a shop's front. Said once, counting them, for a project to mark its grammars (info). */
+	inline const TCHAR* const RoomsGuessed = TEXT("DCT4009");
+
+	// The city's life (Life.md).
+	/** A life block, or a routine in it, holds what it does not take. */
+	inline const TCHAR* const LifeUnknown = TEXT("DCT3000");
+	/** Hours written wrong: not a range of hours, more than two spans, or opening and shutting at once. */
+	inline const TCHAR* const LifeHours = TEXT("DCT3001");
+	/** Hours for a category no brand of the city's sells: no shop keeps them (warning). */
+	inline const TCHAR* const LifeHoursUnsold = TEXT("DCT3002");
+	/** The routines' shares do not come to 100%: they are taken as parts of the whole (warning). */
+	inline const TCHAR* const LifeShares = TEXT("DCT3003");
+	/** A routine's day has hours no stretch of it covers, taken as at home, or stretches over each other, the later taken
+	 *  (warning). */
+	inline const TCHAR* const LifeDay = TEXT("DCT3004");
+	/** No such activity. */
+	inline const TCHAR* const LifeActivity = TEXT("DCT3005");
+	/** A Jitter outside 0 to 120 minutes, brought within (warning). */
+	inline const TCHAR* const LifeJitter = TEXT("DCT3007");
+	/** A category, routine or use given twice: the later taken (warning). */
+	inline const TCHAR* const LifeTwice = TEXT("DCT3008");
+	/** A district's Routines names a routine neither the city nor the library has. */
+	inline const TCHAR* const LifeNoRoutine = TEXT("DCT3009");
+	/** Parking written wrong: a use and its share of spots taken by day and by night. */
+	inline const TCHAR* const LifeParking = TEXT("DCT3010");
+	/** A shop's staff routine with stretches of its own: staff keep their shop's hours (warning). */
+	inline const TCHAR* const LifeStaff = TEXT("DCT3011");
+	inline const TCHAR* const LifeShownNoShop = TEXT("DCT3013");
 }

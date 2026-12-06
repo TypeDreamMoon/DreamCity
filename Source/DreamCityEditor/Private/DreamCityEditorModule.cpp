@@ -3,11 +3,11 @@
 #include "DreamCityActor.h"
 #include "DreamCityBehaviourChecks.h"
 #include "DreamCityCellBake.h"
-#include "DreamCityFarCellsBuild.h"
 #include "DreamCityHandEditsTab.h"
 #include "DreamCityIdentityTools.h"
 #include "DreamCityLandscapeWrite.h"
 #include "DreamCityLevelWatch.h"
+#include "DreamCityNavigationBuilder.h"
 #include "DreamCityPanel.h"
 #include "DreamCityPlotClaims.h"
 #include "DreamCityPlotDetails.h"
@@ -15,6 +15,7 @@
 #include "DreamCityReevaluation.h"
 #include "DreamCitySeamsReport.h"
 #include "DreamCitySmallRoads.h"
+#include "DreamCitySpotVisualizer.h"
 #include "DreamCityStaleSources.h"
 #include "DreamCityStationHandles.h"
 #include "DreamCityWorldCompile.h"
@@ -46,7 +47,7 @@ public:
 		ADreamCityActor::BakeHandler = [](ADreamCityActor& Actor) { DreamCityEditor::BakeActor(Actor); };
 		ADreamCityActor::LandscapeHandler = [](ADreamCityActor& Actor) { DreamCityEditor::WriteActorToLandscape(Actor); };
 		ADreamCityActor::SeamsHandler = [](ADreamCityActor& Actor) { DreamCityEditor::ReportSeams(Actor); };
-		ADreamCityActor::FarCellsHandler = [](ADreamCityActor& Actor) { DreamCityEditor::BuildFarCells(Actor); };
+		ADreamCityActor::NavigationHandler = [](ADreamCityActor& Actor) { DreamCityEditor::Navigation::BuildFromEditor(Actor); };
 		ADreamCityActor::LetGoRoadsHandler = [](ADreamCityActor& Actor) { DreamCityEditor::LetKeptSmallRoadsGo(Actor); };
 		// A city whose preview is off is baked into cells: those are what it is made again into. Following a change, it
 		// is made quietly: no progress shown, nothing to the message log, every frame of a drag.
@@ -83,12 +84,14 @@ public:
 			DreamCityEditor::RegisterLevelWatch();
 			DreamCityEditor::RegisterPlotClaims();
 			DreamCityEditor::RegisterStationHandles();
+			DreamCityEditor::RegisterSpotVisualizer();
 		}
 	}
 
 	virtual void ShutdownModule() override
 	{
 		DreamCityEditor::UnregisterStationHandles();
+		DreamCityEditor::UnregisterSpotVisualizer();
 		DreamCityEditor::UnregisterWeatheredMenu();
 		DreamCityEditor::UnregisterVehicleMenu();
 		DreamCityEditor::UnregisterPlotClaims();
@@ -102,7 +105,7 @@ public:
 		ADreamCityActor::BakeHandler = nullptr;
 		ADreamCityActor::LandscapeHandler = nullptr;
 		ADreamCityActor::SeamsHandler = nullptr;
-		ADreamCityActor::FarCellsHandler = nullptr;
+		ADreamCityActor::NavigationHandler = nullptr;
 		ADreamCityActor::LetGoRoadsHandler = nullptr;
 		DreamCity::Reevaluation::SetHandler(nullptr);
 		DreamCityEditor::UnregisterPreviewGuard();

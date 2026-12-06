@@ -81,8 +81,13 @@ struct FDreamCityDensity
 /** A place of the city's people and vehicles go to (FDreamCityPoint), as they find their way to it. */
 struct FDreamCityPlace
 {
-	/** Its point in the asset (UDreamCityData::Points). */
+	/** Its point in the asset (UDreamCityData::Points); INDEX_NONE for a point of a piece that is used, or one marked to be. */
 	int32 Point = INDEX_NONE;
+
+	/** A point someone uses (UDreamCityData::Interaction): its item, and which of the item's points (DreamCity::Interaction::
+	 *  SpotsOf); INDEX_NONE for any other place. */
+	int32 Item = INDEX_NONE;
+	int32 Spot = INDEX_NONE;
 
 	FVector Location = FVector::ZeroVector;
 
@@ -193,6 +198,15 @@ public:
 	int32 Choose(TConstArrayView<int32> Candidates, const FVector& From, FDreamCityRandom& Random, bool bByRoad, double MinDistance, double MaxDistance,
 		int32 Nearest = 8) const;
 
+	/** As Choose draws, of places PlaceOf finds by their numbers -- null for no such place: the city's, and others a crowd keeps
+	 *  besides, numbered after them. */
+	static int32 ChooseAmong(TConstArrayView<int32> Candidates, TFunctionRef<const FDreamCityPlace*(int32)> PlaceOf, const FVector& From,
+		FDreamCityRandom& Random, bool bByRoad, double MinDistance, double MaxDistance, int32 Nearest = 8);
+
+	/** Where a place at Location is reached on foot: the nearest walk edge within Reach at its level that is not a crossing, and
+	 *  how far along it from its start. False where there is none. */
+	static bool FindWalk(const FDreamCityWalkGraph& Walks, const FVector& Location, double Reach, int32& OutEdge, double& OutDistance);
+
 	/** Whether From to To holds Hour, past midnight where To is the smaller. */
 	static bool HoldsHour(double From, double To, double Hour);
 
@@ -213,6 +227,9 @@ public:
 	 *  names, whatever order Hours holds them in. */
 	FName DrawGoal(const FDreamCityTripHours& Hours, FDreamCityRandom& Random) const;
 
+	/** As DrawGoal draws, of those there are places for here or where AlsoHas says there are: a crowd's own besides. */
+	FName DrawGoal(const FDreamCityTripHours& Hours, FDreamCityRandom& Random, TFunctionRef<bool(FName Goal)> AlsoHas) const;
+
 private:
 	TArray<FDreamCityPlace> Places;
 	TMap<FName, TArray<int32>> ByUse;
@@ -228,6 +245,11 @@ private:
 	TArray<float> WalkBases;
 	TArray<int32> WalkShops;
 	FDreamCityCrowdLevels Levels;
+
+	/** The hours of the shops onto each side of a street (DreamCity::Life::HoursCode), and per walk edge its side's, or
+	 *  INDEX_NONE where the city's shops have no door onto it. */
+	TArray<TArray<uint32>> SideHours;
+	TArray<int32> WalkSides;
 
 	/** The ways up to the stations, by station and side. */
 	TMap<TPair<int32, int32>, int32> Accesses;

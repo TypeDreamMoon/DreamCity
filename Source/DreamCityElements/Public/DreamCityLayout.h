@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityAddresses.h"
 #include "DreamCityBlocks.h"
 #include "DreamCityConnections.h"
 #include "DreamCityDecks.h"
@@ -13,6 +14,7 @@
 #include "DreamCityLayoutTypes.h"
 #include "DreamCityLot.h"
 #include "DreamCityLots.h"
+#include "DreamCityNamedStreets.h"
 #include "DreamCityPipeline.h"
 #include "DreamCitySkybridges.h"
 #include "DreamCityRoadEdits.h"
@@ -254,6 +256,11 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 	/** The junctions and road surfaces, when the input asked for them. */
 	FDreamCityStreets Streets;
 
+	/** The streets names belong to, sorted by identity (DreamCityNamedStreets.h; Layout.md, Named streets): made from the
+	 *  network once everything else is laid out, read by nothing in the layout but the addresses; kept in the asset as its
+	 *  Streets. */
+	TArray<FDreamCityNamedStreet> NamedStreets;
+
 	/** The lanes, the movements through the junctions and the walkways of the streets, when they were shaped. */
 	UPROPERTY()
 	FDreamCityTraffic Traffic;
@@ -335,6 +342,11 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 	 *  street profiles read as road.doors and the rest. */
 	UPROPERTY()
 	TArray<FDreamCityStreetDoors> StreetDoors;
+
+	/** The doors' addresses, and those of the lots with no door meeting a street, once the doors are met to their streets
+	 *  (DreamCityAddresses.h): sorted by street -- an index into NamedStreets -- then number, then sub. */
+	UPROPERTY()
+	TArray<FDreamCityAddress> Addresses;
 
 	/** What the fills laid, as it would be kept (DreamCityKeptStreets.h): each small road, and each block filled -- or that
 	 *  took its kept roads -- with its patches. What keeping a city's small roads keeps. */

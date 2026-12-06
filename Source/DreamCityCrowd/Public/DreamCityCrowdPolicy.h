@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityCrowdPerson.h"
+#include "DreamCityStimuli.h"
 #include "DreamCityVehicleSim.h"
 
 class AActor;
@@ -46,8 +47,17 @@ struct FDreamCityCrossChoice
 	 *  crossings, nothing reaching where they cross a lane until the gap they want after they are over it. */
 	bool bTrafficClear = true;
 
+	/** Whether a vehicle with its siren on comes over the crossing within the crowd's SirenLead (Traffic.md, Duties): nobody
+	 *  steps onto it then, green or not, whatever answers. */
+	bool bSiren = false;
+
 	/** The road is crossed away from its crossings, where there are no lights and nothing stops for them until they are on it. */
 	bool bJaywalk = false;
+
+	/** Whether there is room to step off the road at the far side: no more standing at its kerb there, but for those waiting
+	 *  to cross back, and coming to it over the road ahead of them, than the walkways there have room for at its edge.
+	 *  Without it nobody is let over, whatever answers. */
+	bool bRoomOff = true;
 };
 
 /** Someone near a player hit by what moves: what hit them, how fast it came at them, and how the crowd grades that by its
@@ -82,6 +92,19 @@ struct FDreamCityDodgeChoice
 	double Passes = 0.0;
 };
 
+/** Someone feeling a stimulus (Life.md, Reactions): what it is, how they feel it -- its tier, how strongly, 0 to 1, how far
+ *  from its origin, cm -- and what the crowd has them do about it, by that and who they are. Their actor near the players. */
+struct FDreamCityReactionChoice
+{
+	const FDreamCityPerson* Person = nullptr;
+	AActor* PersonActor = nullptr;
+	const FDreamCityStimulus* Stimulus = nullptr;
+	EDreamCityReactionTier Tier = EDreamCityReactionTier::None;
+	float Felt = 0.0f;
+	double Distance = 0.0;
+	EDreamCityStimulusReaction Reaction = EDreamCityStimulusReaction::None;
+};
+
 /**
  * What people decide, answered for the crowd: by a game, or by a behaviour. The crowd asks at the moments it decides -- which
  * way someone goes on at the end of a walkway, whether they step onto a road now, how they take a hit, whether they get out
@@ -107,6 +130,12 @@ public:
 
 	/** Whether they run out of its way. */
 	virtual bool Dodge(const FDreamCityDodgeChoice& Choice) = 0;
+
+	/** What they do about a stimulus they feel, far off as near; None, they take no notice. By default, as the crowd has it. */
+	virtual EDreamCityStimulusReaction ChooseReaction(const FDreamCityReactionChoice& Choice)
+	{
+		return Choice.Reaction;
+	}
 };
 
 /** The crowd's own: a way drawn by its weight, over the road when it is clear, a hit taken as graded, out of every way. */

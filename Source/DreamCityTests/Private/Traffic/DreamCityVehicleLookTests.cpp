@@ -200,6 +200,13 @@ namespace DreamCityVehicleLookTests
 	{
 		return Look.Flags & ~VehicleFlags::Painted;
 	}
+
+	/** A look but for the lamps that come and go as its vehicle drives: its brake lights and turn signals. */
+	FDreamCityVehicleLook Undriven(FDreamCityVehicleLook Look)
+	{
+		Look.Flags &= ~(VehicleFlags::Brake | VehicleFlags::TurnLeft | VehicleFlags::TurnRight | VehicleFlags::Reversing);
+		return Look;
+	}
 }
 
 namespace DreamCityVehicleLookTests
@@ -413,12 +420,12 @@ bool FDreamCityVehicleLookCarriedTest::RunTest(const FString& Parameters)
 		Taxis += bCar ? 0 : 1;
 		Wrongly += bCar == (bPainted && bOfPalette) ? 0 : 1;
 		Randoms.Add(Each.Value.Random);
-		bLit &= LightsOf(Each.Value) == (VehicleFlags::FrontPosition | VehicleFlags::RearPosition);
+		bLit &= LightsOf(Undriven(Each.Value)) == (VehicleFlags::FrontPosition | VehicleFlags::RearPosition);
 	}
 	TestTrue(FString::Printf(TEXT("cars (%d) and taxis (%d)"), Cars, Taxis), Cars > 0 && Taxis > 0);
 	TestEqual(TEXT("each car painted from the palette, each taxi in its livery"), Wrongly, 0);
 	TestTrue(FString::Printf(TEXT("each its own random (%d of %d)"), Randoms.Num(), First.ByNumber.Num()), Randoms.Num() > First.ByNumber.Num() / 2);
-	TestTrue(TEXT("by day, the position lights on and the headlights off"), bLit);
+	TestTrue(TEXT("by day, the position lights on and the headlights off, its other lamps as it drives"), bLit);
 	bool bParkedDark = true;
 	for (const TPair<int32, FDreamCityVehicleLook>& Each : First.BySpot)
 	{
@@ -436,11 +443,11 @@ bool FDreamCityVehicleLookCarriedTest::RunTest(const FString& Parameters)
 		if (const FDreamCityVehicleLook* Before = First.ByNumber.Find(Each.Key))
 		{
 			++Kept;
-			Changed += *Before == Each.Value ? 0 : 1;
+			Changed += Undriven(*Before) == Undriven(Each.Value) ? 0 : 1;
 		}
 	}
 	TestTrue(FString::Printf(TEXT("vehicles still about (%d)"), Kept), Kept > 0);
-	TestEqual(TEXT("each the look it had"), Changed, 0);
+	TestEqual(TEXT("each the look it had, but for the lamps it drives with"), Changed, 0);
 	TestEqual(TEXT("and carried by what draws it now"), Later.Wrong, 0);
 
 	// Parked cars streamed away and back: each its spot's look again.
@@ -486,9 +493,9 @@ bool FDreamCityVehicleLookCarriedTest::RunTest(const FString& Parameters)
 		bHeadlights &= (Each.Value.Flags & VehicleFlags::Headlights) != 0u;
 		if (const FDreamCityVehicleLook* Before = Dusk.ByNumber.Find(Each.Key))
 		{
-			FDreamCityVehicleLook Lit = *Before;
+			FDreamCityVehicleLook Lit = Undriven(*Before);
 			Lit.Flags |= VehicleFlags::Headlights;
-			Repainted += Lit == Each.Value ? 0 : 1;
+			Repainted += Lit == Undriven(Each.Value) ? 0 : 1;
 		}
 	}
 	TestTrue(TEXT("at night every vehicle's headlights on"), bHeadlights);

@@ -43,10 +43,15 @@ public class DreamCityTests : ModuleRules
 			// The fallen leaves' systems (DreamCityLeavesAssetsTests.cpp).
 			"Niagara",
 			"DreamCityAgents",
+			"NavigationSystem",
+			"DreamCityInteraction",
+			"DreamCityInteriors",
 			"DreamCityTraffic",
 			"DreamCityTrafficChaos",
 			"DreamCityCrowd",
+			"DreamCityLife",
 			"ChaosVehicles",
+			"ChaosVehiclesCore",
 			// Whether a world's physics step is running (DreamCityTestStepCar.h).
 			"PhysicsCore",
 			"DreamCityCompiler",

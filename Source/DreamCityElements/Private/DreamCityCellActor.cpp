@@ -4,14 +4,27 @@
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "DreamCityCollision.h"
 #include "DreamCityData.h"
+#include "DreamCityDrawnCells.h"
+#include "DreamCityLog.h"
+#include "DreamCityNavMarks.h"
 #include "DreamCityNight.h"
 #include "Engine/World.h"
+#include "Hash/xxhash.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
 
 #if WITH_EDITOR
 FName DreamCity::CityActorDescProperty()
 {
 	static const FName Name(TEXT("DreamCityCity"));
+	return Name;
+}
+
+FName DreamCity::NavigationActorDescProperty()
+{
+	static const FName Name(TEXT("DreamCityNavigation"));
 	return Name;
 }
 
@@ -22,6 +35,87 @@ namespace DreamCityCellActorPrivate
 		// Paths compare without case, as FNames do.
 		Properties.AddProperty(DreamCity::CityActorDescProperty(), City.IsEmpty() ? NAME_None : FName(*City));
 	}
+}
+#endif
+
+#if WITH_EDITOR
+uint64 ADreamCityCellActor::MergedFingerprint() const
+{
+	FXxHash64Builder Hash;
+	for (const TArray<FDreamCityCellPieces>* Groups : { &Pieces, &StreetPieces })
+	{
+		for (const FDreamCityCellPieces& Each : *Groups)
+		{
+			if (!DreamCity::Collision::IsMerged(Each.Collision) || !Each.Component)
+			{
+				continue;
+			}
+			const int32 Count = Each.Component->GetInstanceCount();
+			Hash.Update(&Count, sizeof(Count));
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				FTransform Where;
+				Each.Component->GetInstanceTransform(Index, Where, /*bWorldSpace=*/true);
+				const FVector Location = Where.GetLocation();
+				const FQuat Rotation = Where.GetRotation();
+				const FVector Scale = Where.GetScale3D();
+				Hash.Update(&Location, sizeof(Location));
+				Hash.Update(&Rotation, sizeof(Rotation));
+				Hash.Update(&Scale, sizeof(Scale));
+			}
+		}
+	}
+	return Hash.Finalize().Hash;
+}
+
+uint64 ADreamCityCellActor::NavigationFingerprint() const
+{
+	FXxHash64Builder Hash;
+	const auto Add = [&Hash](const auto& Value) { Hash.Update(&Value, sizeof(Value)); };
+	const auto AddText = [&Hash](const FString& Text) { Hash.Update(*Text, Text.Len() * sizeof(TCHAR)); Hash.Update(TEXT("|"), sizeof(TCHAR)); };
+	Add(BakedSurfaces);
+	for (const TArray<FDreamCityCellPieces>* Groups : { &Pieces, &StreetPieces })
+	{
+		for (const FDreamCityCellPieces& Each : *Groups)
+		{
+			if (Each.bDecal || Each.bMoves || Each.Collision == EDreamCityCollision::None || !Each.Component)
+			{
+				continue;
+			}
+			AddText(Each.Mesh);
+			Add(Each.Collision);
+			const int32 Count = Each.Component->GetInstanceCount();
+			Add(Count);
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				FTransform Where;
+				Each.Component->GetInstanceTransform(Index, Where, /*bWorldSpace=*/true);
+				Add(Where.GetLocation());
+				Add(Where.GetRotation());
+				Add(Where.GetScale3D());
+			}
+		}
+	}
+	for (const TObjectPtr<UDreamCityCellNavComponent>& Marks : Navigation)
+	{
+		if (!Marks)
+		{
+			continue;
+		}
+		Add(Marks->Kind);
+		for (const FDreamCityNavMark& Mark : Marks->Marks)
+		{
+			Add(Mark.MinZ);
+			Add(Mark.MaxZ);
+			Hash.Update(Mark.Points.GetData(), Mark.Points.Num() * sizeof(FVector2D));
+		}
+		for (const FDreamCityNavLink& Link : Marks->Links)
+		{
+			Add(Link.Left);
+			Add(Link.Right);
+		}
+	}
+	return Hash.Finalize().Hash;
 }
 #endif
 
@@ -46,10 +140,47 @@ void ADreamCityCellActor::PostRegisterAllComponents()
 			}
 		}
 	}
+	// Its city as it is loaded, the cell's actor loaded with the level its city's actor is in.
+	UWorld* World = GetWorld();
+#if WITH_EDITOR
+	// Played in the editor, a merged piece moved by hand since the bake: its collision is where the bake left it.
+	if (World && World->WorldType == EWorldType::PIE && MergedFrom != 0 && MergedFingerprint() != MergedFrom)
+	{
+		UE_LOG(LogDreamCity, Warning, TEXT("DCF1002: cell %s of %s has merged pieces moved by hand since it was baked; their lots' collision stands where the bake left them until the edits are adopted and the city is baked again"),
+			*Cell.ToString(), *City);
+	}
+#endif
+	// Told in every world: the world's interaction hears of a game's alone, a city's far view of the editor's too.
+	if (World && !City.IsEmpty())
+	{
+		FDreamCityDrawnCell Drawn;
+		Drawn.City = GetLoadedCity();
+		Drawn.Owner = this;
+		Drawn.Cell = Cell;
+		DreamCity::Drawn::GroupsOf(Pieces, StreetPieces, Drawn.Groups);
+		DreamCity::Drawn::TellDrawn(Drawn);
+	}
+}
+
+UDreamCityData* ADreamCityCellActor::GetLoadedCity() const
+{
+	// City names a package, not an object: the city asset in it, if it is loaded.
+	const UPackage* Package = City.IsEmpty() ? nullptr : FindPackage(nullptr, *City);
+	UDreamCityData* Found = nullptr;
+	if (Package)
+	{
+		ForEachObjectWithPackage(Package, [&Found](UObject* Each)
+		{
+			Found = Cast<UDreamCityData>(Each);
+			return Found == nullptr;
+		}, EGetObjectsFlags::None);
+	}
+	return Found;
 }
 
 void ADreamCityCellActor::PostUnregisterAllComponents()
 {
+	DreamCity::Drawn::TellGone(*this, Cell);
 	UWorld* World = GetWorld();
 	if (UDreamCityShownSubsystem* Switch = World ? World->GetSubsystem<UDreamCityShownSubsystem>() : nullptr)
 	{
@@ -69,6 +200,10 @@ void ADreamCityCellActor::GetActorDescProperties(FPropertyPairsMap& PropertyPair
 {
 	Super::GetActorDescProperties(PropertyPairsMap);
 	DreamCityCellActorPrivate::AddCity(PropertyPairsMap, City);
+	if (NavigationFrom != 0)
+	{
+		PropertyPairsMap.AddProperty(DreamCity::NavigationActorDescProperty(), FName(*FString::Printf(TEXT("%016llx"), NavigationFrom)));
+	}
 }
 
 void ADreamCityLotActor::GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const

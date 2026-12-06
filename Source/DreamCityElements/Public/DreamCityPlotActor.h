@@ -45,8 +45,9 @@ enum class EDreamCityLotState : uint8
  * moving the plot moves the building it holds and the city is made again round it.
  *
  * Its identity is PlotId, not its name or its place: moving, reshaping or renaming the plot keeps every lot that hangs off
- * it. A copy is a new plot, as for a spline (ADreamCitySplineActor). Drawn in the editor as an outline, a light fill and
- * its name; hidden in a game.
+ * it. A copy of the plot is a new plot, drawn, as for a spline (ADreamCitySplineActor): pasted, duplicated or duplicated by
+ * code, it takes neither the identity nor a claim along. A copy of the map keeps both, as play-in-editor does. Drawn in the
+ * editor as an outline, a light fill and its name; hidden in a game.
  *
  * A plot can also stand for a lot the city generated, claimed for a building made by hand (ClaimedLot; the claim itself is
  * in the city's overrides, FDreamCityLotOverride::bClaimed). It is no landmark then: the city keeps the lot where
@@ -103,27 +104,27 @@ public:
 	TSoftObjectPtr<ADreamCityActor> City;
 
 	/** Its identity, kept by the city's lot: given when the plot is first placed, and not copied. */
-	UPROPERTY(VisibleAnywhere, NonPIEDuplicateTransient, Category = "Dream City")
+	UPROPERTY(VisibleAnywhere, TextExportTransient, Category = "Dream City")
 	FGuid PlotId;
 
 	/** The generated lot this plot stands for, when it was made by claiming one; none for a plot drawn. Not copied: a copy
 	 *  of a claimed plot is a plot drawn. */
-	UPROPERTY(VisibleAnywhere, NonPIEDuplicateTransient, Category = "Dream City")
+	UPROPERTY(VisibleAnywhere, TextExportTransient, Category = "Dream City")
 	FDreamCityId ClaimedLot;
 
 	/** How the claimed lot stands with the city, as it was last made. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, NonPIEDuplicateTransient, Category = "Dream City")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, TextExportTransient, Category = "Dream City")
 	EDreamCityLotState LotState = EDreamCityLotState::Claimed;
 
 	/** The claimed lot's footprint in the plot's own space, as the city last made it: what is drawn, and what GetFootprint
 	 *  gives. */
-	UPROPERTY(VisibleAnywhere, NonPIEDuplicateTransient, Category = "Dream City")
+	UPROPERTY(VisibleAnywhere, TextExportTransient, Category = "Dream City")
 	TArray<FVector2D> LotOutline;
 
 	/** A claim that reshapes its lot rather than empty it: the city grows the lot as ever -- its identity, its grammar --
 	 *  on the plot's own footprint, its spline shaped in the viewport, and the lots beside it give way
 	 *  (FDreamCityLotOverride::Outline). The plot stays where it is put. Not copied. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, NonPIEDuplicateTransient, Category = "Dream City")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, TextExportTransient, Category = "Dream City")
 	bool bReshapes = false;
 
 	/** Whether the plot stands for a generated lot, claimed, and not for ground of its own. */
@@ -164,6 +165,7 @@ public:
 	bool Serves(const ADreamCityActor* Candidate) const;
 
 	virtual void PostRegisterAllComponents() override;
+	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;

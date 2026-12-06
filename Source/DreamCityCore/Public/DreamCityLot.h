@@ -159,6 +159,12 @@ struct DREAMCITYCORE_API FDreamCityLot
 	/** What the place is in a story, such as home: its plot's Story, for game code and the cast to find it by. */
 	UPROPERTY()
 	FName Story;
+
+	/** Its address, an index into its city's addresses (DreamCityAddresses.h): its main door's, else its first door's that has
+	 *  one, else its own; INDEX_NONE where it has none, as in a city made before addresses. Written once its doors are met to
+	 *  their streets, a value: no identity reads it. */
+	UPROPERTY()
+	int32 Address = INDEX_NONE;
 };
 
 /** The keys of FDreamCityLot::Values that more than one part of DreamCity writes or reads. */
@@ -274,4 +280,8 @@ namespace DreamCity::LotEdgeTags
 
 	/** A river's or a lake's bank. */
 	inline const FName Water = TEXT("water");
+
+	/** An edge along a gap between lots (EDreamCityOpenLandWhy::Gap): no one walks there and nothing faces it, so its
+	 *  building builds a wall of its own along it, with no door or window. Written by the layout. */
+	inline const FName Gap = TEXT("gap");
 }

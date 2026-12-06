@@ -44,4 +44,9 @@ namespace DreamCity::KitMeshes
 	/** @dreamcity/kits/Street: what stands along a modern street -- a lamp post leaning over the carriageway, a street tree
 	 *  in its grate, a bollard, a bench and a kerb stone. */
 	TArray<FKitPiece> StreetPieces();
+
+	/** @dreamcity/kits/Interior: what furnishes a shop's room -- a counter, a register, shelves, a fridge, a window bar and its
+	 *  stools, shelving, tables, chairs, racks and displays -- and the room: its panels, its front's lining, its floor, its
+	 *  ceiling, its lamps and its staff door. */
+	TArray<FKitPiece> InteriorPieces();
 }

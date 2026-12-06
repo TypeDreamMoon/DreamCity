@@ -44,7 +44,7 @@ int32 UDreamCityLocExtractCommandlet::Main(const FString& Params)
 			TArray<const FDreamCityGrammarIR*> Tables;
 			for (const FDreamCityGrammarIR& Each : Compiled.Grammars)
 			{
-				if (Each.bBrands || Each.bAdverts)
+				if (Each.bBrands || Each.bAdverts || Each.bNames)
 				{
 					Tables.Add(&Each);
 				}
@@ -63,6 +63,6 @@ int32 UDreamCityLocExtractCommandlet::Main(const FString& Params)
 			Written += bWritten ? 1 : 0;
 		}
 	}
-	UE_LOG(LogDreamCity, Display, TEXT("Extraction lists: %d file(s) of brands or adverts, %d written anew, %d not written"), Files, Written, Failed);
+	UE_LOG(LogDreamCity, Display, TEXT("Extraction lists: %d file(s) of brands, adverts or names, %d written anew, %d not written"), Files, Written, Failed);
 	return Failed > 0 ? 1 : 0;
 }

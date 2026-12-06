@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityStimuli.h"
 #include "Engine/DeveloperSettings.h"
 #include "DreamCityAgentsSettings.generated.h"
 
@@ -32,6 +33,19 @@ public:
 	/** How fast the city's clock runs against the world's. */
 	UPROPERTY(Config, EditAnywhere, Category = "Clock", meta = (ClampMin = "0"))
 	float TimeScale = 1.0f;
+
+	/** How far the time has to jump for the city to catch up: every traffic's vehicles and every crowd's people no player
+	 *  sees dealt again for the new hour, a little a step. Those the players see go on as they were. */
+	UPROPERTY(Config, EditAnywhere, Category = "Clock", meta = (Units = "Hours", ClampMin = "0.25"))
+	float CatchUpHours = 0.5f;
+
+	/** The kinds of stimulus the city's people react to (Life.md, Reactions), each over the library's of its tag; and the
+	 *  events of the agents that are stimuli, each over the library's row for its event. Empty, the library's alone. */
+	UPROPERTY(Config, EditAnywhere, Category = "Reactions")
+	TArray<FDreamCityStimulusKind> Stimuli;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Reactions")
+	TArray<FDreamCityStimulusSource> StimulusSources;
 
 	virtual FName GetCategoryName() const override
 	{

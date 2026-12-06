@@ -139,8 +139,27 @@ city Terraced(Seed = 7)
 			Surfaces.Hash.Update(Surface.UVs.GetData(), Surface.UVs.Num() * sizeof(FVector2f));
 			Vertices += Surface.Positions.Num();
 		}
-		return FString::Printf(TEXT("street pieces %d %016llx\npoints %d %016llx\nsurfaces %d %d %016llx\n"), PieceCount, Pieces.Done(), Data.Points.Num(), Points.Done(),
-			Data.Surfaces.Num(), Vertices, Surfaces.Done());
+		// And how its pieces are used: each item, where it stands, what kind it is and what of the city's is its own.
+		FDigest Items;
+		const FDreamCityInteractionItems& Used = Data.Interaction.Items;
+		for (int32 Item = 0; Item < Used.Num(); ++Item)
+		{
+			Items.Add(Used.Pieces[Item]);
+			Items.Add(Used.Locations[Item]);
+			Items.Add(Used.Rotations[Item]);
+			Items.Add(Used.Scales[Item]);
+			const FDreamCityInteractionTemplate& Template = Data.Interaction.Templates[Used.Templates[Item]];
+			Items.Add(Template.Kit + TEXT(".") + Template.Slot.ToString());
+			Items.Add(Template.Interaction.Points.Num());
+			Items.Add(Used.Flags[Item]);
+			Items.Add(Used.Owners[Item]);
+			for (int32 Link = 0; Link < Used.LinkCounts[Item]; ++Link)
+			{
+				Items.Add(Used.Links[Used.FirstLinks[Item] + Link]);
+			}
+		}
+		return FString::Printf(TEXT("street pieces %d %016llx\npoints %d %016llx\nsurfaces %d %d %016llx\nitems %d %016llx\n"), PieceCount, Pieces.Done(), Data.Points.Num(),
+			Points.Done(), Data.Surfaces.Num(), Vertices, Surfaces.Done(), Used.Num(), Items.Done());
 	}
 }
 

@@ -35,8 +35,8 @@ any dimension. Readable values:
 | | |
 | --- | --- |
 | `lot.<name>` | the lot's `Values` -- in a street profile, on a door's ground, those of the lot the door leads out of (Occupying below); `area`, `frontage`, `depth`, `corner`, `inner` are measured from the footprint when not given. Zoning adds `height`, `reserved`, `landmark`, a district's `street_setback`, `side_setback`, `rear_setback` and `coverage`, a field's `field` and `hedge`, a town wall's lots' `wall`, `gate` and `opening`, a skybridge's lots' `bridges` and `bridge_floor`, the lots a walkway runs along `walkway`, a flag lot -- an inner lot that reaches a street through a pole -- `flag` (from the layout), a shop's lot `shops`, `brand` and `sign_band` (`City.md`, Shops and brands), a lot where the city's field `Advertising` lets its building advertise `advertising`, the field as the lot has it, read whether or not the city declares the field (`City.md`, Adverts), and the pieces of a building a way passes through `through` and `over` (`City.md`); what the rules of a piece under a way (`through` without `over`) place on its roof or over it is left out, the way running there. A value the city writes only on the lots it is so of -- `over`, `walkway`, `bridges`, `bridge_floor`, `through`, `claimed`, `reserved`, `landmark`, `field`, `hedge`, `wall`, `gate`, `opening`, `tower`, `flag`, `shops`, `brand`, `sign_band`, `advertising` -- is 0 on every other; any other value a lot does not have is 0 too, with a warning (DCG5051). The setbacks and coverage are applied before the first rule: `Lot`'s scope is the footprint they leave, while `lot.area`, `frontage` and `depth` stay the lot's |
-| `scope.size.x/y/z`, `scope.index`, `scope.count`, `scope.first`, `scope.last`, `scope.level`, `scope.elevation`, `scope.inradius` | the current scope; `level` is the index of the last vertical split; `elevation` how high the bottom of its box stands over the lot's base -- over the road in a street profile -- so that a face of a wall that starts in the air, above a lower neighbour where the two share the wall, can be told from one that starts on the ground; `inradius` how far its polygon reaches in from its edges at most, the radius of the largest circle it holds, so that a rule can ask whether `offset(-4m)` leaves anything -- a thin or bent footprint may have a large box and no room |
-| `edge.<Category>`, `edge.<tag>` | the footprint edge under the scope (or, in `setback` and `roof` arguments, the edge being worked on); the layout tags an edge `boundary` along the city's edge or a shore, `wall` along a town wall, and `open` with `plaza`, `park` or `water` an edge that faces open public ground, which is `Front` (`Layout.md`, Open ground) |
+| `scope.size.x/y/z`, `scope.index`, `scope.count`, `scope.first`, `scope.last`, `scope.level`, `scope.elevation`, `scope.inradius`, `scope.bend_in` | the current scope; `level` is the index of the last vertical split; `elevation` how high the bottom of its box stands over the lot's base -- over the road in a street profile -- so that a face of a wall that starts in the air, above a lower neighbour where the two share the wall, can be told from one that starts on the ground; `inradius` how far its polygon reaches in from its edges at most, the radius of the largest circle it holds, so that a rule can ask whether `offset(-4m)` leaves anything -- a thin or bent footprint may have a large box and no room; `bend_in` how far, in all, the outline under a scope on a face round a bend (below) turns in at the inside corners its length reaches past, degrees -- 0 on a straight face, or round a bend that only turns out -- what pieces standing out in front of it close up by there, by about 2 x their depth x tan(half of it), so that a row of tables can be spaced to keep its gaps (`DreamCity.Grammar.Comp.AScopeReadsHowFarItsBendTurnsIn`) |
+| `edge.<Category>`, `edge.<tag>` | the footprint edge under the scope (or, in `setback` and `roof` arguments, the edge being worked on); the layout tags an edge `boundary` along the city's edge or a shore, `wall` along a town wall, `gap` along a gap between lots, where a building builds a blind wall of its own -- the library's put no door or window there, and a downpipe at each end (`Layout.md`, Lots) -- and `open` with `plaza`, `park` or `water` an edge that faces open public ground, which is `Front` (`Layout.md`, Open ground) |
 | `edge.start_turn`, `edge.end_turn` | how far the outline turns where the side face the scope is of -- or the edge `comp(Edges)` gave -- begins and where it ends, degrees: 90 at a square outside corner, -90 at an inside one, 0 for a scope of no side face or edge; so a corner piece tells the two apart (`DreamCity.Grammar.Comp.AFaceReadsHowItsOutlineTurnsWhereItBeginsAndEnds`) |
 | `Kit.<Slot>.Size.x/y/z` | a kit slot's size |
 | `dist.Front`, `dist.Side`, `dist.Back`, `dist.Party`, `dist.<tag>` | how far, cm, in plan, the middle of the scope's box is from the nearest edge of the lot's footprint of that category, or with that tag (`edge.<tag>` above): 10 km where the lot has none. A scatter's places read it where each lies, so what it strews can thin out away from the street (Scattering, below) |
@@ -113,10 +113,13 @@ local Z:
 | `comp(Faces, Bend, Wrap) { ... }` | mass, roof | see below; a roof's ridges and hips too |
 | `comp(Edges) { ... }` | footprint, mass | each edge -- of a mass, round its top -- a line in its edge's category: see below |
 | `split(Axis, Override, Fit) "..."` | footprint and face along X/Y, mass along X/Y/Z | fits the string along the axis; each piece is a cell of the scope |
-| `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset, Tags, Footprint, Stage, Slide, Limit, Scale, Grime, Rank, Takes)` | any | places a kit piece in the scope's box (each face of a roof); a pack's pieces together, the pack placed as a slot of its box (`Kits.md`, Packs) |
+| `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset, Tags, Footprint, Stage, Slide, Limit, Scale, Grime, Rank, Takes, Shown)` | any | places a kit piece in the scope's box (each face of a roof); a pack's pieces together, the pack placed as a slot of its box (`Kits.md`, Packs) |
 | `poly(Material)` | any | emits the scope's polygon (each face of a mass or roof) |
-| `point(Tags, Place, Offset, Facing, Size, Word, Material, Footprint, Stage, Slide, Limit, Rank, Ad, Lit, Takes, Shine, Cone, Reach, Bright, Source, Shape)` | any | marks a place people go to: a door, a seat, a stop (Points below); or a sign's face, `point("sign", Size = ...)`, where the city's words are written (Signs below); or an advertisement's, `point("ad", Size = ...)`, where a picture of the city's is shown (Ads below); or a light, `point("light")`, shining at night as it says (Lights below) |
+| `point(Tags, Place, Offset, Facing, Size, Word, Material, Footprint, Stage, Slide, Limit, Rank, Ad, Lit, Takes, Shine, Cone, Reach, Bright, Source, Shape, Enter, Every, Width, Length, Touch, Users, Event, Anim)` | any | marks a place people go to: a door, a stop (Points below); or one someone uses, a seat, a lean, a lie, a use or a stand (Points someone uses, below); or a sign's face, `point("sign", Size = ...)`, where the city's words are written (Signs below); or an advertisement's, `point("ad", Size = ...)`, where a picture of the city's is shown (Ads below); or a light, `point("light")`, shining at night as it says (Lights below) |
 | `walk(Min)` | any | marks the scope's box a way people walk along its Y, kept clear `Min` wide; nothing is drawn (Walks below) |
+| `interior(Kind, Height, Wall)` | level footprint, level face (a mass's bottom), mass (its base) | keeps the scope's polygon as the floor of a room of `Kind` -- a shop's -- for the city to cut and furnish; nothing is drawn (Interiors below) |
+| `keep(Door, Aisle)` | any, in a room grammar | keeps the ground before the room's doors and an aisle from its main door to its middle clear of what is laid under the scope (Room grammars below) |
+| `lining(Window, Door, Staff) Symbol` | a wall's face, in a room grammar | the wall less its holes, as upright pieces of `Symbol`'s set back to meet its facade; each hole growing the symbol its kind names (Room grammars below) |
 
 Polygon operations keep, on every edge, the footprint edge it came from, so a face keeps its category through
 setbacks and splits. Edges a split cuts count as Side.
@@ -141,8 +144,9 @@ front of a wall, and would sink into a bent one, or into a polygon, there; it is
 face's outward axis, by as much as the edges stand out of its chord over what it fills of its box -- the most under a
 window centred in a bay that spans a joint, and only as much as where it is for a piece narrower than its box. The edges
 lie outside every chord, so that clears a wall of chords too. Nothing moves on the inside of a turn, where the edges lie
-behind the chord, nor along a stretch that runs straight, and a scope that is not bent is what it was to the bit. A mass
-under such a face (one extruded from it) is bent with it, and its own comp gives a face per edge.
+behind the chord, nor along a stretch that runs straight, and a scope that is not bent is what it was to the bit. A point
+goes onto the bend where it stands, whatever its scope's box (Points, below). A mass under such a face (one extruded from
+it) is bent with it, and its own comp gives a face per edge.
 
 Wall modules usually stand out of the face they are laid on, and two that meet at a convex corner then leave a notch
 there as deep as they stand out. `comp(Faces, Wrap = 20cm)` carries every side face on past its end by that much where
@@ -210,7 +214,7 @@ colours moves nothing (`Kits.md`, Colours). A colour the kit does not have is an
 | `Offset` | `(x, y, z)`, how far the placed piece, or each tile, moves along the scope's axes |
 | `Tags`, `Footprint`, `Stage`, `Slide`, `Limit`, `Rank`, `Takes` | how what it lays is settled among the rest of the city's dressing (Settling, below) |
 | `Scale` | a factor over 0 the placed piece is made bigger by along every axis, about its own origin, after `Place` and `Offset` -- a tree by its trunk's foot, a leaf by its middle; any other is 1, with DCG5060 |
-| `Shown` | `Day`, `Night` or `Always`, the last unless it says: when the piece is drawn -- by day alone, what is set out, a cafe's tables; by night alone, what is packed away, its chairs stacked -- each switched as the city's night falls and lifts (`Runtime.md`, By night); a pack's piece that says its own `Shown` keeps it (`Kits.md`, Packs) |
+| `Shown` | `Day`, `Night`, `Closed`, `Open` or `Always`, the last unless it says: when the piece is drawn -- by day alone, what is set out, a cafe's tables; by night alone, what is packed away, its chairs stacked -- each switched as the city's night falls and lifts (`Runtime.md`, By night), its points off while it is not drawn (`Interaction.md`, A city's); or while its lot's shop is shut, a shutter, or while it is open, by its shop's hours, in a material that keeps them (`Life.md`, Shutters); a pack's piece that says its own `Shown` keeps it (`Kits.md`, Packs) |
 | `Grime` | from 0 to 1, how worn the piece is drawn (`Kits.md`, Grime), out of that range clamped with DCG5060; with none it is as grimy as its place is let go, `1 - field.Upkeep`, where the city declares the field `Upkeep` (`City.md`, The district's character) -- its lot's, or along a road where the middle of the scope's box lies -- and clean where it does not, so a city that says nothing of its upkeep is drawn as it was |
 
 With its grime each piece keeps how high its origin stands over its ground, which the grime is laid from: its lot's base
@@ -294,7 +298,13 @@ road leaning still, and what is written or shown there lies on the face: a board
 up looking down at the street; one that looks all but straight up or down stands level as before, and so does a face that
 looks level however its scope is bent or settled
 (`DreamCity.Grammar.Signs.ASignsOrAnAdsFaceThatLeansKeepsItsLeanAndItsWordsLieOnIt`). In a bent scope
-it goes onto the bend as a piece at its own size does. Its tags are words; `door`, `drive`, `entry`, `seat` and `stop` -- and
+it goes onto the bend where it stands, not where its scope's box does: one as wide as its `Size` -- a sign's, an ad's or a
+screen's face, a plate -- on the chord between where the edges are at its two ends, moved out of the building by as much as
+they stand out of that chord between them, and one of no width -- a door, a light -- onto the edge under it. So a sign over
+the middle of a long front round a bend lies on the fascia under it, not on the chord of the whole front, turned from it
+and moved out of it (`DreamCity.Grammar.Deform.APointRoundABendStandsWhereItIsOnTheFront`). On the inside of a turn a wall
+laid on its chord stands in front of the edges by as much as the chord does, a few centimetres over a module's width, and
+a point of no width there as far behind it. Its tags are words; `door`, `drive`, `entry`, `seat` and `stop` -- and
 with a door, `shop` or `home`, what it opens into whatever its lot is for (`City.md`, Ways out) -- the
 city reads itself (`FDreamCityPoint`, `DreamCityData.h`) -- a `door` and a garage's `drive` met to the street they face
 (`City.md`, Ways out) -- a profile's `signal`, `wire`, `light`, `name`, `word`, `title`, `timetable` and `barrier` too, a `sign`, a building's or its dressing's, a building's `light` over a shop's front, a corner's `directions`, and anything's `screen`, a screen's face as big as its `Size`, kept with it for a game to draw a live picture over (`Runtime.md`, What the asset keeps)
@@ -302,6 +312,24 @@ city reads itself (`FDreamCityPoint`, `DreamCityData.h`) -- a `door` and a garag
 successors, `Door -> Leaf Way`, `Leaf -> mesh(Kit.Door)`, `Way -> point("door")`. What it marks comes out in
 `FDreamCityGrammarOutput::Points`, its identity H(Instance, scope) of the path `.../point[n]`, and the bake keeps it
 (`Project.md`); nothing is drawn.
+
+**Points someone uses.** A point whose tags name a seat, a lean, a lie, a use or a stand -- `point("seat")`,
+`point(("seat", "shade"))` -- is a point someone uses (Kits.md, How a piece is used), and says how as a kit's point does:
+`Enter`, the sides it is come to from along the scope's axes, a direction or a tuple of them, `Enter = ((0, -1, 0), (1, 0, 0))`;
+`Width` and `Length`; `Touch`, where a hand touches what is used, from the point along the scope's axes; `Users`, `All`,
+`Players` or `People`; `Event`, a gameplay tag's name; `Anim`, a word; and `Every`, laid again every so far along the scope's X,
+as many as fit in each box, half a step in from each end, `Place` left to the row -- a planter's edge or a wall's top sat on
+along its length:
+
+```text
+PlanterEdge -> point(("seat", "shade"), Every = 60cm, Offset = (0, 0, 45cm), Facing = (0, -1, 0), Enter = (0, -1, 0))
+```
+
+Its first tag that is a kind is its kind, the others its tags. None of them is said of any other point (`DCG2006`), and a box
+shorter than `Every` lays none, which is said (`DCG5080`, a warning). One of a row is the row's, its identity of the path
+`.../point[n]/k`; a point alone is as it always was. The bake keeps such points with how the city's pieces are used
+(`UDreamCityData::Interaction`), not among the places: a bench of a kit that says its seats needs no point beside it, and the
+library's have none.
 
 **Lights.** `point("light")` marks where a light stands at night (`Runtime.md`, By night): a street profile's lamp's, under
 its lens, or a square's column's -- on no lot, a street light -- or a building's over a shop's front, on its lot. Saying
@@ -324,10 +352,11 @@ source 25 cm round (`DreamCity.Library.Life.ASquaresColumnsShineAllRoundFromBesi
 
 **Settling.** What the street profiles and the grammars of open ground lay is the city's dressing, gathered in one list
 (City.md, Dressing open ground), and a terminal says how what it lays is to be settled among the rest of it: `Tags = "tree"`
-or `Tags = ("bin", "recycling")`, what a mesh's piece is besides what its kit slot's `Tags` say -- a point is what its own
-tags say, but a sign's or an ad's face, which is of no class and so of no stage of its own: it is settled as what it is marked
+or `Tags = ("bin", "recycling")`, what a mesh's piece is besides what its kit slot's `Tags` say, its points someone uses
+tagged so too (`Interaction.md`, A city's) -- a point is what its own tags say, but a sign's or an ad's face, which is of no class and so of no stage of its own: it is settled as what it is marked
 on, a post or a board or a column, and a sign on a post that slides makes it no anchor; `Footprint = (x, y)`, the ground it takes along its scope's X and Y, centred on where it stands -- one length for a
-square, `0` for none; a piece that gives none takes its slot's box, a point none; `Stage = Anchor | Fixture | Filler |
+square, `0` for none; a piece that gives none takes what its slot's `Footprint` says, or its slot's box where that says none
+(`Kits.md`, Slots; `DreamCity.Settle.Footprint.ATerminalsFootprintTakesThePlaceOfItsSlots`), a point none; `Stage = Anchor | Fixture | Filler |
 Clutter | Decal`, when it is placed -- posts, lamps, signals, stops and hydrants first, then fixtures, then trees, benches and
 bins, then clutter, and last what lies on the ground; `Slide = 2m`, how far along its row it may move to make room -- the
 row is the axis of the split whose cell it stands in, along the road in a street profile's `split(Y)`, or its scope's X in
@@ -372,6 +401,38 @@ A property a brand has not (`DCG2004`), anything in the table but a brand (`DCG2
 there is not -- a path starting with neither `@game/` nor `@dreamcity/`, of no .ttf, .otf or .ttc, to no file, or to one that
 holds no font -- or a `Chain` neither true nor false (`DCG2006`), a brand that sells nothing or a table with no name (`DCG2005`)
 and a brand given twice (`DCG2007`) are errors (`DreamCity.Signs.Brands.ATableIsReadAndItsMistakesSaid`).
+
+**Names tables.** A `names` block beside them is a table of the names a city's streets are given (City.md, Streets and
+names), which a city or a district names with `Names = Harbour;`, sharing their names and imported alike. Its `Stems` are the
+words names are made of, in any script, each once; `Formats` says how a street of each class of road is named, a string for
+each class: `{stem}` a stem, `{parent}` the name of the street it branches off and `{n}` its number along that one, `{seq}`
+where a sequence number goes once the stems run out. A street of a class it gives no format for, or one `Skip` lists, has no
+name. `Numbers` says how the doors along a street are numbered (City.md, Addresses): `Format`, a door's address, of
+`{street}` and `{n}`; `Sub`, a second door's of one number, of `{n}` and `{sub}`; `Odd`, the side the odd numbers are on,
+looking along the street from where it starts, `Left` or `Right`; `Step`, how far along it one pair of numbers runs; and
+`Plate`, what the plate by a door says ([Door plates](#door-plates)), of `{n}`, its number -- a number shared as `Sub` writes
+it -- `{street}{n}`, `{n}-{sub}`, `Left`, 10 m and `{n}` unless it says. `Stops` says how a bus or tram stop the city gives no title is
+called (City.md, Streets and names): `Cross`, by the street it stands on and one crossing it near it, of `{street}` and
+`{cross}`; `Along`, along its street alone, of `{street}`; a table with neither leaves such stops their names. `Station` says
+how a rail station the city gives no title is called, of `{district}`, the title of the district it stands in -- else the
+name `{street}` is -- and `{street}`, the named street nearest it. The library's
+is `Names.dcg`'s `Example`, which no city of the library takes:
+
+```text
+names Harbour
+{
+    Stems = { "Qingshi", "Yingqiao", "Liuhe" };
+    Skip = { Ramp };
+    Formats { Arterial = "{stem} Avenue"; Local = "{stem} Street"; Lane = "{parent} Lane {n}"; }
+    Numbers { Format = "{n} {street}"; Odd = Right; Step = 20m; }
+    Stops { Cross = "{street} & {cross}"; Along = "{street}"; Station = "{district} Station"; }
+}
+```
+
+A table of no stems is an error (`DCG5090`), as is a format holding a placeholder it does not fill there, or one left open
+(`DCG5091`), and an `Odd` of neither side or a `Step` of no length (`DCG5093`); a stem given twice is drawn once, and said
+(`DCG5092`, a warning). A stem or a format that is no string is an error (`DCG2006`), as is anything else in the table
+(`DCG2004`) (`DreamCity.Grammar.Names.ATableIsReadAsItIsWritten`, `DreamCity.Grammar.Names.WhatIsWrongOfATableIsSaid`).
 
 **Adverts tables.** An `adverts` block beside them is a table of the pictures a city shows on the faces its grammars and
 profiles mark `point("ad")` (City.md, Adverts), which a city names with `Adverts = TownAds;` -- or several, `Adverts =
@@ -491,6 +552,25 @@ centimetre into a walk, across it or along it, only touches it and takes none of
 walk stopping where a bench begins (`DreamCity::SettleTouch`; `DreamCity.Settle.WhatOnlyTouchesAZoneOrAWalkTakesNoneOfIt`).
 A city settled by no table checks no walks.
 
+**Interiors.** `interior("shop", Height = 4.1m, Wall = 25cm)` keeps the polygon of a level scope -- a footprint, a mass's
+bottom, which `comp(Faces)` hands on as `Bottom`, or a mass, its base -- as the floor of a room: a shop's, which the city
+cuts the shop's front room from (`City.md`, Rooms). `Kind` is a word, what the room is a room of; `Height` how high it is,
+from 2 m to 10 m, 4.5 m where it says not; `Wall` how far in from the polygon its walls stand, up to 1 m, 25 cm where it
+says not -- each a length, a constant or one read of the lot, `Height = Storey`. Nothing is drawn, and nothing it marks
+moves or names anything else: a `Bottom` entry is a branch of its own, the pieces of the other faces where they were, under
+the names they had. A building keeps one room of a kind, its first; a second is said and left (`DCG5099`, a warning); one on
+a scope that is not level -- a side face, an edge -- is said and not kept (`DCG5097`); a kind that is no word, or a `Height`
+or `Wall` written out of its range, is an error (`DCG5098`), and one read out of it is clamped and said
+(`DreamCity.Interior.Grammar.AnInteriorKeepsALevelScopesPolygonAsAFloor`, `DreamCity.Interior.Grammar.WhatIsWrongWithAnInteriorIsSaid`).
+The library's towers, machiya and medieval houses mark their ground floor so where their lot has shops, a storey high, and
+build every piece as they did (`DreamCity.Interior.Library.MarkingRoomsMovesNothingTheLibraryBuilds`):
+
+```text
+    Mass -> comp(Faces) { Front: Wall  Side: Wall  Back: Wall  Top: RoofFlat  Bottom: Room }
+    Room when lot.shops > 0 -> interior("shop", Height = 4.1m)
+    Room -> nil
+```
+
 **Deforming.** `Fit = Deform` fills the box exactly as `Stretch` does, and where its scope is bent it bends the piece's
 mesh itself along the curve there, instead of laying the whole piece on a chord. The curve is the edges of a face round
 a bend of its footprint (`comp(Faces)` above) or the centreline of the road a street profile dresses (Street profiles
@@ -606,6 +686,10 @@ only as a line or a roof covers nothing. The output keeps each bottom in the wor
 (`FDreamCityGrammarOutput::Footprints`); the yards are what the lot has left (`City.md`, Yards). A grammar that places
 pieces on its footprint without a mass covers nothing of it.
 
+Every mass something is built of, wherever it stands -- on the ground, on another, lifted -- is kept too, whole: its
+bottom, base, height and taper, and the roof over it (`FDreamCityGrammarOutput::Masses`), what a city's far view draws its
+building as (`Far.md`). Two rules that each `comp` one mass -- its storeys, and its signs on its faces -- keep it once.
+
 ## Yard grammars
 
 A grammar whose header says `Yard = true` dresses the ground round buildings instead of building on lots: each yard, way
@@ -621,6 +705,7 @@ as the symbol of its kind, and a kind it has no symbol for is left bare.
 | `Courtyard` | land the lots of a block shut in, or a court a building closes round |
 | `Spare` | a block's land along a street no lot took, or a lot nothing is built on |
 | `Door`, `Drive` | the ground a door's or a garage's way out takes, from the building to its street or a landing before it |
+| `GapYard` | a gap between lots too small or too narrow for a lot or a yard, the buildings' blind walls either side, X along its longest edge |
 
 ```text
 // The yards of a street of houses: grass before them, a hedge along the street, a fence along each lot's line where
@@ -645,7 +730,7 @@ line; a way's along its building, X across the way and Y out from the door -- an
 lot. No district's setbacks or coverage shape it: they place a building on its lot, and a yard is what they leave. Its edges
 are the yard's (`City.md`, Yards): `Front` along a street or open public ground, `Back` along a building, `Side` the rest,
 with the tags that say what is across -- `edge.lot`, `edge.building`, `edge.yard`, `edge.seam`, `edge.path`, `edge.drive`,
-`edge.courtyard`, `edge.spare`, `edge.own`, and a lot's `edge.boundary`, `edge.wall`, `edge.open`. It reads `lot.*` of the
+`edge.courtyard`, `edge.spare`, `edge.gap`, `edge.own`, and a lot's `edge.boundary`, `edge.wall`, `edge.open`. It reads `lot.*` of the
 lot the yard is of -- its height, its setbacks, what it is for -- and `yard.*` of the yard:
 
 | | |
@@ -662,6 +747,87 @@ grammar's alone (DCG2040), and so is reading the ground round a building: a yard
 and one with none of the symbols above is an error (DCG2050). A district names one as its `Yard`, never as the grammar its
 lots are built with (`DCT2095`). Its scopes hang off the yard, scope id = H(Scope, yard, path), scope seed = H(seed, yard's
 seed, path).
+
+## Room grammars
+
+A grammar whose header says `Room = true` furnishes a shop's room instead of building on a lot (`City.md`, Rooms): its
+walls lined, its floor and its ceiling, its lamps, what stands in it. It has no `Lot`: the room starts as `Room`, a level
+footprint of its floor inside its walls, X along the wall its main door is in and Y into the room, standing at the floor;
+one with no `Room` is an error (DCG5101). Its edges are its walls -- `Front` one its shop's glass or doors stand on, `Back`
+the cut behind it, `Side` the rest -- each a face of its own round any bend, and `comp(Faces)` of the room's mass gives each
+wall, its floor (`Bottom`) and its ceiling (`Top`) looking into the room: a wall's face X along it, Y up it and Z out of it
+into the room, so what is laid against a wall stands in the room from its back on the wall. Its first `Front` face is its
+main door's wall's.
+
+```text
+// A room lined round its glass and doors, its staff door in its back wall's hole, its floor tiled, shelves along its sides,
+// and nothing laid before its doors or in an aisle from its main door to its middle.
+grammar Shop(Kit = "@dreamcity/kits/Interior", Room = true)
+{
+    Room     -> keep(Aisle = 1.2m) Shell
+    Shell    -> extrude(room.height) comp(Faces) { Front: Lined  Back: Back  Side: Side  Bottom: Floor }
+    Lined    -> lining() Panel
+    Back     -> lining(Staff = Door) Panel
+    Side     -> Lined Shelves
+    Shelves  -> split(X) "[End][Shelf]*[End]"
+    End(Size = 1m, Scalable) -> nil
+    Shelf(Size = Kit.Shelf.Size.x) -> mesh(Kit.Shelf, Fit = None)
+    Panel    -> mesh(Kit.WallPanel, Fit = Stretch)
+    Door     -> mesh(Kit.StaffDoor, Fit = Stretch)
+    Floor    -> mesh(Kit.Floor, Fit = Tile)
+}
+```
+
+It reads `lot.*` of its shop's lot and `room.*` of the room; `room.*` is a room grammar's alone (DCG5100):
+
+| | |
+| --- | --- |
+| `room.height` | how high it is, cm |
+| `room.width` | how long its front is, its front walls together |
+| `room.depth` | how deep it runs from its main door's wall as it starts, along Y |
+| `room.door_x` | how far its main door's middle stands along its wall, on that wall's face: its X on the first `Front` face |
+| `room.door_width` | how wide its main door's hole is |
+| `room.doors` | how many doors of its shop open into it |
+| `room.back` | how long its longest back wall is; 0 where it has none, a shop glazed all round |
+
+**lining(Window, Door, Staff) Symbol** lines a wall of the room round the holes in it -- its shop's windows' glass and doors,
+its staff door -- that the bake measured (`City.md`, Rooms): the face less its holes as upright strips side by side, cut where
+a hole begins or ends along the wall and each strip cut round the holes in it, strips of the same cuts one, each piece a
+scope of `Symbol`'s, set back 2 cm behind the wall's line, as far as a front wall stands in from its facade, so a lining 2 cm
+thick meets the facade's back and no gap shows beside the glass. Each hole grows the symbol its kind names, as far back --
+`Staff = Door` a staff door's leaf in its hole -- and a hole whose kind names none is left open. A face that is no wall of
+the room -- its floor, its ceiling -- or a wall with no holes is lined whole, `DreamCity.Interior.Grammar.ALiningCoversItsWallButItsHolesAndEachHoleGrowsWhatItNames`.
+
+**keep(Door, Aisle)** keeps ground of the room clear of what is laid under the scope: before each door of it -- its shop's,
+and its staff door -- `Door` deep (1.4 m where it says not) and the door's hole and 30 cm to either side of it wide; and an
+aisle `Aisle` wide (90 cm) from its main door to its floor's middle, as it is walked -- straight in as deep as the middle,
+then across to it; besides what a keep above it keeps. A piece whose box
+reaches more than a centimetre into that ground, past the room's walls or into a piece laid under a keep before it is not
+laid -- moved nowhere, the rest keeping their identities -- unless it lies wholly below 2 cm over the floor, as a rug does, or
+wholly above 2.1 m, as a lamp does; what the lining lays and its holes grow is the wall's and is laid. So nothing a keep lays
+overlaps, and what is laid first stands: what a rule lays against the walls before what it lays on the floor keeps the
+floor's off it. How many were kept off the room says (`FDreamCityGrammarOutput::KeptOff`). Either a
+plain length of nothing to 5 m, or it is an error (DCG5103), and one read out of that is made what it can be
+(`DreamCity.Interior.Grammar.KeepKeepsTheGroundBeforeItsDoorsAndItsAisleClear`). `lining` and `keep` are a room grammar's
+alone (DCG5102), a room grammar is no yard grammar and takes no `MinFrontage` (DCG2006), and one given a lot -- or a grammar
+of lots given a room -- grows nothing, said (DCG5001; `DreamCity.Interior.Grammar.WhatIsWrongWithARoomGrammarIsSaid`).
+
+Its scopes hang off the room, scope id = H(Scope, room, path), scope seed = H(its seed, path), its seed H(room, "room"): a room is
+furnished the same, to the bit, whatever else of the city there is or changes, and wherever its outline starts
+(`DreamCity::Rooms::Furnish`, `DreamCityFurnishing.h`;
+`DreamCity.Interior.Grammar.ARoomGrammarStartsFromItsRoomItsFacesLookingIntoIt`).
+
+The library's room grammars (`@dreamcity/grammars/Interiors.dcg`, over `@dreamcity/kits/Interior`) are a `Cafe` -- its
+counter along its back wall from 1.5 m in from the start of the face, clear of its staff door towards the end, or in a shop
+glazed all round beside its main door; a bar with stools along the main door's wall's glass, tables for four in a band along
+each side, its middle open -- a `Convenience` store -- its register against its main door's wall beside the door, fridges
+along its back, shelves along its sides, rows of shelving square to its front with 1.2 m aisles -- and a `GenericShop` -- its
+register along its back wall, or beside its main door, shelves along its sides, racks and display tables in a band along
+each side. Each lines its walls and tiles its floor and its ceiling, drawn as a surface each, hangs a lamp every 3.6 m or so
+marked `point("light")` 65 cm under the ceiling, hangs its staff door, and keeps its doors and a 1.2 m aisle clear; its floor
+is laid out set in from every wall, and what a wall or a ceiling is too short for is left out. Every room of the island is furnished by one, nothing of it overlapping, past its walls or before its doors, its till
+reached from its main door by someone 90 cm across on a 10 cm grid
+(`DreamCity.Interior.Library.EveryRoomOfTheIslandIsFurnishedClearOfItsDoorsAndOfItself`).
 
 ## Street profiles
 
@@ -877,7 +1043,10 @@ the city's material for it or the plugin's near-black `MI_Cable`.
 A profile whose header says `Corner = true` dresses the corners of junctions instead of roads: the sidewalk round each
 corner, from where one road's kerb meets the junction to where the next road's does. A road class names it with
 `Corners = Name` (`City.md`). Its piece is the corner's sidewalk straightened as a street profile's right sidewalk is: X
-from the street line, 0, to the kerb, `corner.sidewalk`; Y along the kerb, the junction on its left; Z up. Its
+from the street line, 0, to the kerb, `corner.sidewalk`; Y along the kerb, the junction on its left; Z up. Before its start
+-- a negative Y -- it runs back along the first road's kerb, and past its end on along the last road's, as far as each road
+goes, so what it stands back along a road stands by that road's kerb, not off the end of the corner's curve
+(`DreamCity.Streets.Corners.PastItsEndsACornerRunsOnAlongEachRoadsKerb`). Its
 expressions read the corner, and neither `road.*` nor `lot.*` (DCG2040), nor can a street profile read `corner.*`; it
 takes `Kit`, `Align` and `MinWidth` as a street profile does, and cannot be reversed.
 
@@ -915,6 +1084,7 @@ profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1
 | `corner.first_titled`, `corner.last_titled` | 1 where each road has a `Title` to write on its name plates, else 0 |
 | `corner.first_control`, `corner.last_control` | how each road comes into the junction (`City.md`, Junctions): 0 on its way, 1 giving way, 2 stopping first, 3 by lights |
 | `corner.posts` | 1 where a row of short posts is to stand along the kerb round the corner -- the class of either of its roads says `CornerPosts`, the junction has three roads or more and the corner opens less than 150 degrees -- not the straight kerb across from a road that ends on another -- else 0: the library's `StreetCorner` and `CornerSignals` stand the street kit's `HazardPost` along the kerb 1.2 m or so apart and as far from either end (`StreetCorner` with no bollard in the middle then, its lamp alone) |
+| `corner.first_length`, `corner.last_length` | how long each road runs from this junction's crossing to the next junction's, cm: what its `road.length` reads |
 | `corner.first_directions`, `corner.last_directions` | 1 where the traffic each road brings in by the corner is to be shown which way leads where -- its class says `Directions`, it comes in by the corner and the junction has three roads or more -- else 0 ([Direction signs](#direction-signs)) |
 
 Its scopes hang off the corner, scope id = H(Scope, corner, path), scope seed = H(seed, corner's seed, path). A point it
@@ -997,8 +1167,9 @@ over the junction. A junction is lit first and its stretches after, as cities se
 dark however close its junctions come. Each lamp marks where its light falls with `point("light")` (`Runtime.md`, By night)
 (`DreamCity.Library.Lamps.NoStretchOrJunctionOfTheLibrarysStreetsIsLeftDark`).
 
-The library's street profile marks the middle of each bench it stands with `point("seat")`, facing the road, and its bus
-stop the middle of the shelter's bench: somewhere for someone to sit, as a behaviour's `Use(seat)` takes one (`Behaviour.md`).
+The library's street profile stands benches, and its bus stop a shelter, whose seats are the street kit's: the bench's three
+along it, facing the road, and lain on whole, the shelter's four along its bench (`Kits.md`, Points) -- somewhere for someone
+to sit, as a behaviour's `Use(seat)` takes one (`Behaviour.md`).
 The shelter stands by the kerb, open to the road 1.07 m back from it, and the stop marks the walk behind it with its own
 `walk(Min = 1.5m)`; the boulevards mark theirs whole, but by a stop -- one as near as the stretch is long -- in paces of a
 metre or so and none where `near.stop` is 0, so where a stop stands the walk is the stop's. The street's lamps stand where
@@ -1119,11 +1290,58 @@ pieces than a name plate's -- within a fortieth of the em of it, three at most (
 word is drawn once into its city's atlas of words, and a sign is a quad of its cell, as big as the word is written on it
 (`City.md`, The atlas of words); only a word the atlas has no room for is written as triangles.
 
+### Raised letters
+
+A sign says how far its letters stand out of its face with `Raised`, a length from 0.5 to 30 cm, and how far in their front
+edge is rounded over with `Bevel`: a length, or a length and in how many steps from 1 to 4, `Bevel = (1cm, 3)`; a quarter
+of `Raised` in 2 steps unless it says. Where its lot raises its signs -- where it advertises at Showcase, or its district
+or city says (City.md, Raised signs) -- its word is a mesh of its glyphs standing on the sign's face where its flat words
+would lie: its front `Raised` out of the face, its edge rounded over by `Bevel`, its sides back to the face, painted in its brand's colour
+or its district's ink; drawn within 40 m of the camera and its quad, as a flat sign's, beyond, the one handing over to the
+other (`DreamCity.Signs.Raised.ASignSaysHowFarItsLettersStandOutAndACityOrDistrictWhereTheyDo`,
+`DreamCity.Signs.Raised.ARaisedSignStandsItsWordsMeshOnItsFaceNearAsTheBakeAndAGrownLotDo`). Anywhere else its letters lie
+flat on it, as any sign's. `Raised` or `Bevel` on any point but a sign, or a `Bevel` with no `Raised`, is an error
+(`DCG5094`), as is a `Raised` other than a length from 0.5 to 30 cm, or a `Bevel` other than a length with 1 to 4 steps
+(`DCG5095`), or a `Bevel` wider than the letters stand out (`DCG5096`). A fascia whose letters stand 4 cm out, their edge
+rounded over a centimetre in 3 steps:
+
+```text
+    FasciaSign when lot.shops > 0 -> point("sign", Size = (6m, 60cm), Offset = (0, lot.sign_band + 30cm, 23cm), Raised = 4cm, Bevel = (1cm, 3))
+```
+
+The library's towers raise their fascia's sign so, 4 cm.
+
+### Door plates
+
+A building's grammar marks a door's number plate with `point("number", Size = (w, h))`, near the door's own `point("door")`:
+the number of the building's door nearest it, within 3 m, is written there as a sign of no brand is -- as big as the face
+holds, half a centimetre in front of it, facing the way the point faces, in `MI_NeonWhite` or its `Material` and the colour
+its district gives signs, `SignInk` -- but always in the engine's default face, whatever face the district's signs are in. It
+says the number as its street's names table writes a plate (`Numbers { Plate = "No. {n}"; }`, above): the number alone
+unless the table says, a number shared as `Sub` writes it, 12-1 (`DreamCity.Addresses.ADoorsPlateSaysItsNumberAsItsStreetsTableWritesAPlate`).
+A plate near no door with an address says nothing; one of no `Size` is an error (`DCG2005`). A plate is no place to
+go to: the bake keeps no point there. The library's medieval houses have one beside the door at eye height, the towers one
+beside the lobby door, the Kyoto houses one on the post beside the noren:
+
+```text
+    Door(Size = Kit.Door.Size.x) -> DoorLeaf Way DoorPlate
+    Way                          -> point("door")
+    DoorPlate                    -> point("number", Size = (36cm, 18cm), Offset = (78cm, 175cm, 12cm))
+```
+
+A city has as many plates as doors, each its own words, which no atlas of words holds. So they are written from an atlas of
+their characters instead (City.md, The atlas of plates): along a line, each character of the plate but a space a quad of its
+cell, side by side as the pen moves along it, at the em a sign writes the whole line at
+(`DreamCity.Addresses.Plates.APlateIsWrittenACharacterAtATimeFromItsCitysAtlasOfPlates`). A plate with a character the atlas
+has no room for, an upright plate -- on a face half again as high as it is wide -- and every plate of a city with no atlas of
+plates are written as triangles.
+
 ### Direction signs
 
 Traffic coming into a junction of three roads or more by a road whose class says `Directions = true` (`City.md`) is shown
 which way leads where. `corner.first_directions` and `corner.last_directions` are 1 where the traffic each of a corner's two
-roads brings in by it is to be shown, and a corner profile stands a sign for it and marks its face with
+roads brings in by it is to be shown, and a corner profile stands a sign for it -- the library's 12 m back along that road,
+where it runs more than 13 m (`corner.first_length`, `corner.last_length`) -- and marks its face with
 `point("directions", Size = (w, h))`; the bake draws there, for the traffic coming in by the road the point stands nearer the
 end of, its ways out (`DreamCity::Directions::WaysOut`, `DreamCityDirections.h`): of the junction's other roads with a lane
 leaving it, the one nearest straight on within 35 degrees, and on either side the one nearest square to the way in. Each
@@ -1202,6 +1420,13 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | | | DCG5063 / 5064 | `occupy` by doors outside a street profile / on a scope that is not level: nothing is held |
 | | | DCG5070 / 5071 | once the dressing is settled, a piece stands in a walk / a walk is narrower than its `Min` (warning) |
 | | | DCG5072 | two ads of an adverts table with texts known to a localization by one key: of one brand, neither given an `Id` (error) |
+| | | DCG5080 | a point laid `Every` so far along a box shorter than that: none is laid there (warning) |
+| | | DCG5082 | a piece of a slot that moves bent onto a curve (`Fit = Deform`): drawn as triangles, it does not move and is no item of the interaction (warning; `Interaction.md`) |
+| | | DCG5094 / 5095 / 5096 | `Raised` or `Bevel` on a point but a sign, or a `Bevel` with no `Raised` / either out of its range / a `Bevel` wider than `Raised` |
+| | | DCG5097 / 5098 / 5099 | `interior()` on a scope that is not level, no room kept (warning) / its kind no word, or a `Height` or `Wall` out of its range (error written, warning read) / a second room of a kind on one building, the first kept (warning) |
+| | | DCG5100 / 5101 | `room.*` in a grammar that furnishes no room / a room grammar with no `Room` (errors) |
+| | | DCG5102 / 5103 | `lining` or `keep` in a grammar that furnishes no room / `keep`'s `Door` or `Aisle` not a length of nothing to 5 m (errors) |
+| | | DCG5104 | parts of a building's footprint narrower than `DreamCity.Grammar.LeastPart` (4 m) cut away before it grows: an arm of its lot (info; `City.md`, Setback) |
 
 Some warnings are a grammar falling back as it was written to on a lot it does not fit, not a fault: a split
 that leaves a gap or has no room (DCG5020 / 5021) on a face narrower than its string, a lot set back to nothing

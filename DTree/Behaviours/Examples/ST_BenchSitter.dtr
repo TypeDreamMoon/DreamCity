@@ -1,0 +1,21 @@
+// Someone who likes a sit: early in the day on a seat under a shelter, by day on any seat but a bench someone lies on, each
+// for Sit seconds, walking between; what they hold of a seat read as they go (Held Spot).
+StateTree(Name="Behaviours/Examples/ST_BenchSitter", Root="Plugin.DreamCity", Schema=Person)
+{
+    Parameters = { float Sit = 60; }
+    Globals = { Seat = HeldSpot(); }
+
+    State Root {
+        -> Root
+
+        State Sheltered {
+            if Hour(7, 9)
+            do Use(seat, Tags = ["sheltered"]), Wait(Params.Sit)
+        }
+        State Sitting {
+            if Chance(0.5) and not SpotKind(lie)
+            do Use(seat), Wait(Params.Sit)
+        }
+        State Walking { do Wait(30) }
+    }
+}

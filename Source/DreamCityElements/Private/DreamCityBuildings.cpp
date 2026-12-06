@@ -7,6 +7,7 @@
 #include "DreamCityConnections.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityLayout.h"
+#include "DreamCityLife.h"
 #include "DreamCityLettering.h"
 #include "DreamCityRandom.h"
 #include "DreamCityStreetProfiles.h"
@@ -191,10 +192,13 @@ FDreamCitySurfaceMesh& FDreamCityBuildingTarget::SurfaceFor(const FString& Mater
 	return (*Surfaces)[*Found];
 }
 
-FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh, const TConstArrayView<FString> Materials, const bool bDecal, const EDreamCityShown Shown)
+FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh, const TConstArrayView<FString> Materials, const bool bDecal, const EDreamCityShown Shown,
+	const EDreamCityCollision Collision, const float CullDistance)
 {
-	// A group is a mesh made of given materials, drawn as a decal or not, by day, by night or always: the key holds them all,
-	// a character no path has between them.
+	// A group is a mesh made of given materials, drawn as a decal or not, by day, by night or always, colliding as its slots
+	// say where they say, drawn near alone or at any distance: the key holds them all, a character no path has between them. A
+	// slot that says nothing of how it collides adds nothing, so a city whose kits say nothing gathers its pieces as it always
+	// did; and so does a piece drawn at any distance.
 	FString Key = Mesh;
 	for (const FString& Material : Materials)
 	{
@@ -207,7 +211,16 @@ FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh,
 	}
 	if (Shown != EDreamCityShown::Always)
 	{
-		Key += Shown == EDreamCityShown::Day ? TEXT("|day") : TEXT("|night");
+		Key += DreamCity::ShownKey(Shown);
+	}
+	if (Collision != EDreamCityCollision::Unsaid)
+	{
+		Key += Collision == EDreamCityCollision::Own ? TEXT("|own") : Collision == EDreamCityCollision::Merged ? TEXT("|merged")
+			: Collision == EDreamCityCollision::Apart ? TEXT("|apart") : TEXT("|nocollision");
+	}
+	if (CullDistance > 0.0f)
+	{
+		Key += FString::Printf(TEXT("|near%d"), FMath::RoundToInt32(CullDistance));
 	}
 	int32* Found = GroupOf.Find(Key);
 	if (!Found)
@@ -217,6 +230,8 @@ FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh,
 		Added.Materials = TArray<FString>(Materials.GetData(), Materials.Num());
 		Added.bDecal = bDecal;
 		Added.Shown = Shown;
+		Added.Collision = Collision;
+		Added.CullDistance = CullDistance;
 		if (const int32* Expected = ExpectedPieces.Find(Key))
 		{
 			Added.Transforms.Reserve(*Expected);
@@ -230,7 +245,7 @@ FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh,
 
 void FDreamCityBuildingTarget::AddPiece(const FDreamCityPlacedPiece& Piece, const FDreamCityId& Lot)
 {
-	FDreamCityInstanceGroup& Group = GroupFor(Piece.Mesh, Piece.Materials, Piece.bDecal, Piece.Shown);
+	FDreamCityInstanceGroup& Group = GroupFor(Piece.Mesh, Piece.Materials, Piece.bDecal, Piece.Shown, Piece.Collision, Piece.CullDistance);
 	Group.Transforms.Add(Piece.Transform);
 	Group.Instances.Add(Piece.Instance);
 	Group.Lots.Add(Lot);
@@ -244,8 +259,9 @@ void FDreamCityBuildingTarget::AddPiece(const FDreamCityPlacedPiece& Piece, cons
 		}
 		Group.Tints.Add(Piece.bTinted ? FVector3f(Piece.Tint.R, Piece.Tint.G, Piece.Tint.B) : FVector3f::OneVector);
 	}
-	// A window keeps how high it stands, grimy or not: its material tells its floor by it.
-	const bool bLit = Piece.Light.X > 0.0f;
+	// A window keeps how high it stands, grimy or not: its material tells its floor by it. A shop's sign's letters keep its
+	// hours as a window's light.
+	const bool bLit = Piece.Light.X > 0.0f || Piece.Light.Z > 0.0f;
 	if (Piece.Grime > 0.0f || bLit || !Group.Grimes.IsEmpty())
 	{
 		while (Group.Grimes.Num() < Group.Transforms.Num() - 1)
@@ -283,7 +299,7 @@ void FDreamCityBuildingTarget::Append(const TConstArrayView<FDreamCitySurfaceMes
 	}
 	for (const FDreamCityInstanceGroup& Part : OtherGroups)
 	{
-		FDreamCityInstanceGroup& Group = GroupFor(Part.Mesh, Part.Materials, Part.bDecal, Part.Shown);
+		FDreamCityInstanceGroup& Group = GroupFor(Part.Mesh, Part.Materials, Part.bDecal, Part.Shown, Part.Collision, Part.CullDistance);
 		const int32 Before = Group.Transforms.Num();
 		Group.Transforms.Append(Part.Transforms);
 		Group.Instances.Append(Part.Instances);
@@ -421,6 +437,7 @@ namespace DreamCity
 				const int32 SlotOf = Kit && !Instance.Slot.IsNone() ? Kit->FindSlot(Instance.Slot) : INDEX_NONE;
 				Piece.bDecal = SlotOf != INDEX_NONE && Kit->Slots[SlotOf].bDecal;
 				Piece.Shown = Instance.Shown;
+				Piece.Collision = SlotOf != INDEX_NONE ? Kit->Slots[SlotOf].Collision : EDreamCityCollision::Unsaid;
 				if (Deform && !Piece.Mesh.IsEmpty())
 				{
 					const TSharedRef<FDreamCityPlacedBend> Bend = MakeShared<FDreamCityPlacedBend>();
@@ -474,27 +491,116 @@ namespace DreamCity
 		return true;
 	}
 
-	TArray<FDreamCityLetters> LetterSigns(const FDreamCityLot& Lot, const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FString> Words,
-		const TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing, const TConstArrayView<FDreamCityWordCell> Cells, const TConstArrayView<FDreamCityShapedLine> Shaped,
-		const FDreamCitySignStyle& Style)
+	/** What a door's number plate of a lot's building writes -- the plate of the lot's door nearest it, within NumberReach -- in
+	 *  the default face, along a line or upright; false where it writes nothing, and at a sign's point. */
+	static bool PlateWordAt(const FDreamCityGrammarPoint& Point, const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FDreamCityDoorPlate> Plates,
+		DreamCity::Words::FWord& Out)
 	{
-		TArray<FDreamCityLetters> Out;
-		const FDreamCityBrand* Brand = Brands::BrandOf(Lot, Brands);
-		const FString Font = Brand ? Brands::FaceOf(*Brand) : Style.Font.IsEmpty() ? Lettering::DefaultFont() : Style.Font;
-		for (const FDreamCityGrammarPoint& Point : Points)
+		if (Plates.IsEmpty() || !Point.Tags.Contains(Grammar::NumberTag) || Point.Tags.Contains(Grammar::SignTag) || Point.Size.X <= 0.0 || Point.Size.Y <= 0.0)
 		{
-			DreamCity::Words::FWord Word;
-			if (!SignWordAt(Lot, Point, Words, Brand, Font, Word))
+			return false;
+		}
+		const FDreamCityDoorPlate* Plate = nullptr;
+		double Nearest = Grammar::NumberReach;
+		for (const FDreamCityGrammarPoint& Door : Points)
+		{
+			if (!Door.Tags.Contains(DreamCity::PointTags::Door))
 			{
 				continue;
 			}
+			const double Distance = FVector::Distance(Door.Transform.GetLocation(), Point.Transform.GetLocation());
+			const FDreamCityDoorPlate* Found = Distance <= Nearest ? Addresses::FindPlate(Plates, Door.Instance) : nullptr;
+			if (Found && (!Plate || Distance < Nearest))
+			{
+				Plate = Found;
+				Nearest = Distance;
+			}
+		}
+		if (!Plate || Plate->Text.TrimStartAndEnd().IsEmpty())
+		{
+			return false;
+		}
+		Out.Text = Plate->Text;
+		Out.Font = Lettering::DefaultFont();
+		Out.bUpright = Lettering::SignUpright(Out.Text, Point.Size.X, Point.Size.Y);
+		return true;
+	}
+
+	/** A plate along a line written from its city's atlas of plates, into Out: a quad of each of its characters' cells but a
+	 *  space's, side by side as the pen moves along it (DreamCity::Words::PlateQuads), in the city's own child of Material,
+	 *  every corner the plate's one light -- false, writing nothing, where Material has no child, a character no glyph, or the
+	 *  plate's face does not stand. */
+	static bool PlateGlyphsAt(const FDreamCityGrammarPoint& Point, const FString& Text, const FString& Material, const FDreamCityPlates& Plates, const FDreamCitySignStyle& Style,
+		TArray<FDreamCityLetters>& Out)
+	{
+		const FString& Drawn = Words::MaterialFor(Plates.Materials, Material);
+		TArray<Words::FPlateQuad> Quads;
+		if (Drawn == Material || !Words::PlateQuads(Text, Plates.Glyphs, Point.Size, Quads))
+		{
+			return false;
+		}
+		const FVector Location = Point.Transform.GetLocation();
+		const FVector Forward = Point.Transform.GetUnitAxis(EAxis::X);
+		// A plate one light, as a sign's quad is: H(its identity) on every corner (NightShare).
+		FColor Colour = Style.Ink.Get(FColor::White);
+		Colour.A = static_cast<uint8>((Point.Instance.Value >> 24) & 0xFF);
+		const int32 First = Out.Num();
+		for (const Words::FPlateQuad& Quad : Quads)
+		{
+			const FVector2D Corners[] = { Quad.Low, { Quad.High.X, Quad.Low.Y }, Quad.High, Quad.Low, Quad.High, { Quad.Low.X, Quad.High.Y } };
+			FDreamCityLetters Glyph;
+			TArray<FVector2D> Flats;
+			if (!Lettering::Stand(Corners, Location, Forward, Lettering::SignWordsLift, Glyph.Corners, Flats, Point.bLeans))
+			{
+				Out.SetNum(First);
+				return false;
+			}
+			for (const FVector2D& Flat : Flats)
+			{
+				Glyph.UVs.Add(100.0 * FVector2D(Words::PlateLocalAt(Quad, Flat)));
+			}
+			Glyph.Material = Drawn;
+			Glyph.Cell = FVector4f(Quad.Glyph->Origin.X, Quad.Glyph->Origin.Y, Quad.Glyph->Size.X, Quad.Glyph->Size.Y);
+			Glyph.Colour = Colour;
+			Out.Add(MoveTemp(Glyph));
+		}
+		return true;
+	}
+
+	static TSet<FDreamCityId> RaisedPointsOf(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FString> Words,
+		TConstArrayView<FDreamCityBrand> Brands, TConstArrayView<FDreamCityWordCell> Cells, TConstArrayView<FDreamCityShapedLine> Shaped, const FDreamCitySignStyle& Style);
+
+	TArray<FDreamCityLetters> LetterSigns(const FDreamCityLot& Lot, const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FString> Words,
+		const TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing, const TConstArrayView<FDreamCityWordCell> Cells, const TConstArrayView<FDreamCityShapedLine> Shaped,
+		const FDreamCitySignStyle& Style, const FDreamCityPlates& Plates)
+	{
+		TArray<FDreamCityLetters> Out;
+		// The signs whose letters stand up near: their quads drawn only farther off.
+		const TSet<FDreamCityId> Near = RaisedPointsOf(Lot, Points, Words, Brands, Cells, Shaped, Style);
+		const FDreamCityBrand* LotBrand = Brands::BrandOf(Lot, Brands);
+		const FString LotFont = LotBrand ? Brands::FaceOf(*LotBrand) : Style.Font.IsEmpty() ? Lettering::DefaultFont() : Style.Font;
+		for (const FDreamCityGrammarPoint& Point : Points)
+		{
+			// A plate is written as a sign of no brand is, in the default face.
+			DreamCity::Words::FWord Word;
+			const bool bSign = SignWordAt(Lot, Point, Words, LotBrand, LotFont, Word);
+			if (!bSign && !PlateWordAt(Point, Points, Plates.Plates, Word))
+			{
+				continue;
+			}
+			const FDreamCityBrand* Brand = bSign ? LotBrand : nullptr;
 			FDreamCityLetters Sign;
 			Sign.Material = !Point.Material.IsNone() ? Point.Material.ToString() : FString(Brand ? BrandLettersMaterial : SignLettersMaterial);
+			// Along a line from its city's atlas of plates where that has all its characters; else as triangles.
+			if (!bSign && !Word.bUpright && PlateGlyphsAt(Point, Word.Text, Sign.Material, Plates, Style, Out))
+			{
+				continue;
+			}
 			const FVector Location = Point.Transform.GetLocation();
 			const FVector Forward = Point.Transform.GetUnitAxis(EAxis::X);
 			FString Missing;
 			bool bStood = false;
-			const FDreamCityWordCell* Cell = Cells.IsEmpty() ? nullptr : DreamCity::Words::Find(Cells, Word);
+			const FDreamCityWordCell* Cell = Cells.IsEmpty() || !bSign ? nullptr : DreamCity::Words::Find(Cells, Word);
 			const FDreamCityShapedLine* Line = DreamCity::Words::FindShaped(Shaped, Word.Text, Word.Font);
 			// A file face's word from its cell alone, its font never read; any other as ShapeSign writes it, measured against
 			// its cell.
@@ -518,6 +624,7 @@ namespace DreamCity
 					}
 					Sign.Cell = FVector4f(Cell->Origin.X, Cell->Origin.Y, Cell->Size.X, Cell->Size.Y);
 					Sign.Bolden = DreamCity::Words::BoldenOf(*Cell);
+					Sign.bNear = Near.Contains(Point.Instance);
 					bStood = true;
 				}
 			}
@@ -576,6 +683,162 @@ namespace DreamCity
 			}
 			Out.AddUnique(MoveTemp(Word));
 		}
+	}
+
+	void PlateTextsOf(const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FDreamCityDoorPlate> Plates, TArray<TPair<FString, FString>>& Out)
+	{
+		for (const FDreamCityGrammarPoint& Point : Points)
+		{
+			DreamCity::Words::FWord Word;
+			if (PlateWordAt(Point, Points, Plates, Word) && !Word.bUpright)
+			{
+				Out.AddUnique({ Word.Text, !Point.Material.IsNone() ? Point.Material.ToString() : FString(SignLettersMaterial) });
+			}
+		}
+	}
+
+	Raised::FLook RaisedLookOf(const FDreamCityWordCell& Cell, const double Advance, const FVector2D& Face, const float Depth, const float Bevel, const int32 Steps)
+	{
+		const double Em = Lettering::SignEm(Cell.bUpright, Lettering::CharactersOf(Cell.Text.TrimStartAndEnd()), Advance, Face.X, Face.Y);
+		const double Width = Bevel < 0.0f ? Depth * 0.25 : Bevel;
+		Raised::FLook Look;
+		Look.BevelEm = Em > 0.0 ? static_cast<float>(FMath::Max(FMath::RoundToDouble(Width / Em * 200.0), 1.0) / 200.0) : 0.0f;
+		Look.BevelDepth = Depth > 0.0f ? static_cast<float>(FMath::Clamp(FMath::RoundToDouble(Width / Depth * 20.0), 1.0, 20.0) / 20.0) : 0.0f;
+		Look.Steps = Steps;
+		return Look;
+	}
+
+	/** Each raised sign of a lot's building, where it raises them: the point, its word, its word's cell, how far along its line
+	 *  the word runs, ems, its look, and its brand where its shops are one's. */
+	static void ForEachRaised(const FDreamCityLot& Lot, const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FString> Words,
+		const TConstArrayView<FDreamCityBrand> Brands, const TConstArrayView<FDreamCityWordCell> Cells, const TConstArrayView<FDreamCityShapedLine> Shaped,
+		const FDreamCitySignStyle& Style,
+		TFunctionRef<void(const FDreamCityGrammarPoint&, const DreamCity::Words::FWord&, const FDreamCityWordCell&, double, const Raised::FLook&, const FDreamCityBrand*)> Each)
+	{
+		if (!Style.bRaises || Cells.IsEmpty())
+		{
+			return;
+		}
+		const FDreamCityBrand* Brand = Brands::BrandOf(Lot, Brands);
+		const FString Font = Brand ? Brands::FaceOf(*Brand) : Style.Font.IsEmpty() ? Lettering::DefaultFont() : Style.Font;
+		for (const FDreamCityGrammarPoint& Point : Points)
+		{
+			DreamCity::Words::FWord Word;
+			if (Point.Raised <= 0.0f || !SignWordAt(Lot, Point, Words, Brand, Font, Word))
+			{
+				continue;
+			}
+			const FDreamCityWordCell* Cell = DreamCity::Words::Find(Cells, Word);
+			if (!Cell)
+			{
+				continue;
+			}
+			// As far along its line as the quad writes it: a file face's as its cell keeps it, any other's as the engine shaped it.
+			const double Advance = Cell->Advance > 0.0f ? Cell->Advance : Lettering::AdvanceOf(Word.Text, Word.Font, Word.bUpright ? nullptr : DreamCity::Words::FindShaped(Shaped, Word.Text, Word.Font));
+			Each(Point, Word, *Cell, Advance, RaisedLookOf(*Cell, Advance, Point.Size, Point.Raised, Point.Bevel, Point.BevelSteps), Brand);
+		}
+	}
+
+	/** The points of a lot's signs RaiseSigns stands letters up on: those whose raised word has a mesh. */
+	static TSet<FDreamCityId> RaisedPointsOf(const FDreamCityLot& Lot, const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FString> Words,
+		const TConstArrayView<FDreamCityBrand> Brands, const TConstArrayView<FDreamCityWordCell> Cells, const TConstArrayView<FDreamCityShapedLine> Shaped,
+		const FDreamCitySignStyle& Style)
+	{
+		TSet<FDreamCityId> Out;
+		if (Style.RaisedWords.IsEmpty())
+		{
+			return Out;
+		}
+		ForEachRaised(Lot, Points, Words, Brands, Cells, Shaped, Style,
+			[&Out, &Style](const FDreamCityGrammarPoint& Point, const DreamCity::Words::FWord& Word, const FDreamCityWordCell&, double, const Raised::FLook& Look,
+				const FDreamCityBrand*)
+		{
+			const FDreamCityRaisedWord* Made = Raised::Find(Style.RaisedWords, Word.Text, Word.Font, Word.bUpright, Look);
+			if (Made && !Made->Mesh.IsEmpty())
+			{
+				Out.Add(Point.Instance);
+			}
+		});
+		return Out;
+	}
+
+	void RaisedWordsOf(const FDreamCityLot& Lot, const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FString> Words,
+		const TConstArrayView<FDreamCityBrand> Brands, const TConstArrayView<FDreamCityWordCell> Cells, const TConstArrayView<FDreamCityShapedLine> Shaped,
+		const FDreamCitySignStyle& Style, TArray<FDreamCityRaisedWord>& Out, TArray<TPair<DreamCity::Words::FWord, FString>>* OutSigns)
+	{
+		ForEachRaised(Lot, Points, Words, Brands, Cells, Shaped, Style,
+			[&Out, OutSigns](const FDreamCityGrammarPoint& Point, const DreamCity::Words::FWord& Word, const FDreamCityWordCell&, double, const Raised::FLook& Look,
+				const FDreamCityBrand* Brand)
+		{
+			// What its quad is drawn in, as LetterSigns draws it.
+			if (OutSigns)
+			{
+				OutSigns->AddUnique({ Word, !Point.Material.IsNone() ? Point.Material.ToString() : FString(Brand ? BrandLettersMaterial : SignLettersMaterial) });
+			}
+			if (Raised::Find(Out, Word.Text, Word.Font, Word.bUpright, Look))
+			{
+				return;
+			}
+			FDreamCityRaisedWord& Added = Out.AddDefaulted_GetRef();
+			Added.Text = Word.Text;
+			Added.Font = Word.Font;
+			Added.bUpright = Word.bUpright;
+			Added.BevelEm = Look.BevelEm;
+			Added.Steps = Look.Steps;
+			Added.BevelDepth = Look.BevelDepth;
+		});
+	}
+
+	TArray<FDreamCityPlacedPiece> RaiseSigns(const FDreamCityLot& Lot, const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FString> Words,
+		const TConstArrayView<FDreamCityBrand> Brands, const TConstArrayView<FDreamCityWordCell> Cells, const TConstArrayView<FDreamCityShapedLine> Shaped,
+		const FDreamCitySignStyle& Style)
+	{
+		TArray<FDreamCityPlacedPiece> Out;
+		if (Style.RaisedWords.IsEmpty())
+		{
+			return Out;
+		}
+		ForEachRaised(Lot, Points, Words, Brands, Cells, Shaped, Style,
+			[&Out, &Style, &Lot](const FDreamCityGrammarPoint& Point, const DreamCity::Words::FWord& Word, const FDreamCityWordCell& Cell, const double Advance,
+				const Raised::FLook& Look, const FDreamCityBrand* Brand)
+		{
+			const FDreamCityRaisedWord* Made = Raised::Find(Style.RaisedWords, Word.Text, Word.Font, Word.bUpright, Look);
+			const FVector Forward = Point.Transform.GetUnitAxis(EAxis::X);
+			const FVector Facing = FVector(Forward.X, Forward.Y, 0.0).GetSafeNormal();
+			if (!Made || Made->Mesh.IsEmpty() || Facing.IsZero())
+			{
+				return;
+			}
+			// As big as the quad writes the word: the em on the face over the em in its cell's box.
+			const FVector2D Box = DreamCity::Words::CellBox(Cell);
+			const int32 Characters = Lettering::CharactersOf(Word.Text.TrimStartAndEnd());
+			const double InBox = Lettering::SignEm(Word.bUpright, Characters, Advance, Box.X, Box.Y);
+			const double Scale = InBox > 0.0 ? Lettering::SignEm(Word.bUpright, Characters, Advance, Point.Size.X, Point.Size.Y) / InBox : 0.0;
+			if (Scale <= 0.0)
+			{
+				return;
+			}
+			// Standing as the quad stands (DreamCity::Lettering::Stand): X to the reader's right, Y out of the face, Z up it.
+			const FVector Right = FVector::CrossProduct(Facing, FVector::UpVector);
+			const FVector Way = Point.bLeans ? Forward.GetSafeNormal() : Facing;
+			const FVector Up = Point.bLeans ? FVector::CrossProduct(Right, Way) : FVector::UpVector;
+			FDreamCityPlacedPiece& Piece = Out.AddDefaulted_GetRef();
+			Piece.Mesh = Made->Mesh;
+			Piece.Transform = FTransform(FMatrix(Right, Way, Up, FVector::ZeroVector).ToQuat(), Point.Transform.GetLocation(), FVector(Scale, Point.Raised, Scale));
+			Piece.Instance = FDreamCityIdBuilder(EDreamCityIdKind::Instance, Point.Instance).Text(TEXT("raised")).Build();
+			// Its sign's colour, linear: lit at night as a piece is that is no window, by a random of its own (NightShare).
+			const FColor Colour = Brand ? Brand->Colour : Style.Ink.Get(FColor::White);
+			Piece.bTinted = true;
+			Piece.Tint = FLinearColor::FromSRGBColor(Colour);
+			Piece.Collision = EDreamCityCollision::None;
+			Piece.CullDistance = RaisedNear;
+			// Lit while its shop is open, and half of them all night (DreamCity::Night::WindowLit).
+			if (Style.ShopHours != 0)
+			{
+				Piece.Light = FVector3f(0.0f, DreamCity::Life::SignRandom(Lot.Id), static_cast<float>(Style.ShopHours));
+			}
+		});
+		return Out;
 	}
 
 	namespace DreamCityBuildingsSigns
@@ -724,7 +987,7 @@ namespace DreamCity
 		{
 			if (Sign.Cell.IsSet())
 			{
-				Sign.Material = DreamCity::Words::MaterialFor(Materials, Sign.Material, Sign.Bolden);
+				Sign.Material = DreamCity::Words::MaterialFor(Materials, Sign.Material, Sign.Bolden, Sign.bNear);
 			}
 		}
 		for (FDreamCityAdvert& Advert : Adverts)
@@ -756,16 +1019,23 @@ namespace DreamCity
 		}
 		const FDreamCityKit* Kit = Expansion.FindKit(Grammar->Kit);
 		FDreamCityGrammarOutput Expanded = Grammar::Expand(Lot, *Grammar, Kit ? *Kit : NoKit);
+		// Its shop's hours on its front's windows, as the bake gave them.
+		const uint32 ShopHours = Expansion.HoursOf(Lot.Id);
+		DreamCity::Life::StampHours(Expanded.Instances, ShopHours, Lot.Id);
 		Building.Pieces = PlacePieces(Expanded.Instances, Kit, [&Expansion](const FDreamCityId& Instance) { return Expansion.FindPiece(Instance); },
 			[&Expansion](const FString& Mesh) { return Expansion.MeshExists(Mesh); });
+		// Its signs' raised letters, after its pieces, as the bake gathers them.
+		const FDreamCitySignStyle Style{ DreamCity::SignFontFor(Expansion.SignWords, Lot), DreamCity::SignInkFor(Expansion.SignWords, Lot),
+			DreamCity::RaisesSigns(Expansion.SignWords, Lot), Expansion.RaisedWords, ShopHours };
+		Building.Pieces.Append(RaiseSigns(Lot, Expanded.Points, Expansion.WordsFor(Lot), Expansion.Brands, Expansion.Words, Expansion.Shaped, Style));
 		// What the bake dropped as no one can see it, left out as it was.
 		if (!Expansion.Culled.IsEmpty())
 		{
 			Building.Pieces.RemoveAll([&Expansion](const FDreamCityPlacedPiece& Piece) { return Expansion.IsCulled(Piece.Instance); });
 		}
 		Building.Polygons = MoveTemp(Expanded.Polygons);
-		Building.Letters = LetterSigns(Lot, Expanded.Points, Expansion.WordsFor(Lot), Expansion.Brands, nullptr, Expansion.Words, Expansion.Shaped,
-			FDreamCitySignStyle{ DreamCity::SignFontFor(Expansion.SignWords, Lot), DreamCity::SignInkFor(Expansion.SignWords, Lot) });
+		Building.Letters = LetterSigns(Lot, Expanded.Points, Expansion.WordsFor(Lot), Expansion.Brands, nullptr, Expansion.Words, Expansion.Shaped, Style,
+			FDreamCityPlates{ Expansion.Plates, Expansion.PlateGlyphs, Expansion.PlateMaterials });
 		Building.Adverts = Adverts::AdvertSigns(Lot, Expanded.Points, Expansion.Adverts, Expansion.Brands, nullptr, Expansion.Words, Expansion.Shaped);
 		UseWordMaterials(Building.Letters, Building.Adverts, Expansion.WordMaterials);
 		Building.Diagnostics = MoveTemp(Expanded.Diagnostics);

@@ -51,6 +51,16 @@ enum class EDreamCityTurnMode : uint8
 
 	/** Its behaviour is asked: DreamCity.Decide.Vehicle.Turn. */
 	Ask,
+
+	/** The way onto the lane its traffic's sweepers went along longest ago: a street sweeper's round (Traffic.md, Duties). */
+	Sweep,
+
+	/** Only onto lanes along District, or with both ends within Margin of it and a way on from them that keeps so -- back
+	 *  towards it where none is: a patrol's beat. */
+	Within,
+
+	/** Never onto a road of a lower Rank than Rank, where there is another way: freight on the main roads. */
+	MinRank,
 };
 
 /**
@@ -85,6 +95,17 @@ struct DREAMCITYTRAFFIC_API FDreamCityTurnRule : public FDreamCityRule
 	/** Never onto a lane that leads nowhere, where there is another way. */
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	bool bAvoidDeadEnds = true;
+
+	/** Within: the district, by name -- none for its type's Zone -- and how far out of it it may go, cm. */
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	FName District;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (Units = "cm", ClampMin = "0"))
+	float Margin = 20000.0f;
+
+	/** MinRank: the lowest rank of road it goes onto (a road class's Rank). */
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (ClampMin = "0"))
+	int32 Rank = 2;
 };
 
 USTRUCT(meta = (DisplayName = "Turn Rule", Category = "Dream City|Vehicle", DreamStateTree = "Vehicle.TurnRule", DreamStateTreeArgs = "Mode,Target"))
@@ -192,6 +213,18 @@ struct DREAMCITYTRAFFIC_API FDreamCityDriveRule : public FDreamCityRule
 
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	EDreamCityLaneChanges ChangeLanes = EDreamCityLaneChanges::AsTraffic;
+
+	/** How fast it goes at most, km/h, whatever the road allows; 0 for no more than that: a street sweeper's 10. */
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (Units = "km/h", ClampMin = "0"))
+	float MaxSpeed = 0.0f;
+
+	/** How far over towards the kerb it keeps in its lane, cm, as far as the lane has room. */
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (Units = "cm"))
+	float Side = 0.0f;
+
+	/** It moves over to the lane by the kerb as soon as there is room, and keeps to it. */
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	bool bKerbLane = false;
 };
 
 USTRUCT(meta = (DisplayName = "Drive", Category = "Dream City|Vehicle", DreamStateTree = "Vehicle.Drive", DreamStateTreeArgs = "SpeedFactor,HeadwayFactor"))
@@ -507,6 +540,249 @@ struct DREAMCITYTRAFFIC_API FDreamCitySpeedAboveCondition : public FDreamCityVeh
 
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	bool bInvert = false;
+};
+
+/** A vehicle's siren on while its state is active (Traffic.md, Emergency): it has the way -- the others on its way ahead make
+ *  way, those coming up to a junction it comes to stop for it, people keep off the crossings it comes to -- its extra lamps
+ *  are on, DreamCity.Event.Vehicle.Siren is told as it goes on and off, and the people about it near the players hear it
+ *  (DreamCity.Stimulus.Siren). Pulled over and standing, its siren is off and its lamps on. */
+USTRUCT()
+struct DREAMCITYTRAFFIC_API FDreamCitySirenRule : public FDreamCityRule
+{
+	GENERATED_BODY()
+};
+
+USTRUCT(meta = (DisplayName = "Siren", Category = "Dream City|Vehicle", DreamStateTree = "Vehicle.Siren"))
+struct DREAMCITYTRAFFIC_API FDreamCitySirenTask : public FDreamCityVehicleTaskBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FDreamCitySirenRule;
+
+	FDreamCitySirenTask();
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual bool Link(FStateTreeLinker& Linker) override;
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+
+	TStateTreeExternalDataHandle<FDreamCityMind> MindHandle;
+};
+
+/** A vehicle's hazard lights on while its state is active: both turn signals, whatever it signals for. */
+USTRUCT()
+struct DREAMCITYTRAFFIC_API FDreamCityHazardsRule : public FDreamCityRule
+{
+	GENERATED_BODY()
+};
+
+USTRUCT(meta = (DisplayName = "Hazards", Category = "Dream City|Vehicle", DreamStateTree = "Vehicle.Hazards"))
+struct DREAMCITYTRAFFIC_API FDreamCityHazardsTask : public FDreamCityVehicleTaskBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FDreamCityHazardsRule;
+
+	FDreamCityHazardsTask();
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual bool Link(FStateTreeLinker& Linker) override;
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+
+	TStateTreeExternalDataHandle<FDreamCityMind> MindHandle;
+};
+
+/** A vehicle's extra lamps on while its state is active -- a light bar, a beacon -- in the colour its mesh gives them. */
+USTRUCT()
+struct DREAMCITYTRAFFIC_API FDreamCityBeaconRule : public FDreamCityRule
+{
+	GENERATED_BODY()
+};
+
+USTRUCT(meta = (DisplayName = "Beacon", Category = "Dream City|Vehicle", DreamStateTree = "Vehicle.Beacon"))
+struct DREAMCITYTRAFFIC_API FDreamCityBeaconTask : public FDreamCityVehicleTaskBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FDreamCityBeaconRule;
+
+	FDreamCityBeaconTask();
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual bool Link(FStateTreeLinker& Linker) override;
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+
+	TStateTreeExternalDataHandle<FDreamCityMind> MindHandle;
+};
+
+/**
+ * A vehicle pulls over and stands near a place (Traffic.md, Pulling over): where it may stop nearest the way into the lot of
+ * one of the nearest few of those for Goal -- a lot's use, or a place's tag; with bOpenShops, of a shop open now or within
+ * the hour -- or of the lot whose story is Story; with bCall, nearest where it was sent (UDreamCityTrafficComponent::Dispatch),
+ * for as long as it was sent for. It drives there, pulls over, stands Dwell seconds give or take Deviation, and goes back into
+ * its lane; Tag, where given, is told as it stands and as it goes. Done when it is back in its lane; failed where there is no
+ * such place within MaxDistance, or nowhere to stop within Reach of it on its lane -- sent there, where it must, off the
+ * crossings and short of the line -- nor within twice Reach on another kerb lane going the same way, across a crossing or a
+ * junction.
+ */
+USTRUCT()
+struct DREAMCITYTRAFFIC_API FDreamCityStopAtRule : public FDreamCityRule
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	FName Goal;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	FName Story;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	bool bCall = false;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	bool bOpenShops = false;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (Units = "s", ClampMin = "0"))
+	float Dwell = 90.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (Units = "s", ClampMin = "0"))
+	float Deviation = 0.0f;
+
+	/** How far over towards the kerb it pulls, cm, as far as its lane has room. */
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (Units = "cm", ClampMin = "0"))
+	float Side = 1000.0f;
+
+	/** Its hazard lights on as it stands. */
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	bool bHazards = false;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (Units = "cm", ClampMin = "0"))
+	float MaxDistance = 300000.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (Units = "cm", ClampMin = "0"))
+	float Reach = 3000.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	FGameplayTag Tag;
+
+	UPROPERTY(EditAnywhere, Category = "Context")
+	FDreamCityAgent Agent;
+
+	/** The place chosen, of the city's places, INDEX_NONE for where it was sent; and where it stops: the lane, and its front's
+	 *  distance along it. */
+	UPROPERTY(EditAnywhere, Category = "Output")
+	int32 Place = INDEX_NONE;
+
+	UPROPERTY(EditAnywhere, Category = "Output")
+	int32 Track = INDEX_NONE;
+
+	UPROPERTY(EditAnywhere, Category = "Output")
+	float Distance = 0.0f;
+
+	/** How long it stands, as drawn when the state was entered. */
+	float Drawn = 0.0f;
+};
+
+USTRUCT(meta = (DisplayName = "Stop At", Category = "Dream City|Vehicle", DreamStateTree = "Vehicle.StopAt", DreamStateTreeArgs = "Goal,Dwell"))
+struct DREAMCITYTRAFFIC_API FDreamCityStopAtTask : public FDreamCityVehicleTaskBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FDreamCityStopAtRule;
+
+	FDreamCityStopAtTask();
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual bool Link(FStateTreeLinker& Linker) override;
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, float DeltaTime) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+
+	TStateTreeExternalDataHandle<FDreamCityMind> MindHandle;
+	TStateTreeExternalDataHandle<UDreamCityTrafficComponent> TrafficHandle;
+};
+
+/** Whether a vehicle was sent somewhere (UDreamCityTrafficComponent::Dispatch) and is not done there yet. */
+USTRUCT()
+struct FDreamCityOnCallInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Context")
+	FDreamCityAgent Agent;
+};
+
+USTRUCT(meta = (DisplayName = "On Call", Category = "Dream City|Vehicle", DreamStateTree = "Vehicle.OnCall"))
+struct DREAMCITYTRAFFIC_API FDreamCityOnCallCondition : public FDreamCityVehicleConditionBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FDreamCityOnCallInstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual bool Link(FStateTreeLinker& Linker) override;
+	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	bool bInvert = false;
+
+	TStateTreeExternalDataHandle<UDreamCityTrafficComponent> TrafficHandle;
+};
+
+/** Whether a vehicle has swept Least lanes or more, by a Sweep turn rule: a street sweeper's round done. */
+USTRUCT()
+struct FDreamCitySweptInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (ClampMin = "0"))
+	int32 Least = 60;
+
+	UPROPERTY(EditAnywhere, Category = "Context")
+	FDreamCityAgent Agent;
+};
+
+USTRUCT(meta = (DisplayName = "Swept", Category = "Dream City|Vehicle", DreamStateTree = "Vehicle.Swept", DreamStateTreeArgs = "Least"))
+struct DREAMCITYTRAFFIC_API FDreamCitySweptCondition : public FDreamCityVehicleConditionBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FDreamCitySweptInstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual bool Link(FStateTreeLinker& Linker) override;
+	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	bool bInvert = false;
+
+	TStateTreeExternalDataHandle<UDreamCityTrafficComponent> TrafficHandle;
 };
 
 namespace DreamCity::Traffic

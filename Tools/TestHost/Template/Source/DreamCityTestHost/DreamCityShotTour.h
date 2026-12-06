@@ -16,9 +16,10 @@ class UStaticMeshComponent;
  * playing -- its pawn goes, and what it had on the screen -- and its view is put, in turn, at each place the file lists,
  * one a line:
  *
- *     name X Y Z Pitch Yaw [FieldOfView]
+ *     name X Y Z Pitch Yaw [FieldOfView] [h=<hour>] [at=<s>]
  *
- * in centimetres and degrees, # starting a comment. At each it waits until the world's cells round it have streamed in
+ * in centimetres and degrees, # starting a comment; h= holds the city's clock at that hour (UDreamCityAgentsSubsystem::
+ * HoldHourOfDay) from that place on -- its shops open or shut, its lights, its people as that hour has them. At each it waits until the world's cells round it have streamed in
  * and then Settle seconds more (-DreamCityShotSettle=, 4 by default), for meshes, shaders and exposure to settle, and
  * saves what it sees to Saved/DreamCityShots/<name>.png; after the last the game quits. Without the switch it is never made.
  *
@@ -31,6 +32,24 @@ class UStaticMeshComponent;
  * from the start, saving every frame to <name>_m<frame>.png in place of the one picture: for what a renderer carries from
  * frame to frame -- a smear, noise -- as the view moves.
  *
+ * A city whose clock is held -- -DreamCityHour, the first place's h= -- or follows a time source is dealt again for that
+ * hour once its first place has streamed in, before its first picture (UDreamCityAgentsSubsystem::RedealCity, the people
+ * seen too), the first place's h= held again first -- the city's night sets the clock to its sun's hour the first time it
+ * looks, after the tour held it: the hour was set as the game began, before the shops looked at their doors and the crowds
+ * had anyone to deal, and they would show it only at the next place. The first picture then waits 2 s more, and until the city's people have
+ * held their number half a second -- 15 s at most.
+ *
+ * -DreamCityShotWalk=<X>,<Y>;<X>,<Y>;... keeps the player's pawn, seen and on the ground -- a test player in its place where
+ * the game gives the player no character to walk -- and as the first place has settled, the ground under the walk streamed in,
+ * stands it at the first point facing the second and -- the first place's picture taken as it sets off -- walks it from point to point
+ * at -DreamCityShotWalkSpeed= cm/s (150 unless said), stopping at the last: what it treads on is trodden as a player treads
+ * (DreamCityTrails.h). A shot with at=<s> among its words waits as well until it has walked that long, so pictures of the
+ * same place tell what a walk left there and how it springs back: before, as it goes, and seconds after.
+ *
+ * -DreamCityShotRooms=<cm> shows the rooms of the shops whose door is within that of a place the tour goes, as the city's
+ * room component (UDreamCityInteriorComponent) shows one near a player -- furnished, its shop's front made clear, a light in
+ * it, its seats -- every place looked from at once and every such room laid before the first picture.
+ *
  * -DreamCityShotSpawn=<mesh>@<X>,<Y>,<Z>,<Yaw>;... stands a static or skeletal mesh at each place before the first picture:
  * for a mesh of a pack to be seen in a city's light and weather without a map of its own.
  *
@@ -42,6 +61,12 @@ class UStaticMeshComponent;
  * on: its brake lights, turn signals, reversing and extra lamps, which the traffic lights none of; and
  * -DreamCityShotPlate=<material> gives its plates -- the slot named Plate of each of its meshes -- that material: a picture
  * that is not the same mirrored, to tell from car_plate_front_* and car_plate_rear_* whether they read the right way round.
+ *
+ * A pose_far_<kind>_* shot -- seat, lean or lie -- is aimed, once someone of the crowd is settled so, at the one nearest
+ * its place, from before them a little to their side (lying, from beside them), every person drawn as from far off; a
+ * pose_near_<kind>_* shot after it frames the same one, if still there, as the actor they are near (-DreamCityCrowdActors);
+ * a pose_distant_<kind>_* one, 70 m off the first clear way round. What the far poses of a population's people are drawn
+ * by, and whether they agree with its near ones.
  */
 UCLASS()
 class UDreamCityShotTour final : public UTickableWorldSubsystem
@@ -61,10 +86,57 @@ private:
 		FVector Location = FVector::ZeroVector;
 		FRotator Rotation = FRotator::ZeroRotator;
 		float FieldOfView = 90.0f;
+
+		/** The hour the city's clock is held at for it, h=21.5 among its words; none, as it runs. */
+		TOptional<float> Hour;
+
+		/** at=<s>: not taken before the walk (-DreamCityShotWalk) has gone on that long. */
+		TOptional<double> At;
 	};
 
 	TArray<FShot> Shots;
 	int32 Current = INDEX_NONE;
+
+	/** -DreamCityShotStimulus=<Tag>@X,Y,Z,T;...: each a stimulus reported there T s into the tour (Life.md, Reactions) -- its
+	 *  tag whole or under DreamCity.Stimulus. -- and -DreamCityShotRain=<0 to 1>, the rain set as the tour begins (Life.md,
+	 *  Rain). And how long the tour has gone on, s. */
+	struct FStimulusAt
+	{
+		FString Tag;
+		FVector Location = FVector::ZeroVector;
+		double At = 0.0;
+		bool bReported = false;
+	};
+	TArray<FStimulusAt> Stimuli;
+	double TourTime = 0.0;
+
+	/** -DreamCityShotDispatch=<Duty>@X,Y,Z,Seconds[,Dwell];...: vehicles of a duty sent somewhere so far into the tour
+	 *  (UDreamCityTrafficComponent::Dispatch), standing there Dwell seconds; and the numbers of those sent, to tell of. */
+	struct FDispatchAt
+	{
+		FString Duty;
+		FVector Location = FVector::ZeroVector;
+		double At = 0.0;
+		double Dwell = 90.0;
+		bool bSent = false;
+	};
+	TArray<FDispatchAt> Dispatches;
+	TArray<int32> Dispatched;
+	/** The move frame the last was sent on: each frame told of for a while after. */
+	int32 SentOnFrame = INDEX_NONE;
+
+	/** -DreamCityShotPark=<In|Out>@X,Y,Z,Seconds;...: so far into the tour, the nearest vehicle coming to a free spot by its
+	 *  lane near there parks in it, or the car parked in the spot nearest there leaves it (UDreamCityTrafficComponent::
+	 *  ParkVehicle, LeaveSpot) -- both sliding where the camera sees them. */
+	struct FParkAt
+	{
+		bool bIn = true;
+		FVector Location = FVector::ZeroVector;
+		double At = 0.0;
+		bool bDone = false;
+	};
+	TArray<FParkAt> Parks;
+	void TendStimuli(UWorld& World, float DeltaTime);
 
 	/** Seconds at the current place, and since its cells all streamed in; frames since a picture was asked for. */
 	double Waited = 0.0;
@@ -96,6 +168,12 @@ private:
 	/** A shot named near_*: the camera moved, as it settles, to behind whoever of the crowd is nearest where it stands. */
 	bool bAimed = false;
 
+	/** A shot named pose_far_<kind>_* or pose_near_<kind>_* -- seat, lean, lie: the one of the crowd last framed so, framed
+	 *  again by a pose_near_ shot of the same kind while they are still there. */
+	TWeakObjectPtr<class UDreamCityCrowdComponent> PoseCrowd;
+	int32 PoseSlot = INDEX_NONE;
+	uint8 PoseKind = 0;
+
 	/** A navigation mesh built round the camera, the city marked on it; and a way over it found from Path's first point to
 	 *  its second at each shot, told point by point with the area each is in. */
 	bool bNavMesh = false;
@@ -105,6 +183,32 @@ private:
 	int32 MoveFrames = 0;
 	double MoveSpeed = 0.0;
 	int32 Moved = INDEX_NONE;
+
+	/** -DreamCityShotReactingNear: how near the camera those reacting to a stimulus are counted apart, cm -- the ones its
+	 *  pictures show (20 m). */
+	double ReactingNear = 2000.0;
+
+	/** -DreamCityShotWalk: the points the player's pawn walks through, how fast, cm/s, the one it walks to now, and how long,
+	 *  s, it has walked -- below 0 before it sets off. */
+	TArray<FVector2D> Walk;
+	double WalkSpeed = 150.0;
+	int32 WalkNext = INDEX_NONE;
+	double Walked = -1.0;
+
+	/** A character for the player to walk, its own pawn if it is one, else a test player it is given; stood at the walk's
+	 *  first point; and walked a frame on. */
+	class ACharacter* WalkerOf(APlayerController& Player) const;
+	void StandWalker(APawn& Pawn) const;
+	void TendWalk(UWorld& World, float DeltaTime);
+
+	/** Whether the city is dealt and settled for its held hour, or follows none, before the first picture: dealt again
+	 *  once, then waited for. */
+	bool HourReady(UWorld& World, float DeltaTime);
+	bool bHourReady = false;
+	bool bRedealt = false;
+	double HourWaited = 0.0;
+	int32 PeopleWas = INDEX_NONE;
+	double PeopleSteady = 0.0;
 
 	UPROPERTY()
 	TObjectPtr<ACameraActor> Camera;

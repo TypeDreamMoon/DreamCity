@@ -17,6 +17,7 @@
 #include "DreamCityVehicleSim.h"
 #include "Engine/World.h"
 #include "Fixtures/DreamCityAgentFixture.h"
+#include "Fixtures/DreamCityLifeFixture.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
@@ -345,29 +346,29 @@ bool FDreamCityCrowdTripsTest::RunTest(const FString& Parameters)
 		}
 		return Count;
 	};
+	// Where they go is their routines' (Life.md, Routines): the city's life, one routine here for all of them.
 	{
+		City->Life = DreamCityTests::Life::Going(TEXT("Park"));
 		const TCityWorld<UDreamCityCrowdComponent> Streets(*City, [](UDreamCityCrowdComponent&) {});
 		Streets.Run(0.2);
 		int32 People = 0;
 		const int32 Sent = Going(*Streets.Component, People);
-		TestTrue(FString::Printf(TEXT("about six in ten go somewhere: %d of %d"), Sent, People), People > 20 && Sent > People * 4 / 10 && Sent < People * 8 / 10);
+		TestTrue(FString::Printf(TEXT("all of them out to a park go there: %d of %d"), Sent, People), People > 20 && Sent > People * 8 / 10);
 	}
 	{
-		const TCityWorld<UDreamCityCrowdComponent> Streets(*City, [](UDreamCityCrowdComponent& Crowd) { Crowd.TripShare = 0.0f; });
+		City->Life = DreamCityTests::Life::Wandering();
+		const TCityWorld<UDreamCityCrowdComponent> Streets(*City, [](UDreamCityCrowdComponent&) {});
 		Streets.Run(0.2);
 		int32 People = 0;
-		TestEqual(TEXT("told to go nowhere, nobody does"), Going(*Streets.Component, People), 0);
+		TestEqual(TEXT("walking about, nobody goes anywhere"), Going(*Streets.Component, People), 0);
 	}
 	{
 		// To the parks only, staying long: they come there, and stand by its entries.
+		City->Life = DreamCityTests::Life::Going(TEXT("Park"));
 		const TCityWorld<UDreamCityCrowdComponent> Streets(*City, [](UDreamCityCrowdComponent& Crowd)
 		{
-			Crowd.TripShare = 1.0f;
 			Crowd.MinStay = 1000.0f;
 			Crowd.MaxStay = 1000.0f;
-			Crowd.Trips.Reset();
-			FDreamCityTripHours& Always = Crowd.Trips.AddDefaulted_GetRef();
-			Always.Goals.Add(TEXT("Park"), 1.0f);
 		});
 		Streets.Run(240.0);
 		const FDreamCityCrowdSim* Sim = Streets.Component->GetSim();

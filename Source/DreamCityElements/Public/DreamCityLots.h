@@ -166,6 +166,21 @@ struct DREAMCITYELEMENTS_API FDreamCityLotRules
 	FDreamCityId District;
 };
 
+/** Why land of a block no lot holds is left so (FDreamCityOpenLand::Why). */
+enum class EDreamCityOpenLandWhy : uint8
+{
+	/** Land the lots leave: a courtyard they shut in, spare land along a street, a strip before a building drawn by hand. */
+	Left,
+
+	/**
+	 * A gap between lots, too small or too narrow for a lot or a yard: with lots all round it, under 20 m2, or under 2 m across
+	 * somewhere; or under 2 m across with two lots or more along most of its edges, one end of it open -- the gap between two
+	 * houses that opens onto their street. The buildings either side build their own walls along it, their lots' edges there
+	 * tagged gap (DreamCity::LotEdgeTags::Gap), and it is dressed as a gap (DreamCityYards.h).
+	 */
+	Gap,
+};
+
 /**
  * Land of a block that no lot holds once its lots are cut -- a courtyard the lots shut in, a scrap no lot took, a strip left
  * open before a building drawn by hand -- as the block's mesh of lots has it, so that it meets the lots round it edge to edge.
@@ -174,6 +189,9 @@ struct DREAMCITYELEMENTS_API FDreamCityLotRules
 struct DREAMCITYELEMENTS_API FDreamCityOpenLand
 {
 	FDreamCityId Block;
+
+	/** Why it is left open: a gap between lots, or land as the lots leave it. */
+	EDreamCityOpenLandWhy Why = EDreamCityOpenLandWhy::Left;
 
 	/** Counter-clockwise, without holes, cm. */
 	TArray<FVector2D> Ring;

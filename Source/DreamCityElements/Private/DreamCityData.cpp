@@ -2,6 +2,10 @@
 
 #include "DreamCityData.h"
 
+#include "DreamCityAdverts.h"
+#include "DreamCityFarComponent.h"
+#include "DreamCityWords.h"
+
 #include "DreamCityNight.h"
 
 #include "Algo/BinarySearch.h"
@@ -1220,6 +1224,15 @@ namespace DreamCityDataPrivate
 	/** How much past each side of a driveway its sidewalk is lowered, cm: the flares a car's wheels roll down. */
 	constexpr double DriveFlare = 50.0;
 
+	/** How much past each side of a crossing its sidewalk is lowered where the crossing meets it, cm: the flares of the ramp
+	 *  people on foot step down to the carriageway by. */
+	constexpr double CrossingFlare = 50.0;
+
+	/** How far in from its kerb a crossing's ramp reaches, cm, and at most what share of the way to the street line on a narrow
+	 *  sidewalk: the rest of the sidewalk, where people walk along it, stays at its height. */
+	constexpr double CrossingRamp = 120.0;
+	constexpr double CrossingRampShare = 0.4;
+
 	/** How high over its lot a way out's paving stands where it leaves the building, cm. */
 	constexpr double WayLift = 2.0;
 
@@ -1391,6 +1404,81 @@ namespace DreamCityDataPrivate
 		return Drop;
 	}
 
+	/** How far along a polyline its point nearest Point is, in plan, cm; and the point that far along it. */
+	double ArcOf(const TConstArrayView<FVector> Line, const FVector2D& Point)
+	{
+		double Best = TNumericLimits<double>::Max();
+		double At = 0.0;
+		double Run = 0.0;
+		for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+		{
+			const FVector2D A(Line[Index]);
+			const FVector2D AB = FVector2D(Line[Index + 1]) - A;
+			const double Length = AB.Size();
+			const double T = Length > UE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(Point - A, AB) / (Length * Length), 0.0, 1.0) : 0.0;
+			const double Distance = FVector2D::DistSquared(Point, A + AB * T);
+			if (Distance < Best)
+			{
+				Best = Distance;
+				At = Run + Length * T;
+			}
+			Run += Length;
+		}
+		return At;
+	}
+
+	FVector2D AtArc(const TConstArrayView<FVector> Line, double Along)
+	{
+		for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+		{
+			const FVector2D A(Line[Index]);
+			const FVector2D B(Line[Index + 1]);
+			const double Length = FVector2D::Distance(A, B);
+			if (Along <= Length || Index + 2 == Line.Num())
+			{
+				return Length > UE_SMALL_NUMBER ? A + (B - A) * FMath::Clamp(Along / Length, 0.0, 1.0) : A;
+			}
+			Along -= Length;
+		}
+		return Line.IsEmpty() ? FVector2D::ZeroVector : FVector2D(Line[0]);
+	}
+
+	/** Where a crossing drops a sidewalk: the crossing's end on its kerb, From to To along it, dropped to the carriageway, and
+	 *  a flare either side, a short ramp up from it into the sidewalk, CrossingRamp deep or CrossingRampShare of the way to the
+	 *  street line -- all of it a flare off the kerb's ends, so the sidewalk meets a junction's corner at its height where it
+	 *  is cut; none where too little of it is left. */
+	TOptional<FDrop> DropAcross(const FVector2D& From, const FVector2D& To, const TConstArrayView<FVector> Kerb, const TConstArrayView<FVector> Line)
+	{
+		double Length = 0.0;
+		for (int32 Index = 0; Index + 1 < Kerb.Num(); ++Index)
+		{
+			Length += FVector2D::Distance(FVector2D(Kerb[Index]), FVector2D(Kerb[Index + 1]));
+		}
+		double Low = ArcOf(Kerb, From);
+		double High = ArcOf(Kerb, To);
+		if (Low > High)
+		{
+			Swap(Low, High);
+		}
+		Low = FMath::Max(Low, CrossingFlare);
+		High = FMath::Min(High, Length - CrossingFlare);
+		if (High - Low < CrossingFlare)
+		{
+			return {};
+		}
+		FDrop Drop;
+		const double Arcs[4] = { Low - CrossingFlare, Low, High, High + CrossingFlare };
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			Drop.Inner[Index] = AtArc(Kerb, Arcs[Index]);
+			const FVector2D Street = NearestOn2D(Line, Drop.Inner[Index]);
+			const double Across = FVector2D::Distance(Drop.Inner[Index], Street);
+			Drop.Outer[Index] = Drop.Inner[Index] + (Street - Drop.Inner[Index]).GetSafeNormal() * FMath::Min(CrossingRamp, Across * CrossingRampShare);
+		}
+		Drop.Axis = FVector(((Drop.Inner[1] + Drop.Inner[2]) - (Drop.Outer[1] + Drop.Outer[2])).GetSafeNormal(), 0.0);
+		return Drop;
+	}
+
 	/**
 	 * A sidewalk crossed by driveways: across each, from its street line down to a kerb dropped to the carriageway, the full
 	 * width of the driveway, and up again over a flare either side; the rest as AddStrip lays it. Kerb is the strip's edge
@@ -1427,7 +1515,8 @@ namespace DreamCityDataPrivate
 		}
 		for (const FDrop& Drop : Drops)
 		{
-			// The street line stays at the sidewalk's height; the kerb drops between the driveway's sides and rises over the flares.
+			// Its top -- a driveway's street line, a crossing's ramp's -- stays at the sidewalk's height; the kerb drops between its
+			// sides and rises over the flares.
 			FVector Outer[4];
 			FVector Inner[4];
 			for (int32 Index = 0; Index < 4; ++Index)
@@ -1720,8 +1809,65 @@ namespace DreamCityDataVersion
 		 *  texts, the face and ink of a district's signs, a brand's face's file, the boldness of the city's materials of words.
 		 *  Nothing is lacking before it: a city made before it named no font file, SignFont, SignInk or text, and writes as it did. */
 		FileLettering = 47,
+		/** How its pieces are used (UDreamCityData::Interaction, Kits.md, Interaction): every piece whose slot says points,
+		 *  a react, carry or door block, and every point a grammar marked for someone to use, each where the bake laid it; and
+		 *  each cell's own of them. A city made before has none, whatever its kits say. */
+		Interaction = 48,
+		/** Its streets, named and numbered, and its doors' addresses (UDreamCityData::Streets, Addresses; City.md, Addresses). */
+		Addresses = 49,
+		/** Its lots as they are cut now (Layout.md, Lots): a hairline given to a lot beside it, a scrap shared among the lots round
+		 *  it, the cuts between lots turned onto the corners they land beside and off landing sharp, a block of lanes keeping from
+		 *  a corner as its junction will be once merged; the gaps left between lots marked, dressed as gaps and walled by the
+		 *  buildings beside them. */
+		TownLots = 50,
+		/** Its streets' names on their plates and ways out, its stops and stations called as its names tables say
+		 *  (City.md, Streets and names; FDreamCityStation::Title). */
+		Signs = 51,
+		/** How an instance group's pieces collide where their slots say (FDreamCityInstanceGroup::Collision, Kits.md, How a piece
+		 *  collides). A city made before gathered its pieces whatever its kits say, as where they stand says they collide. */
+		MergedCollision = 52,
+		/** Its streets' names' words as a localization translates them (FDreamCityNamedStreet::TextSpace; City.md,
+		 *  Localization): what DreamCity::Address::StreetName writes in the game's language. The number is a placeholder until
+		 *  the asset's versions are ordered as the branches merge. */
+		StreetText = 53,
+		/** Its door plates written from an atlas of their characters of its own (FDreamCityExpansion::PlateGlyphs,
+		 *  UDreamCityData::PlateAtlas; Grammar.md, Door plates). The number is a placeholder until the asset's versions are
+		 *  ordered as the branches merge. */
+		Plates = 54,
+		/** Raised signs: how near an instance group's pieces are drawn (FDreamCityInstanceGroup::CullDistance), and the city's
+		 *  raised words (FDreamCityExpansion::RaisedWords; City.md, Raised signs). The number is a placeholder until the asset's
+		 *  versions are ordered as the branches merge. */
+		Raised = 55,
+		/** Its shops' rooms (UDreamCityData::Rooms; City.md, Rooms). The number is a placeholder until the asset's versions are
+		 *  ordered as the branches merge. */
+		Rooms = 56,
+		/** Its shops' rooms' walls, which of them are the shops' fronts, and the holes in them -- glass, doors, staff doors -- and
+		 *  the room grammar each is furnished with (FDreamCityRoom::Walls, Holes, Grammar; City.md, Rooms). The number is a
+		 *  placeholder until the asset's versions are ordered as the branches merge. */
+		RoomFronts = 57,
+		/** Its life and its shops: their hours, its people's routines, how full its parking is by the hour (UDreamCityData::Life,
+		 *  Shops; Life.md). The number is a placeholder until the asset's versions are ordered as the branches merge. */
+		Shops = 58,
+		/** Its buildings' masses as its far view draws them (UDreamCityData::FarMasses; Far.md). The number is a placeholder
+		 *  until the asset's versions are ordered as the branches merge. */
+		FarMasses = 59,
+		/** Its shops' rooms kept small: their holes' places in 2 mm steps as 16-bit numbers, their outlines and staff doors as
+		 *  floats (FDreamCityRoom, FDreamCityRoomHole; City.md, Rooms). Rooms kept before are let go of as they are read. The
+		 *  number is a placeholder until the asset's versions are ordered as the branches merge. */
+		RoomsPacked = 60,
+		/** Its ground as its far view draws it (UDreamCityData::FarGround; Far.md). The number is a placeholder until the asset's
+		 *  versions are ordered as the branches merge. */
+		FarGround = 61,
+		/** Its homes' windows lit household by household, and its shops' fronts and signs' raised letters by their shops' hours
+		 *  (FDreamCityGrammarInstance::Light, FDreamCityExpansion::HoursLots; Life.md, Windows and signs). The number is a
+		 *  placeholder until the asset's versions are ordered as the branches merge. */
+		Schedules = 62,
+		/** Its buildings' facades as its far view draws them, their windows' cells and cards (FDreamCityFarFacade,
+		 *  UDreamCityData::FarCards; Far.md). The number is a placeholder until the asset's versions are ordered as the branches
+		 *  merge. */
+		FarFacades = 63,
 
-		Latest = FileLettering,
+		Latest = FarFacades,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1754,6 +1900,25 @@ namespace DreamCityDataVersion
 const FDreamCityStreetDoors* UDreamCityData::DoorsAlong(const FDreamCityId& Road, const bool bRight) const
 {
 	return DreamCity::Doors::Along(StreetDoors, Road, bRight);
+}
+
+const TMap<FString, int32>& UDreamCityData::StreetsByName() const
+{
+	// Again after a bake or a read: each bumps the revision, or brings another count of streets.
+	if (StreetNamesRevision != Revision || StreetNamesCount != Streets.Num())
+	{
+		StreetNames.Reset();
+		for (int32 Index = 0; Index < Streets.Num(); ++Index)
+		{
+			if (!Streets[Index].Name.IsEmpty() && !StreetNames.Contains(Streets[Index].Name))
+			{
+				StreetNames.Add(Streets[Index].Name, Index);
+			}
+		}
+		StreetNamesRevision = Revision;
+		StreetNamesCount = Streets.Num();
+	}
+	return StreetNames;
 }
 
 FDreamCityEnvironmentSample UDreamCityData::SampleEnvironment(const FVector Location) const
@@ -1833,17 +1998,6 @@ const TArray<FDreamCitySurfaceMesh>* UDreamCityData::FindMadePiece(const FDreamC
 	return MadePieces.IsValidIndex(Index) && MadePieces[Index].Instance == Instance ? &MadePieces[Index].Surfaces : nullptr;
 }
 
-const FDreamCitySurfaceMesh* UDreamCityData::FindFarCell(const FIntPoint& Cell, const double CellSize) const
-{
-	if (CellSize <= 0.0 || !FMath::IsNearlyEqual(FarCellSize, CellSize))
-	{
-		return nullptr;
-	}
-	const auto Before = [](const FIntPoint& A, const FIntPoint& B) { return A.Y != B.Y ? A.Y < B.Y : A.X < B.X; };
-	const int32 Index = Algo::LowerBound(FarCells, Cell, [&Before](const FDreamCityFarCell& Far, const FIntPoint& Value) { return Before(Far.Cell, Value); });
-	return FarCells.IsValidIndex(Index) && FarCells[Index].Cell == Cell ? &FarCells[Index].Mesh : nullptr;
-}
-
 TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 {
 	namespace Version = DreamCityDataVersion;
@@ -1855,6 +2009,7 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 	const bool bGroundRail = Transit.Lines.ContainsByPredicate([](const FDreamCityRail& Line) { return Line.Layer == 0; });
 	const bool bUndergroundRail = Transit.Lines.ContainsByPredicate([](const FDreamCityRail& Line) { return Line.Layer < 0; });
 	const bool bBusLines = !Traffic.Lines.IsEmpty();
+	const bool bShops = Lots.ContainsByPredicate([](const FDreamCityLot& Lot) { return Lot.Values.FindRef(DreamCity::LotValues::Shops) > 0.0; });
 	// A grammar that bends or tiles its pieces may have made some of triangles; one that reads the city's fields needs them
 	// on its lots.
 	bool bMadePieces = false;
@@ -1870,14 +2025,23 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		}
 		bReadsFields |= !DreamCity::Grammar::FieldsRead(Grammar).IsEmpty();
 	}
-	// A kit that draws trees: their leaves fall from them.
+	// A kit that draws trees: their leaves fall from them. One whose pieces are used, or a grammar marking points that are.
 	bool bTrees = false;
+	bool bUsed = false;
 	for (const FDreamCityKit& Kit : Expansion.Kits)
 	{
 		for (const FDreamCityKitSlot& Slot : Kit.Slots)
 		{
 			bShown |= Slot.Members.ContainsByPredicate([](const FDreamCityKitPackMember& Member) { return Member.Shown != EDreamCityShown::Always; });
 			bTrees |= Slot.Tags.Contains(DreamCity::PointTags::Tree.ToString());
+			bUsed |= !Slot.Interaction.IsEmpty();
+		}
+	}
+	for (const FDreamCityGrammarIR& Grammar : Expansion.Grammars)
+	{
+		for (const FDreamCityGrammarRule& Rule : Grammar.Rules)
+		{
+			bUsed |= Rule.Terminal.Kind == EDreamCityTerminalKind::Point && Rule.Terminal.Tags.ContainsByPredicate([](const FName& Tag) { return DreamCity::Interaction::IsKnownKind(Tag); });
 		}
 	}
 	struct FAdded
@@ -1920,6 +2084,34 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::Gutters, !Network.SubEdges.IsEmpty(), TEXT("how far its carriageways are from their kerbs, for fallen leaves to gather along them") },
 		// The kits only its street profiles name are not kept with it: any city they dressed may have trees among their pieces.
 		{ Version::Trees, bTrees || !StreetPieces.IsEmpty(), TEXT("where its trees stand, for their leaves to fall from") },
+		// And benches, bins and lamps that are used.
+		{ Version::Interaction, bUsed || !StreetPieces.IsEmpty(), TEXT("how its pieces are used: where they are sat on and used, what does what when hit, what is carried and opened") },
+		// Every city with a road has streets, and every lot an address.
+		{ Version::Addresses, !Network.ParentEdges.IsEmpty(), TEXT("its streets and its doors' addresses") },
+		// Every city with lots may have them cut otherwise now, and gaps between them.
+		{ Version::TownLots, !Lots.IsEmpty(), TEXT("its lots as they are cut now, and the gaps between them marked and walled") },
+		// Every city with a road has streets a names table may name, and every station a name.
+		{ Version::Signs, !Network.ParentEdges.IsEmpty() || !Transit.Stations.IsEmpty(), TEXT("its streets' names on their plates, and its stops and stations called by them") },
+		// Nothing is lacking before MergedCollision: a kit that says how its pieces collide is a source changed since the bake.
+		// Every city with streets names them in the game's language now, where they are translated.
+		{ Version::StreetText, !Streets.IsEmpty(), TEXT("its streets' names in the game's language") },
+		// Nothing is lacking before Plates: a grammar that marks a door's plate is a source changed since the bake.
+		// Nor before Raised: a grammar that raises a sign's letters is too.
+		// Every shop has a room now, whether or not its grammar marks one.
+		{ Version::Rooms, bShops, TEXT("its shops' rooms") },
+		{ Version::RoomFronts, bShops, TEXT("its shops' rooms' fronts and the holes in their walls") },
+		// Every city has a life now, the library's where its .dct gives none.
+		{ Version::Shops, bShops, TEXT("its shops' hours and its people's routines: they go by the library's") },
+		// Every city with buildings keeps their masses now; its far view draws those baked before round their pieces.
+		{ Version::FarMasses, !Lots.IsEmpty(), TEXT("its buildings' masses: its far view draws them round their pieces, without their setbacks and towers") },
+		// Its rooms as they were kept before cannot be read now: none till it is baked again.
+		{ Version::RoomsPacked, bShops, TEXT("its shops' rooms as they are kept now: none are shown till it is baked again") },
+		// Every city with surfaces keeps its ground for its far view now.
+		{ Version::FarGround, !Surfaces.IsEmpty(), TEXT("its ground as its far view draws it: none is drawn far away") },
+		// Every city with lots lights its homes' windows by household now, and its shops' by their hours.
+		{ Version::Schedules, !Lots.IsEmpty(), TEXT("its windows lit home by home and its shops' by their hours: they light one by one, as before") },
+		// Every city with lots keeps its buildings' facades for its far view now.
+		{ Version::FarFacades, !Lots.IsEmpty(), TEXT("its buildings' facades as its far view draws them: their boxes are drawn in bands, no window lit") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)
@@ -2061,6 +2253,31 @@ bool FDreamCityInstanceGroup::Serialize(FArchive& Ar)
 	{
 		Ar << Shown;
 	}
+	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::MergedCollision)
+	{
+		Ar << Collision;
+	}
+	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::Raised)
+	{
+		Ar << CullDistance;
+	}
+	return true;
+}
+
+bool FDreamCityInteractionItems::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(DreamCityDataVersion::Guid);
+	if (Ar.IsLoading() && Ar.CustomVer(DreamCityDataVersion::Guid) < DreamCityDataVersion::Interaction)
+	{
+		*this = FDreamCityInteractionItems();
+		return true;
+	}
+	DreamCityDataVersion::SerializeIds(Ar, Pieces);
+	Ar << Locations << Rotations << Scales << Templates << Flags;
+	DreamCityDataVersion::SerializeIds(Ar, Owners);
+	Ar << FirstLinks << LinkCounts;
+	DreamCityDataVersion::SerializeIds(Ar, Links);
+	Ar << CellSize << Cells << CellStarts << Reach;
 	return true;
 }
 
@@ -2143,6 +2360,18 @@ TOptional<FColor> DreamCity::SignInkFor(const TConstArrayView<FDreamCitySignWord
 	return Own && Own->bInk ? TOptional<FColor>(Own->Ink) : City && City->bInk ? TOptional<FColor>(City->Ink) : TOptional<FColor>();
 }
 
+bool DreamCity::RaisesSigns(const TConstArrayView<FDreamCitySignWords> SignWords, const FDreamCityLot& Lot)
+{
+	// Showcase, as the city's field Advertising gives it the lot (City.md, Adverts): 3.
+	if (Lot.Values.FindRef(DreamCity::LotValues::Advertising) >= 3.0)
+	{
+		return true;
+	}
+	const FDreamCitySignWords* Own = Lot.District.IsValid() ? SignWords.FindByPredicate([&Lot](const FDreamCitySignWords& Each) { return Each.District == Lot.District; }) : nullptr;
+	const FDreamCitySignWords* City = SignWords.FindByPredicate([](const FDreamCitySignWords& Each) { return !Each.District.IsValid(); });
+	return Own && Own->bRaisedSaid ? Own->bRaised : City && City->bRaised;
+}
+
 TConstArrayView<FString> FDreamCityExpansion::WordsFor(const FDreamCityLot& Lot) const
 {
 	return DreamCity::SignWordsFor(SignWords, Lot);
@@ -2173,6 +2402,65 @@ void FDreamCityExpansion::Sort()
 	Pieces.StableSort([](const FDreamCityInstanceOverride& A, const FDreamCityInstanceOverride& B) { return A.Instance < B.Instance; });
 	MissingMeshes.StableSort([](const FString& A, const FString& B) { return A.Compare(B, ESearchCase::IgnoreCase) < 0; });
 	Culled.Sort();
+}
+
+namespace DreamCityDataRuntimeAssets
+{
+	/** Each module's names (DreamCity::RuntimeAssets::SetNames), on the game thread. */
+	TMap<FName, DreamCity::RuntimeAssets::FNames>& Names()
+	{
+		static TMap<FName, DreamCity::RuntimeAssets::FNames> ByModule;
+		return ByModule;
+	}
+}
+
+namespace DreamCity::RuntimeAssets
+{
+	void SetNames(const FName Module, FNames InNames)
+	{
+		if (InNames)
+		{
+			DreamCityDataRuntimeAssets::Names().Add(Module, MoveTemp(InNames));
+		}
+		else
+		{
+			DreamCityDataRuntimeAssets::Names().Remove(Module);
+		}
+	}
+
+	TSet<FSoftObjectPath> NamedFor(const UDreamCityData& City)
+	{
+		TSet<FSoftObjectPath> Out;
+		const auto Name = [&Out](const FString& Path)
+		{
+			if (Path.StartsWith(TEXT("/")))
+			{
+				Out.Add(FSoftObjectPath(DreamCity::ObjectPathOf(Path)));
+			}
+		};
+		// Its far view's masters, and its light instance, of a city that has lots to draw far (Far.md).
+		if (!City.Lots.IsEmpty())
+		{
+			for (const TCHAR* Path : { DreamCity::Far::MasterPath, DreamCity::Far::GroundMasterPath, DreamCity::Far::LightsMasterPath, DreamCity::Far::TrafficMasterPath,
+				DreamCity::Far::LiteInstancePath })
+			{
+				Name(Path);
+			}
+		}
+		// What its signs' and advertisements' words are drawn in where the city names nothing, and the time of day every
+		// material of its reads.
+		for (const TCHAR* Path : { DreamCity::SignLettersMaterial, DreamCity::BrandLettersMaterial, DreamCity::Adverts::WordsMaterial, DreamCity::Adverts::LitWordsMaterial,
+			DreamCity::Words::PrintMaterial, DreamCity::Words::PrintLitMaterial, DreamCity::Words::ChalkMaterial, DreamCity::Night::CollectionPath })
+		{
+			Name(Path);
+		}
+		// And what the other modules name.
+		for (const TPair<FName, FNames>& Module : DreamCityDataRuntimeAssets::Names())
+		{
+			Module.Value(City, Name);
+		}
+		return Out;
+	}
 }
 
 void UDreamCityData::RebuildRuntimeAssets()
@@ -2267,6 +2555,20 @@ void UDreamCityData::RebuildRuntimeAssets()
 	{
 		Assets.Add(WordAtlas.ToSoftObjectPath());
 	}
+	// And its plates' quads their characters.
+	if (!PlateAtlas.IsNull())
+	{
+		Assets.Add(PlateAtlas.ToSoftObjectPath());
+	}
+	// And its raised signs their letters, and what they are drawn in.
+	for (const FDreamCityRaisedWord& Word : Expansion.RaisedWords)
+	{
+		Add(Word.Mesh);
+	}
+	if (!Expansion.RaisedWords.IsEmpty())
+	{
+		Add(DreamCity::RaisedLettersMaterial);
+	}
 	// What its leaves are drawn with, falling from its trees and lying on its ground; none for a city with neither.
 	if (!GroundLeaves.IsEmpty() || Points.ContainsByPredicate([](const FDreamCityPoint& Point) { return Point.HasTag(DreamCity::PointTags::Tree); }))
 	{
@@ -2275,6 +2577,8 @@ void UDreamCityData::RebuildRuntimeAssets()
 			Add(Path);
 		}
 	}
+	// And what code names by path alone (DreamCity::RuntimeAssets).
+	Assets.Append(DreamCity::RuntimeAssets::NamedFor(*this));
 	RuntimeAssets = Assets.Array();
 	RuntimeAssets.Sort([](const FSoftObjectPath& A, const FSoftObjectPath& B) { return A.ToString() < B.ToString(); });
 }
@@ -2294,14 +2598,24 @@ TSharedRef<const FDreamCityExpansion> UDreamCityData::GetExpansionToGrow() const
 {
 	check(IsInGameThread());
 	const TSharedRef<const FDreamCityExpansion> Snapshot = GetExpansionSnapshot();
-	if (Snapshot->Words.IsEmpty() || (!WordAtlas.IsNull() && WordAtlas.LoadSynchronous()))
+	const bool bWords = Snapshot->Words.IsEmpty() || (!WordAtlas.IsNull() && WordAtlas.LoadSynchronous());
+	const bool bPlates = Snapshot->PlateGlyphs.IsEmpty() || (!PlateAtlas.IsNull() && PlateAtlas.LoadSynchronous());
+	if (bWords && bPlates)
 	{
 		return Snapshot;
 	}
-	// No atlas to read the words from: every one written as triangles, in the material it was given.
+	// No atlas to read the words, or the plates, from: every one written as triangles, in the material it was given.
 	const TSharedRef<FDreamCityExpansion> Triangles = MakeShared<FDreamCityExpansion>(*Snapshot);
-	Triangles->Words.Reset();
-	Triangles->WordMaterials.Reset();
+	if (!bWords)
+	{
+		Triangles->Words.Reset();
+		Triangles->WordMaterials.Reset();
+	}
+	if (!bPlates)
+	{
+		Triangles->PlateGlyphs.Reset();
+		Triangles->PlateMaterials.Reset();
+	}
 	return Triangles;
 }
 
@@ -2309,8 +2623,9 @@ TSharedRef<const FDreamCityExpansion> UDreamCityData::GetExpansionToGrow() const
 void UDreamCityData::PostEditUndo()
 {
 	Super::PostEditUndo();
-	// An undo can restore an earlier expansion with a revision a later copy was made at.
+	// An undo can restore an earlier expansion with a revision a later copy was made at; and earlier streets.
 	ExpansionSnapshot.Reset();
+	StreetNamesRevision = INDEX_NONE;
 }
 #endif
 
@@ -2396,8 +2711,15 @@ void UDreamCityData::PostLoad()
 {
 	Super::PostLoad();
 	ExpansionSnapshot.Reset();
+	StreetNamesRevision = INDEX_NONE;
 	// A package read with no linker of its own -- as a packaged game reads them -- says what made it in MadeAt.
 	NoteRead(GetLinker() ? GetLinkerCustomVersion(DreamCityDataVersion::Guid) : DreamCityDataVersion::Latest);
+	// Rooms kept before they were kept small are read wrong -- their holes' places gone, their outlines as they were laid out
+	// then: let go of, the asset saying it lacks them till it is baked again.
+	if (GetLinker() && GetLinkerCustomVersion(DreamCityDataVersion::Guid) < DreamCityDataVersion::RoomsPacked)
+	{
+		Rooms.Empty();
+	}
 	// Older assets predate RuntimeAssets. Loading them for cooking must expose their resources too.
 	RebuildRuntimeAssets();
 }
@@ -2546,6 +2868,8 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 			Added.Materials = Group.Materials;
 			Added.bDecal = Group.bDecal;
 			Added.Shown = Group.Shown;
+			Added.Collision = Group.Collision;
+			Added.CullDistance = Group.CullDistance;
 			for (const int32 Index : *Here)
 			{
 				Added.Transforms.Add(Group.Transforms[Index]);
@@ -2714,9 +3038,22 @@ namespace DreamCity
 		Component.SetCastShadow(false);
 	}
 
+	void ApplyCullDistance(UInstancedStaticMeshComponent& Component, const float CullDistance)
+	{
+		if (CullDistance <= 0.0f)
+		{
+			return;
+		}
+		// Culled at the end. Over the last RaisedFade its material fades it itself, pixel by pixel, as the quad drawn there far
+		// fades in (City.md, Raised signs); the engine's own fade, from the start, is there for a material that reads it.
+		Component.SetCullDistances(FMath::RoundToInt32(FMath::Max(CullDistance - DreamCity::RaisedFade, 0.0f)), FMath::RoundToInt32(CullDistance));
+		Component.bEnableAutoLODGeneration = false;
+	}
+
 	void ApplyShown(UPrimitiveComponent& Component, const EDreamCityShown Shown)
 	{
-		if (Shown == EDreamCityShown::Always)
+		// A piece shown by its shop's hours is its material's to show (Life.md, Shutters).
+		if (!DreamCity::IsShownByDay(Shown))
 		{
 			return;
 		}
@@ -3688,6 +4025,9 @@ namespace DreamCity
 		}
 
 		Lap(TEXT("alleys, open ground, water, outskirts, walls"));
+		// How many crossings' ends the kerb is dropped at, and how many a driveway already dropped it at, said once a bake.
+		int32 CrossingDrops = 0;
+		int32 CrossingShared = 0;
 		// The roads between their junctions; a way for people on foot paved, in steps where it climbs steeply. Each sidewalk a
 		// kerb above its carriageway, the kerb's face along the carriageway's edge.
 		for (int32 Index = 0; Index < Streets.Roads.Num(); ++Index)
@@ -3703,16 +4043,56 @@ namespace DreamCity
 			}
 			const double LeftKerb = Streets.KerbOf(Index, false);
 			const double RightKerb = Streets.KerbOf(Index, true);
-			// Each sidewalk, dropped where a driveway crosses it, and its kerb's face left out there.
-			const auto DropsOn = [&DrivesOf, &Road, Index](const bool bRight, TArray<FDrop>& OutDrops, TArray<TArray<FVector2D>>& OutRings)
+			// Each sidewalk, dropped where a driveway crosses it and where a crossing meets it, and its kerb's face left out there.
+			const auto DropsOn = [&DrivesOf, &Road, &Streets, Index, &CrossingDrops, &CrossingShared](const bool bRight, TArray<FDrop>& OutDrops, TArray<TArray<FVector2D>>& OutRings)
 			{
 				const TArray<const FDreamCityConnection*>* Drives = DrivesOf.Find(Index * 2 + (bRight ? 1 : 0));
 				const FDreamCityRoadStrip& Walk = bRight ? Road.RightSidewalk : Road.LeftSidewalk;
+				const TArray<FVector>& Kerb = bRight ? Walk.Left : Walk.Right;
+				const TArray<FVector>& Line = bRight ? Walk.Right : Walk.Left;
+				TArray<FBox2D> Taken;
 				for (int32 Drive = 0; Drives && !Walk.IsEmpty() && Drive < Drives->Num(); ++Drive)
 				{
-					OutDrops.Add(DropOf(*(*Drives)[Drive], bRight ? Walk.Left : Walk.Right, bRight ? Walk.Right : Walk.Left));
+					OutDrops.Add(DropOf(*(*Drives)[Drive], Kerb, Line));
 					// The kerb is cut a little past the carriageway's edge, so its face along it is surely within.
 					OutRings.Add(DreamCity::Connections::Strip((*Drives)[Drive]->StreetLine, (*Drives)[Drive]->To, (*Drives)[Drive]->Width + 2.0 * DriveFlare, 50.0));
+					Taken.Add(FBox2D(OutRings.Last()));
+				}
+				// Each crossing's end on this side, its kerb dropped across the crossing's width -- but where a driveway already
+				// drops it there, which one drop does for both.
+				const auto CrossingEnd = [&](const FDreamCityRoadStrip& Zebra)
+				{
+					const TArray<FVector>& End = bRight ? Zebra.Right : Zebra.Left;
+					if (Walk.IsEmpty() || Zebra.IsEmpty() || End.Num() < 2 || Streets.KerbOf(Index, bRight) <= DroppedKerb)
+					{
+						return;
+					}
+					const TOptional<FDrop> Dropped = DropAcross(FVector2D(End[0]), FVector2D(End.Last()), Kerb, Line);
+					if (!Dropped.IsSet())
+					{
+						return;
+					}
+					const FDrop& Drop = Dropped.GetValue();
+					const FVector2D Middle = (Drop.Inner[1] + Drop.Inner[2]) * 0.5;
+					const FVector2D Street = (Drop.Outer[1] + Drop.Outer[2]) * 0.5;
+					TArray<FVector2D> Ring = DreamCity::Connections::Strip(FVector(Street, 0.0), FVector(Middle, 0.0),
+						FVector2D::Distance(Drop.Inner[0], Drop.Inner[3]), 50.0);
+					const FBox2D Box(Ring);
+					if (Taken.ContainsByPredicate([&Box](const FBox2D& Other) { return Other.Intersect(Box); }))
+					{
+						++CrossingShared;
+						return;
+					}
+					++CrossingDrops;
+					OutDrops.Add(Drop);
+					OutRings.Add(MoveTemp(Ring));
+					Taken.Add(Box);
+				};
+				CrossingEnd(Road.StartCrossing);
+				CrossingEnd(Road.EndCrossing);
+				for (const FDreamCityRoadStrip& Mid : Road.MidCrossings)
+				{
+					CrossingEnd(Mid);
 				}
 				return !OutDrops.IsEmpty();
 			};
@@ -3815,6 +4195,10 @@ namespace DreamCity
 			}
 		}
 		Lap(TEXT("roads"));
+		if (CrossingDrops + CrossingShared > 0)
+		{
+			UE_LOG(LogDreamCity, Display, TEXT("Dropped the kerb at %d crossings' ends; %d more a driveway drops it at already"), CrossingDrops, CrossingShared);
+		}
 		// Which ways each lane coming into a junction goes on, and where those turning across the oncoming go through it.
 		AddTurnArrows(Marking, Layout);
 		for (const FDreamCityGuideLine& Guide : DreamCity::Guides::GuideLines(Layout))

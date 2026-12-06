@@ -7,8 +7,8 @@
 #include "DreamCityLocExtractCommandlet.generated.h"
 
 /**
- * Writes the extraction list of every .dcg of the project's DCity and the plugin's Library that holds a brands or adverts
- * table, for a localization to take up (DreamCity::Loc; City.md, Localization) -- what baking a city writes of the files it
+ * Writes the extraction list of every .dcg of the project's DCity and the plugin's Library that holds a brands, adverts or
+ * names table, for a localization to take up (DreamCity::Loc; City.md, Localization) -- what baking a city writes of the files it
  * imports, for all of them at once. It only writes the lists.
  *
  *   -run=DreamCityLocExtract

@@ -1,0 +1,95 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "DreamCityAgentsState.h"
+#include "DreamCityId.h"
+#include "DreamCityPieceStates.h"
+#include "DreamCitySpotUser.h"
+#include "DreamCityInteractionComponent.generated.h"
+
+class UDreamCityData;
+
+/** A point someone kept held over a save: by its piece's identity -- the point's, for one a grammar marked -- and which of its
+ *  points; who, as their kind knows them; in use, or reserved for so long yet. */
+USTRUCT()
+struct DREAMCITYINTERACTION_API FDreamCityHeldSpotSaved
+{
+	GENERATED_BODY()
+
+	UPROPERTY(SaveGame)
+	FDreamCityId Piece;
+
+	UPROPERTY(SaveGame)
+	int32 Point = INDEX_NONE;
+
+	UPROPERTY(SaveGame)
+	EDreamCitySpotUserKind Kind = EDreamCitySpotUserKind::None;
+
+	UPROPERTY(SaveGame)
+	int32 Number = INDEX_NONE;
+
+	UPROPERTY(SaveGame)
+	FName Name;
+
+	UPROPERTY(SaveGame)
+	bool bUsed = false;
+
+	/** s. */
+	UPROPERTY(SaveGame)
+	double Left = 0.0;
+};
+
+/** What a city's interaction keeps over a save: the points of its pieces the players, a story's people and a game's characters
+ *  hold. A crowd's people are made again as a save is taken back, and take their points again. */
+USTRUCT()
+struct DREAMCITYINTERACTION_API FDreamCityInteractionSaved
+{
+	GENERATED_BODY()
+
+	UPROPERTY(SaveGame)
+	TArray<FDreamCityHeldSpotSaved> Held;
+
+	/** How its pieces stand where they differ from how they were baked (Interaction.md, Pieces changed). */
+	UPROPERTY(SaveGame)
+	TArray<FDreamCityPieceStateSaved> Pieces;
+};
+
+/**
+ * A city's points someone uses as the world runs. Add it to a city's actor (its City is then the actor's), or to any actor with
+ * City set: its points come into the world's interaction as it starts (UDreamCityInteractionSubsystem), and what of them the
+ * players, a story's people and a game's characters hold is kept over a save with the city's agents (FDreamCityAgentsState),
+ * by the identities of the pieces -- what a city baked again no longer has is said and let go (DCI1003). Without it the city's
+ * points are held all the same, a crowd's people sitting on its benches; only nothing of them is kept.
+ */
+UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent, DisplayName = "Dream City Interaction"))
+class DREAMCITYINTERACTION_API UDreamCityInteractionComponent : public UActorComponent, public IDreamCityAgentsSaved
+{
+	GENERATED_BODY()
+
+public:
+	/** The baked city whose points these are; when unset, the city actor's this is on. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	TObjectPtr<UDreamCityData> City;
+
+	/** The city it stands for: City, or its actor's. */
+	UDreamCityData* SourceCity() const;
+
+	virtual FInstancedStruct CaptureAgents() const override;
+	virtual void RestoreAgents(const FInstancedStruct& State) override;
+
+	/**
+	 * What it keeps over a save, written to Ar or read back from it, bound to no save game of a game's: what a game keeps of a
+	 * city's state in a save of its own (Interaction.md, Over a save). False where what Ar holds is none of it. And the
+	 * changes of its city's pieces after the numbered change Serial -- what a game sends on to others -- with the number of
+	 * the latest.
+	 */
+	bool SaveState(FArchive& Ar) const;
+	bool LoadState(FArchive& Ar);
+	uint64 ChangesSince(uint64 Serial, TArray<TPair<FDreamCityId, FDreamCityPieceState>>& OutChanged, TArray<FDreamCityId>& OutPutBack) const;
+
+	virtual void OnRegister() override;
+	virtual void OnUnregister() override;
+};

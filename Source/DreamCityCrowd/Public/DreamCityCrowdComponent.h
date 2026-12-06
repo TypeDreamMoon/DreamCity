@@ -9,10 +9,18 @@
 #include "DreamCityBehaviour.h"
 #include "DreamCityCrowdPerson.h"
 #include "DreamCityCrowdSim.h"
+#include "DreamCityDoorLocks.h"
+#include "DreamCityNoWays.h"
+#include "DreamCityOccupancy.h"
+#include "DreamCityLife.h"
+#include "DreamCityShop.h"
+#include "DreamCityStimuli.h"
 #include "DreamCityPlaces.h"
 #include "DreamCityRiders.h"
+#include "DreamCitySpotUser.h"
 #include "GameplayTagContainer.h"
 #include "StateTreeReference.h"
+#include "Tasks/Task.h"
 #include "DreamCityCrowdComponent.generated.h"
 
 struct FDreamCityBoardRule;
@@ -21,6 +29,7 @@ class APawn;
 class FDreamCityRandom;
 class FDreamCityLaneGraph;
 class UDreamCityData;
+class UDreamCityInteractionSubsystem;
 class UDreamCityTrafficComponent;
 struct FDreamCityObstacle;
 enum class EDreamCityWalkPlace : uint8;
@@ -31,6 +40,17 @@ class UPhysicsAsset;
 class UAnimSequenceBase;
 class UDataAsset;
 class UDreamCityCast;
+class UDreamCitySpotComponent;
+
+/** The point someone uses someone of a crowd holds, as their behaviour reads it (UDreamCityCrowdComponent::DescribeHeldSpot). */
+struct FDreamCityHeldSpot
+{
+	FName Kind;
+	FVector Location = FVector::ZeroVector;
+	bool bInUse = false;
+	bool bThere = false;
+	TArray<FString> Tags;
+};
 
 /** A kind of person the crowd is made of. */
 USTRUCT(BlueprintType)
@@ -40,8 +60,12 @@ struct DREAMCITYCROWD_API FDreamCityPersonType
 
 	/**
 	 * What they look like far off: one mesh, facing +X, standing on the bottom of its bounds; its width is the room they
-	 * take. Drawn by instances, each with two custom data floats -- how far they have walked, cm, and how fast they walk,
-	 * cm/s -- for a material that animates the mesh in step with them.
+	 * take. Drawn by instances, each with three custom data floats -- how far they have walked, cm; how fast they walk, cm/s,
+	 * 0 sitting, leaning or lying; and how they are, 0 walking or standing, 1 sitting, 2 leaning, 3 lying (4 to 6 and 8 on
+	 * kept for other ways of being) -- for a material that animates the mesh in step with them. At a point someone uses,
+	 * sitting, leaning or lying, an instance stands at the point, the point's reference its origin: a material's frame of
+	 * that pose is the body so, its root there. A material that says it has fewer pose frames than that -- its scalar Poses,
+	 * as a baked walk's does -- has the mesh made to look so: a little lower sat, laid flat lying.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
 	TObjectPtr<UStaticMesh> Mesh;
@@ -76,6 +100,22 @@ struct DREAMCITYCROWD_API FDreamCityPersonType
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Body")
 	TObjectPtr<UAnimSequenceBase> IdleAnimation;
+
+	/** How they are at each kind of point someone uses, near the players: sat on a seat, leaning, lying, by an animation each.
+	 *  At a kind of point none is given for they stand by it, holding it all the same (DCI1007). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Body")
+	TArray<FDreamCityPersonPose> Poses;
+
+	/** What they carry open in the rain, at which socket of their body, and what they play under it near the players (the
+	 *  crowd's Umbrella): each unset, the crowd's. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Rain")
+	TObjectPtr<UStaticMesh> Umbrella;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Rain")
+	FName UmbrellaSocket;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Rain")
+	TObjectPtr<UAnimSequenceBase> UmbrellaPose;
 };
 
 /** Where someone of the cast was, kept over a save: in a place (FDreamCityPlaces), or out walking at Location. */
@@ -122,7 +162,8 @@ struct DREAMCITYCROWD_API FDreamCityCrowdSaved
  * how they take a hit, how they walk are its to say.
  */
 UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent, DisplayName = "Dream City Crowd"))
-class DREAMCITYCROWD_API UDreamCityCrowdComponent : public USceneComponent, public IDreamCityBehaviourHost, public IDreamCityRiders, public IDreamCityAgentsSaved
+class DREAMCITYCROWD_API UDreamCityCrowdComponent : public USceneComponent, public IDreamCityBehaviourHost, public IDreamCityRiders, public IDreamCityAgentsSaved,
+	public IDreamCityResidents
 {
 	GENERATED_BODY()
 
@@ -153,6 +194,46 @@ public:
 	 *  log. A kind of the crowd's names its type by its index here. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City|People")
 	TArray<FDreamCityPersonType> PersonTypes() const;
+
+	/** How the people of a type with no Poses of its own for a kind of point are at it near the players: a game's poses for
+	 *  every body of one skeleton, say. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|People")
+	TArray<FDreamCityPersonPose> Poses;
+
+	/**
+	 * What its people carry open in the rain (Life.md, Rain), a type's own first: a mesh whose origin is its grip's foot, +Z
+	 * up its shaft, its canopy a metre across about 90 cm up. Far off, one instance of it held up with each who carries one;
+	 * near, held at UmbrellaSocket of their body, UmbrellaPose played over their walk where it is given and they can
+	 * (IDreamCityCrowdPerson::SetCrowdUmbrella). Unset, none is drawn; by default, the library's.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Rain")
+	TSoftObjectPtr<UStaticMesh> Umbrella;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Rain")
+	FName UmbrellaSocket = TEXT("hand_r");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Rain")
+	TObjectPtr<UAnimSequenceBase> UmbrellaPose;
+
+	/** How many of its people have an umbrella, each by who they are; the rest go faster in the rain, RainPace of their pace. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Rain", meta = (ClampMin = "0", ClampMax = "1"))
+	float UmbrellaShare = 0.6f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Rain", meta = (ClampMin = "1", ClampMax = "3"))
+	float RainPace = 1.3f;
+
+	/** Of those out at leisure or walking about, how many the rain keeps in, as hard as it rains: half this in a rain of 0.5. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Rain", meta = (ClampMin = "0", ClampMax = "1"))
+	float RainStayIn = 0.5f;
+
+	/** Whether one of its people, by their Number, carries their umbrella open now. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Rain")
+	bool IsUnderUmbrella(int32 Number) const;
+
+	/** How many people it keeps to, now, of what Density and its rules have: as many as the city's life has out at this hour
+	 *  (bLifeDensity), fewer in the rain (RainStayIn). */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Rain")
+	float GetLifeDensityNow() const;
 
 	/** How many people there may be at once, round all players together. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People", meta = (ClampMin = "0"))
@@ -234,6 +315,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (ClampMin = "1", ClampMax = "3"))
 	float CrossingHurry = 1.15f;
 
+	/** Nobody steps onto a crossing a vehicle with its siren on comes over within this long, green or not (Traffic.md,
+	 *  Duties); those on it go on over. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (Units = "s", ClampMin = "0"))
+	float SirenLead = 8.0f;
+
 	/** Away from its crossings people now and then cross a road straight over: going somewhere, where that saves them going
 	 *  round by a crossing; going nowhere in particular, from a stretch of sidewalk along the way. How likely they are to,
 	 *  from each stretch of sidewalk they come onto; 0 never. */
@@ -313,20 +399,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Behaviour", meta = (Units = "Hz", ClampMin = "0"))
 	float FarThinkRate = 1.0f;
 
-	/** Of the people the crowd makes, how many go somewhere -- a shop, an office, home, a park -- by the shortest way, rather
-	 *  than wander: a share. Those whose behaviour sends them somewhere, or says which way they go, go as it says. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (ClampMin = "0", ClampMax = "1"))
-	float TripShare = 0.6f;
-
-	/** Where people go at each hour of the city's clock: lots' uses and places' tags, by weight; the first that holds the
-	 *  hour. A goal the city has no place for is left out. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips")
-	TArray<FDreamCityTripHours> Trips;
-
 	/** How many people come where and when, and of what types: by what the lots along the way are for, their districts and the
-	 *  hour of the city's clock, each a factor of Density and of the types' weights; every rule that holds counts. */
+	 *  hour of the city's clock, each a factor of Density and of the types' weights; every rule that holds counts. Where they
+	 *  go is their routines' (Life.md, Routines): each resident's and passer-by's day, by the city's life. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People")
 	TArray<FDreamCityDensityRule> DensityRules;
+
+	/** Whether how many are out follows the city's people's routines by the hour (DreamCity::Life::StreetShare): fewer at
+	 *  night, more as they go to work and come home -- a factor of Density, to the day's mean. Off, as many at any hour as the
+	 *  density rules say. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People")
+	bool bLifeDensity = true;
 
 	/** How far someone goes at most, and at least, in a straight line. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "cm", ClampMin = "0"))
@@ -334,6 +417,12 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "cm", ClampMin = "0"))
 	float MinTripDistance = 3000.0f;
+
+	/** Whether the crowd's own trips to a home's door ask its lock, as to any other door: who lives there in -- a resident at
+	 *  their own, a passer-by at the home their day drew them (Life.md, Routines) -- anyone else kept out (Door.Refused near the
+	 *  players) and sent somewhere else. Off, they go in at any home's door as they once did (Interaction.md, Doors). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Trips")
+	bool bAskHomeDoors = true;
 
 	/** How long someone stays at a place they come to and do not go into -- a seat, a park, a stop -- at least and at most,
 	 *  before they go on somewhere else. Into a door they go, and are gone. */
@@ -343,9 +432,42 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "s", ClampMin = "0"))
 	float MaxStay = 90.0f;
 
+	/** How long someone stays at a point of the kind use they come to -- a machine, a cash point, a bin -- at least and at most. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "s", ClampMin = "0"))
+	float MinUseStay = 3.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "s", ClampMin = "0"))
+	float MaxUseStay = 8.0f;
+
+	/** What someone on a trip of the crowd's own uses on their way, now and then: a free point of the kind use with one of these
+	 *  tags -- a bin, a machine -- within PassUseReach of them, each time they are looked at (every couple of seconds or so)
+	 *  with PassUseChance; used a while, then on where they were going. None, or no chance, none. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips")
+	TArray<FName> PassUseTags;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (ClampMin = "0", ClampMax = "1"))
+	float PassUseChance = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "cm", ClampMin = "0"))
+	float PassUseReach = 400.0f;
+
 	/** How long someone come to a bus or tram stop waits there for one before going on on foot, s. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "s", ClampMin = "0"))
 	float LineWait = 900.0f;
+
+	/** A delivery van standing at a shop's door this near a player (DreamCity.Event.Vehicle.Delivering; Traffic.md, Duties):
+	 *  someone comes out of the shop's door, walks to it, stands by it FetchStand seconds and goes back in. 0 for nobody. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "cm", ClampMin = "0"))
+	float FetchReach = 3000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "s", ClampMin = "0"))
+	float FetchStand = 8.0f;
+
+	/** How many have come out to a van and not gone back in yet. */
+	int32 NumFetching() const
+	{
+		return Fetches.Num();
+	}
 
 	/** The people of a story the crowd keeps: always somewhere -- at home, wherever their day has them, walking between --
 	 *  near the players or not, never taken away (DreamCityCast.h). */
@@ -360,6 +482,52 @@ public:
 	/** The resident someone is, by Number: the lot they live on, of the city's, and which of its residents; false for someone
 	 *  no lot is home to. */
 	bool GetResident(int32 Number, FDreamCityId& OutLot, int32& OutResident) const;
+
+	/** IDreamCityResidents: whether someone lives on Lot, as GetResident says, or goes home there as their day has it -- what
+	 *  lets them through its home's door. */
+	virtual bool LivesIn(int32 Number, const FDreamCityId& Lot) const override;
+
+	/** The routine someone keeps, by Number (Life.md, Routines): its name in the city's life; none for someone not yet seen. And
+	 *  what it has them do now: at home for someone not yet seen, and a shop's staff at work through their shift. */
+	FName GetRoutine(int32 Number) const;
+	EDreamCityActivity GetActivity(int32 Number) const;
+
+	/** Whether the city's shops of Category are open now, by its hours for them (DreamCity::Life::HoursOf): the city's, else the
+	 *  library's, a shop's own lateness aside. */
+	bool AreShopsOpen(FName Category) const;
+
+	/** Whether someone, by Number, is a shop's staff at their shop now -- Shop -- by its hours at Hour (DreamCity::Life::
+	 *  IsOnShiftAt): what lets them through its door from outside, and finds them their way through locked ones. */
+	bool IsOnShift(int32 Number, const FDreamCityShopId& Shop, double Hour) const;
+
+	/** Who of the crowd stands behind the counters of the rooms drawn now, a shop's staff at work (Life.md, Routines): their
+	 *  Numbers. */
+	TArray<int32> GetStaffAtCounters() const;
+
+	/** What someone, by Number, does about a stimulus now (Life.md, Reactions), and how strongly they felt it; None for someone
+	 *  reacting to none. And how many react now, and to an incident. */
+	EDreamCityStimulusReaction GetReaction(int32 Number) const;
+	EDreamCityReactionTier GetReactionTier(int32 Number) const;
+	int32 NumReacting() const;
+
+	/** The incident someone, by Number, last reacted to, while they react to it and cool after; 0 for none. */
+	int32 GetReactionIncident(int32 Number) const;
+
+	/** How long working out the crowd's reactions has taken since it began, s: what they cost, for measuring. */
+	double GetReactionsTime() const
+	{
+		return ReactionsTime;
+	}
+	int32 NumReactingTo(int32 Incident, EDreamCityStimulusReaction Reaction = EDreamCityStimulusReaction::None) const;
+
+	/** Someone's temper, by Number, as who they are has it, the same each time (Life.md, Reactions): timid, curious, or neither. */
+	enum class ETemper : uint8
+	{
+		Plain,
+		Timid,
+		Curious,
+	};
+	ETemper TemperOf(uint32 Number) const;
 
 	/** How many people there are. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
@@ -417,6 +585,13 @@ public:
 	/** The person of Number, as their behaviours last ran; null when gone, or behaviours do not run. */
 	const FDreamCityPerson* FindPerson(int32 Number) const;
 
+	/** The animation someone of the crowd plays near the players for a reaction, by the kind of their Poses -- cower, phone, run
+	 *  (Life.md, Reactions); null for none. */
+	UAnimSequenceBase* ReactionPoseAnimation(int32 Number, FName Kind) const;
+
+	/** Has someone near the players, standing, face Where; unset, as they would again. */
+	void FaceToward(int32 Number, const TOptional<FVector>& Where);
+
 	/**
 	 * A place for someone at From to go to, of the city's (FDreamCityPlaces): the way into the lot whose story is Story, where
 	 * Story is given; else one of the nearest few for Goal -- a lot's use or a place's tag -- within MaxDistance, drawn from
@@ -425,18 +600,30 @@ public:
 	int32 ChoosePlace(FName Goal, FName Story, const FVector& From, FDreamCityRandom& Random, double MaxDistance) const;
 
 	/**
-	 * Of the places for Goal -- a place's tag or a lot's use -- the nearest within MaxDistance of From that nobody holds, held for
-	 * the person of Number: TakePlace gives it nobody else until FreePlace lets it go. INDEX_NONE for none.
+	 * Of the places for Goal -- a place's tag or a lot's use -- the nearest within MaxDistance of From the person of Number may
+	 * have: one that is a point someone uses (a seat, a rail leant on) reserved for them in the world's interaction until
+	 * FreePlace lets it go, nobody else's -- what they held before let go; any other place -- a stop, a park -- everyone's.
+	 * INDEX_NONE for none.
 	 */
-	int32 TakePlace(FName Goal, const FVector& From, FDreamCityRandom& Random, double MaxDistance, int32 Number);
+	int32 TakePlace(FName Goal, const FVector& From, FDreamCityRandom& Random, double MaxDistance, int32 Number, TConstArrayView<FName> Tags = {});
+
+	/** The point someone uses the person of Number holds: its kind, where it is, whether in use by them, whether they are at
+	 *  it, its tags. False where they hold none. */
+	bool DescribeHeldSpot(int32 Number, FDreamCityHeldSpot& Out) const;
 	void FreePlace(int32 Place, int32 Number);
 
-	/** Who holds a place, by their Number; INDEX_NONE for nobody. */
-	int32 HolderOf(int32 Place) const
-	{
-		const int32* Holder = HeldPlaces.Find(Place);
-		return Holder ? *Holder : INDEX_NONE;
-	}
+	/** Who of the crowd holds a place that is a point someone uses, by their Number; INDEX_NONE for nobody of it. */
+	int32 HolderOf(int32 Place) const;
+
+	/** Whether the person of Number still holds a place they were given that is a point someone uses -- not put off it, nor
+	 *  the point lost; true of any other place. */
+	bool StillHolds(int32 Place, int32 Number) const;
+
+	/** The point someone uses a place is (FDreamCityPlace::Item), in the world's interaction; an invalid one for any other. */
+	FDreamCitySpotRef SpotOfPlace(int32 Place) const;
+
+	/** Who the person of Number is to the world's interaction: someone of the cast by their name, else someone of the crowd. */
+	FDreamCitySpotUser UserOf(uint32 Number) const;
 
 	/**
 	 * Where someone at Rule.Agent's location gets on Rule.Line -- none for any -- and where they get off, To or drawn from Random:
@@ -450,6 +637,15 @@ public:
 	{
 		return Places.Get();
 	}
+
+	/** A place by its number: the city's (GetPlaces), or, numbered after them, a point of a point component near the walkways
+	 *  (UDreamCitySpotComponent), which the crowd's people go to as to the city's points. Null for none. */
+	const FDreamCityPlace* FindPlace(int32 Place) const;
+
+	/** How far from the walkways a point component's point may be for the crowd's people to go to it, cm; one behind a shop's
+	 *  counter (tagged "staff"), deep in its room, further: its staff are stood at it, not walking there (Life.md, Routines). */
+	static constexpr double SpotReach = 1000.0;
+	static constexpr double StaffReach = 3000.0;
 
 	virtual bool DescribeAgent(const AActor& Actor, TArray<FString>& OutLines, TArray<FVector>& OutWay) const override;
 	virtual void TakeBack(const FDreamCityPassenger& Passenger) override;
@@ -520,6 +716,10 @@ private:
 	/** Actors put where the crowd and their own steps have them, Alpha of the way into the next step. */
 	void PlaceNear(double Alpha);
 
+	/** Someone walked by the crowd as their actor, where it has them: on the walkway, or at a point as their type's pose has
+	 *  them there -- as they become an actor too, so that someone sat far off is sat as they come near. */
+	void PlaceWalking(int32 Slot, IDreamCityCrowdPerson& AsCrowd, double Alpha);
+
 	/** What moves among the people: the traffic's vehicles, the players, and what a game added. */
 	TArray<FDreamCityMover> GatherMovers() const;
 
@@ -549,6 +749,9 @@ private:
 	/** The round of the city's clock the crowd was made in. */
 	int32 PreparedRound = INDEX_NONE;
 
+	/** The jump of the city's time last caught up with (FDreamCityTimeJump::Serial). */
+	int32 SeenJump = 0;
+
 	/** Tells the city's agents what happened. */
 	void Tell(const FGameplayTag& Tag, AActor* Actor, AActor* Other, double Speed) const;
 
@@ -575,6 +778,10 @@ private:
 	bool CrossByBehaviour(const FDreamCityCrowdSim& Crowd, const FDreamCityCrossChoice& Choice, bool& bOutCross);
 	bool TakeHitByBehaviour(const FDreamCityHitChoice& Choice, TOptional<EDreamCityHit>& OutHit);
 	bool DodgeByBehaviour(const FDreamCityDodgeChoice& Choice, bool& bOutDodge);
+	bool ChooseReactionByBehaviour(const FDreamCityReactionChoice& Choice, EDreamCityStimulusReaction& OutReaction);
+
+	/** Where those near the players a behaviour has face something stand facing, by Number. */
+	TMap<uint32, FVector> FacingToward;
 
 	/** Whether someone hit reacts of their own, or stands held for their behaviour to have them react. */
 	bool ReactsOfTheirOwn(const FDreamCityPerson& Person);
@@ -598,7 +805,29 @@ private:
 
 		/** How many trips they have set out on. */
 		int32 Leg = 0;
+
+		/** Gone out of their way to use something: where they were going, to go on to after. Not kept over a save: taken back,
+		 *  they go somewhere else from there. */
+		int32 Then = INDEX_NONE;
 	};
+
+	/** Someone come to a way in with a door to it: through it, as it opens for them -- those near the players opening it for
+	 *  real, and in once it is open -- or kept out by its lock. */
+	enum class EDreamCityThroughDoor : uint8
+	{
+		In,
+		Opening,
+		KeptOut,
+	};
+	EDreamCityThroughDoor ThroughDoor(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, const FDreamCityPlace& Place, bool bHomeAsTheyWill);
+
+	/** Those whose way in is opening for them, by Number: when it is open, on the world's clock. And those walking through it
+	 *  open, off the walkway, to be out of sight past it (UDreamCityInteractionSubsystem::DoorWay) and in. */
+	TMap<uint32, double> Entering;
+	TSet<uint32> GoingIn;
+
+	/** Someone walking on a trip of the crowd's own, looked at: a point of the kind use on their way used, as PassUse* says. */
+	void TendPassUse(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, FTrip& Trip);
 
 	/** Newcomers sent on their trips, those come where they were going sent on or in, and those off their way put back on it.
 	 *  After each step's behaviours. */
@@ -620,8 +849,116 @@ private:
 	/** Hands someone come to where their Board rule sends them to the trains or the traffic; true where they are taken. */
 	bool BoardByRule(const FDreamCityPerson& Person, const FDreamCityBoardRule& Rule, const FTrip& Trip);
 
-	/** The places held by Use, by place: who holds each, by Number. */
-	TMap<int32, int32> HeldPlaces;
+	/** Reserves for the person of Number the point someone uses a place is, they WalkSeconds from it -- or, bUse, takes it into
+	 *  use: false where they may not. True of any other place, and where the world has no interaction. */
+	bool HoldPlace(int32 Place, uint32 Number, double WalkSeconds, bool bUse);
+
+	/** Lets go what the person of Number holds of the world's points. */
+	void LetGoOf(uint32 Number);
+
+	/** Of Candidates, one Places::Choose draws that User may have -- one that is no point someone uses, or one free for them;
+	 *  INDEX_NONE for none. */
+	int32 ChooseFree(TConstArrayView<int32> Candidates, const FDreamCitySpotUser& User, const FVector& From, FDreamCityRandom& Random, double MinDistance,
+		double MaxDistance, int32 Nearest) const;
+
+	/** Those gone from the walkways let go of what they held; the reservations of those on their way to a point put off, and
+	 *  those who lost theirs said in OutLost. Before each step's trips. */
+	void TendHolding(TSet<uint32>& OutLost);
+
+	/** Someone come to a point someone uses they hold, off the walkway onto it: walking to its way in on the ground nearest
+	 *  them, then sitting, leaning or lying there, as its kind is. False where it is no such point, or not theirs. */
+	bool SitAt(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, int32 Place);
+
+	/** Those at a point no longer theirs -- let go, put off it, it lost -- up and back to the walkway. After each step's trips
+	 *  and cast. */
+	void TendSeated();
+
+	/** Someone of the crowd whose point is lost from under them -- its piece knocked over, taken, packed away -- on their feet
+	 *  at once, not got up from it (FDreamCityCrowdSim::GetUp, bAtOnce): as the world's interaction tells it. */
+	void HearSpotLost(const FDreamCitySpotLost& Lost);
+	FDelegateHandle SpotLostHearing;
+	TWeakObjectPtr<UDreamCityInteractionSubsystem> SpotLostFrom;
+
+	/** The ways back found to be none a moment ago (Crowd.md, Navigation), forgotten round where the navigation's marks change
+	 *  as the world's navigation subsystem tells it, and in time. */
+	mutable FDreamCityNoWays NoWays;
+	mutable FDelegateHandle MarksHearing;
+	mutable TWeakObjectPtr<class UDreamCityNavigationSubsystem> MarksFrom;
+
+	/** Who is at which point, off the walkway, by Number: the point, and its kind. */
+	struct FSeat
+	{
+		FDreamCitySpotRef Spot;
+		FName Kind;
+	};
+	TMap<uint32, FSeat> Seated;
+
+	/** How someone of a kind is at a kind of point near the players, as their type says; null for none. And the kinds of point
+	 *  of the types that have none, said. */
+	const FDreamCityPersonPose* PoseOf(int32 Kind, FName SpotKind) const;
+	mutable TSet<TPair<int32, FName>> SaidNoPose;
+
+	/** How far from where they wait for a bus or tram someone looks for a seat under its shelter, or a place to stand, cm. */
+	static constexpr double StopSeatReach = 800.0;
+
+	/** Someone come to wait at a stop: on the nearest seat under a shelter they may have within StopSeatReach, else at the
+	 *  nearest point to stand at; else they stand where they are. */
+	void SitToWait(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, const FDreamCityPlace& Stop, const FTrip& Trip);
+
+	/** The city's places that are seats under a shelter, and points to stand at, as the crowd was made. */
+	TArray<int32> ShelterSeats;
+	TArray<int32> StandPoints;
+
+	/**
+	 * The points of the world's point components within SpotReach of the walkways: places of the crowd's own, numbered after the
+	 * city's, each where it is reached on foot, tagged its kind and its point's tags, and its point. One whose component has gone,
+	 * or moved away from the walkways, is kept, reached by none, so that no number changes while the crowd lasts. Looked at again
+	 * as the components change (UDreamCityInteractionSubsystem::GetComponentsRevision), before each step's behaviours.
+	 */
+	struct FSpotPlace
+	{
+		TWeakObjectPtr<UDreamCitySpotComponent> Component;
+		FDreamCitySpotRef Spot;
+		FDreamCityPlace Place;
+	};
+	TArray<FSpotPlace> SpotPlaces;
+	TMap<FName, TArray<int32>> SpotPlacesByTag;
+	int32 SpotPlacesRevision = INDEX_NONE;
+	void TendSpotPlaces();
+
+	/** What stands in the way as the world's agents say (UDreamCityAgentsSubsystem::GetBlockers), told the crowd as it changes:
+	 *  each blocker a row of discs along its length, as wide as it is. */
+	int32 BlocksRevision = INDEX_NONE;
+	void TendBlocks();
+
+	/** Whether a place is a point component's (SpotPlaces), not the city's. */
+	bool IsSpotPlace(int32 Place) const;
+
+	/** A place there is by its number, as FindPlace finds it. */
+	const FDreamCityPlace& PlaceAt(const int32 Place) const
+	{
+		return *FindPlace(Place);
+	}
+
+	/** The places for Goal, as FDreamCityPlaces::OfGoal says, and the point components' with it as a tag where it is no lot's
+	 *  use. */
+	void PlacesForGoal(FName Goal, TArray<int32>& Out) const;
+
+	/** Of Candidates, the city's places or the components', one FDreamCityPlaces::Choose would draw. */
+	int32 ChooseAmong(TConstArrayView<int32> Candidates, const FVector& From, FDreamCityRandom& Random, double MinDistance, double MaxDistance, int32 Nearest) const;
+
+	/** What a trip to a point component's point is written as over a save: to nowhere, the components' points numbered afresh as
+	 *  the crowd is made again. */
+	static constexpr int32 SpotPlaceSaved = -2;
+
+	/** What each holds of the world's points, by Number: the point, and as whom they took it. */
+	struct FHeldSpot
+	{
+		FDreamCitySpotRef Spot;
+		FDreamCitySpotUser User;
+		int32 Place = INDEX_NONE;
+	};
+	TMap<uint32, FHeldSpot> Holding;
 
 
 	/** The bus or tram stop a place is (FDreamCityLineStop::Id); none for any other. */
@@ -666,6 +1003,166 @@ private:
 	 *  gait their own. */
 	void MakeResident(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person);
 
+	/** Someone's day (Life.md, Routines): the routine they keep, of the city's life; the lot they go home to; a shop's staff's
+	 *  shop, of the city's shops; and the random their routine's shared stretches are drawn by. */
+	struct FDay
+	{
+		int32 Routine = INDEX_NONE;
+		int32 Home = INDEX_NONE;
+		int32 Shop = INDEX_NONE;
+		float Share = 0.0f;
+		float Jitter = 0.0f;
+	};
+	TMap<uint32, FDay> DaysByNumber;
+
+	/** Someone's day, made as they are first seen: a resident's by who they are, a passer-by's by the hour and where. */
+	const FDay& DayOf(const FDreamCityPerson& Person);
+
+	/** The ways into the shops of each category that are open at Hour and not shutting within a quarter of an hour; and into each
+	 *  lot, by its index. */
+	void ShopPlacesOf(FName Category, double Hour, TArray<int32>& Out) const;
+	TMap<FName, TArray<int32>> CategoryPlaces;
+	TMap<int32, TArray<int32>> LotPlaces;
+	void IndexLifePlaces();
+
+	/** The ways in that open into a shop's room (FDreamCityRoom::Doors), and that shop: what its staff go in by -- not a door of
+	 *  its behind the room, into the empty building round it. */
+	TMap<int32, FDreamCityShopId> RoomDoorPlaces;
+
+	/** Whether someone's behaviour has them follow their routine now (FDreamCityFollowRoutineRule). */
+	bool FollowsRoutine(uint32 Number) const;
+
+	/** Shops' staff at their places behind their counters, of the rooms drawn near the players (City.md, Rooms; Life.md,
+	 *  Routines): each place -- a point tagged "staff" and its shop's -- by who stands at it; and the shops by their points' tag. */
+	TMap<int32, uint32> StaffAt;
+	TMap<FName, int32> ShopsByTag;
+
+	/** A shop's staff stood at each free place behind a counter whose shop they are at work at now, as the room is drawn; sent
+	 *  home from it as their shift is over; let go of as the room is. */
+	void TendStaff();
+
+	/** Someone come out of a shop's door to a delivery van: where they came out and where they go to, on the walkways; whether
+	 *  they are on their way to it, standing by it until when, the sim's time, or on their way back in. */
+	struct FFetch
+	{
+		uint32 Number = 0;
+		int32 DoorEdge = INDEX_NONE;
+		double DoorDistance = 0.0;
+		int32 VanEdge = INDEX_NONE;
+		double VanDistance = 0.0;
+		uint8 Stage = 0;
+		double Until = 0.0;
+	};
+	TArray<FFetch> Fetches;
+
+	/** Vans come to stand at a shop's door near the players, heard, for someone to come out to: where, and the shop's lot. */
+	TArray<TPair<FVector, FDreamCityId>> FetchCalls;
+
+	/** Those to come out made, those come out on with it: to the van, standing, back, and gone in at the door. */
+	void TendFetches(TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** Whether someone finds their way as a keyholder does, through locked doors (Navigation.md, Doors): a shop's staff at work. */
+	bool IsKeyholder(uint32 Number) const;
+
+	/**
+	 * Someone's reaction to a stimulus (Life.md, Reactions), on the crowd's clock: the incident and how strongly they felt it,
+	 * what they do and which part of it -- a cowering one before they run, someone going to look on before they stand there --
+	 * until when, and until when only a stronger stimulus takes them; when they spread it on (below 0, not); where the incident
+	 * is, how far from it they run, and what they spread on of it.
+	 */
+	struct FReaction
+	{
+		int32 Incident = 0;
+		EDreamCityReactionTier Tier = EDreamCityReactionTier::None;
+		EDreamCityStimulusReaction Kind = EDreamCityStimulusReaction::None;
+		uint8 Stage = 0;
+		double Until = 0.0;
+		double CoolUntil = 0.0;
+		double SpreadAt = -1.0;
+		FVector Origin = FVector::ZeroVector;
+		double Away = 0.0;
+		float Felt = 0.0f;
+		int32 Hop = 0;
+		EDreamCityStimulusSpread Spread = EDreamCityStimulusSpread::None;
+		uint32 TurnBack = 0;
+
+		/** Looking on: the walkway off the incident they go to, its way there found in a step of its own (GawkRoutesPerStep);
+		 *  not kept over a save, as by then it was. */
+		FVector Ring = FVector::ZeroVector;
+		bool bRouted = true;
+	};
+	TMap<uint32, FReaction> Reactions;
+
+	/** What each one's behaviour orders, a reaction's laid over it (OrdersWith); and, after someone turned back for a reaction,
+	 *  the turn their behaviour's orders had then and the one they turned with, so that it does not turn them again. */
+	TMap<uint32, FDreamCityPersonOrders> BehaviourOrders;
+	TMap<uint32, TPair<uint32, uint32>> TurnsKept;
+	FDreamCityPersonOrders OrdersWith(uint32 Number, const FDreamCityPersonOrders& Base) const;
+	void ApplyOrders(const FDreamCityAgentHandle& Handle, uint32 Number);
+
+	/** Each step: who feels the stimuli in the world, and how they react -- as many as ReactionsPerStep, the rest the next --
+	 *  what each reacting does next, and spreading what they ran from; those done, back to their way. */
+	void TendReactions();
+	void React(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, const FDreamCityStimulus& Stimulus, float Felt, double Distance);
+	void EndReaction(const FDreamCityAgentHandle& Handle, uint32 Number);
+	bool ReactionWayAway(const FDreamCityWayChoice& Choice, int32& OutWay) const;
+	int32 GawkersNear(const FVector& Origin) const;
+	TMap<int32, double> GatheringSaid;
+	int64 ReactionSteps = 0;
+
+	/** Those standing to look on, said to the world's agents as what is in the way (SetBlockers): what was last said. */
+	uint32 GawkersSaid = 0;
+
+	/** Whom the stimuli are felt by is looked at again as they change, while some were left over, and else every half a
+	 *  second: the stimuli as last looked at, and whether some were left over. */
+	int32 FeltRevision = -1;
+	bool bFeltLeft = false;
+
+	/** Each stimulus as it was last looked at all through -- where, how far, how strong -- and who about it had not yet taken
+	 *  its incident, by its incident, hop and tag: one the same, with the same about it, is passed over till the every half a
+	 *  second look. */
+	TMap<uint32, uint32> LookedAt;
+	double ReactionsTime = 0.0;
+
+	/** The city's people out at Hour to the day's mean, for the density (bLifeDensity). */
+	float LifeDensityAt(double Hour) const;
+
+	/** The rain as the crowd last took it (Life.md, Rain): whether it rains, and how hard, 0 to 1. */
+	bool bRaining = false;
+	float Rain = 0.0f;
+
+	/** Those new since the rain's paces were last laid over their orders: from this Number on. */
+	uint32 RainPacedFrom = 0;
+
+	/** Each step: the rain as it is now; as it starts or stops, the crowd's density and paces again, and those sat or stood out
+	 *  in it, on their way to such a place, or looking on, gone somewhere dry. */
+	void TendRain();
+
+	/** Whether someone has an umbrella, by who they are; whether they carry it open now, as they are drawn at Pose; and whether
+	 *  a place is out in the rain: a point someone uses not under a shelter nor a shop's. */
+	bool HasUmbrella(uint32 Number) const;
+	bool CarriesUmbrella(const FDreamCityPerson& Person, uint8 Pose) const;
+	bool IsOpenToRain(int32 Place) const;
+
+	/** How many of the crowd's people are out in the rain to as many as would be dry, at Hour. */
+	float RainDensityAt(double Hour) const;
+
+	/** Each kind's umbrella: far off, an index into UmbrellaMeshes, INDEX_NONE for none; near, its socket and pose. And each
+	 *  umbrella's instances as placed, as last sent, and free. */
+	TArray<int32> KindUmbrellas;
+	TArray<FName> KindUmbrellaSockets;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAnimSequenceBase>> KindUmbrellaPoses;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> UmbrellaMeshes;
+
+	TArray<TArray<FTransform>> UmbrellaPlaced;
+	TArray<TArray<FTransform>> UmbrellaSent;
+	TArray<TArray<int32>> UmbrellaSpare;
+	mutable float LifeMean = -1.0f;
+
 	/** The residents out, by Number, as their lot and which of its residents; and those out, by lot and resident. */
 	TMap<uint32, TPair<int32, int32>> ResidentsByNumber;
 	TSet<TPair<int32, int32>> ResidentsOut;
@@ -676,6 +1173,11 @@ private:
 
 	/** What the density rules make of the ways, as the hour last had them: which rules held. */
 	TArray<int32> DensityHeld;
+
+	/** The hour the density was last worked out for, and its working out ahead as the shops open and shut. */
+	double DensityHour = -1.0;
+	UE::Tasks::TTask<FDreamCityDensity> DensityTask;
+	bool bDensityTask = false;
 	bool bDensityMade = false;
 
 	/** The density rules that hold now, told to the crowd as they change. */
@@ -714,8 +1216,22 @@ private:
 	FName StirName;
 	TSharedPtr<const FDreamCityLaneGraph> Lanes;
 
-	/** How each kind's mesh is put on a person's feet, and how much room they take. */
+	/** How each kind's mesh is put on a person's feet, and how much room they take; how tall it stands; and how many of the
+	 *  ways of being someone at a point is in -- sitting, leaning, lying -- its material has frames for. */
 	TArray<FTransform> MeshPlacements;
+	TArray<double> MeshHeights;
+	TArray<int32> MeshPoses;
+
+	/** Where someone far off at a point is drawn, their kind's mesh with no frame for how they are there: made to look so. */
+	FTransform PlaceholderPose(int32 Kind, uint8 Pose, const FTransform& At, const FDreamCityPerson& Person) const;
+
+	/** The pose someone reacting is drawn in far off (Life.md, Reactions): running 4, cowering 5, a phone up 6 -- calling it in,
+	 *  or half of those looking on, filming it; 0 for none. And the kind of the Poses near the players play for it. */
+	uint8 ReactionPoseOf(uint32 Number) const;
+	static FName ReactionPoseKind(uint8 Pose);
+
+	/** Where someone reacting looks, standing: the origin of what they look at, look on at or call in; null for none. */
+	const FVector* ReactionLookedAt(uint32 Number) const;
 
 	/** Each slot's instance: the person it was drawn for, by number, and its kind and instance. */
 	struct FDrawn
@@ -723,9 +1239,15 @@ private:
 		uint32 Number = MAX_uint32;
 		int32 Kind = INDEX_NONE;
 		int32 Instance = INDEX_NONE;
+
+		/** The instance of their kind's umbrella held up with them; INDEX_NONE for none. */
+		int32 Umbrella = INDEX_NONE;
 	};
 	TArray<FDrawn> Drawn;
 	TArray<TArray<int32>> Spare;
+
+	/** The umbrella drawn with someone, put away: its instance hidden, for the next. */
+	void PutUmbrellaAway(FDrawn& Instance);
 	TArray<TArray<FTransform>> Placed;
 
 	/** What each kind's instances, and their custom data, were last sent as: only what changed is sent again. */
@@ -785,7 +1307,7 @@ private:
 
 	/** Whether a way back to the walkways can be found, and the points of one from From to To. */
 	bool CanFindWays() const;
-	bool FindWay(const FVector& From, const FVector& To, TArray<FVector>& OutWay) const;
+	bool FindWay(const FVector& From, const FVector& To, TArray<FVector>& OutWay, bool bKeyholder = false) const;
 
 	/** Actors put away, by kind; and every actor the crowd made. */
 	TArray<TArray<TWeakObjectPtr<AActor>>> Pool;

@@ -87,6 +87,38 @@ struct DREAMCITYAGENTS_API FDreamCityHourHeldCondition : public FStateTreeCondit
 	bool bInvert = false;
 };
 
+/** Whether it rains on the city as hard as Least or harder, as a game's time source says (IDreamCityTimeSource::GetRain): none
+ *  where it gives none. */
+USTRUCT()
+struct FDreamCityRainingInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (ClampMin = "0", ClampMax = "1"))
+	float Least = 0.1f;
+
+	UPROPERTY(EditAnywhere, Category = "Context")
+	TObjectPtr<UDreamCityAgentsSubsystem> Clock;
+};
+
+USTRUCT(meta = (DisplayName = "Raining", Category = "Dream City", DreamStateTree = "DreamCity.Raining", DreamStateTreeArgs = "Least"))
+struct DREAMCITYAGENTS_API FDreamCityRainingCondition : public FStateTreeConditionCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FDreamCityRainingInstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	bool bInvert = false;
+};
+
 /** Whether the round the city's clock is in is from Min up to Max, both counted. */
 USTRUCT()
 struct FDreamCityRoundInstanceData

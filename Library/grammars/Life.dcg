@@ -28,7 +28,8 @@ profile CafeStreet(Kit = "@dreamcity/kits/Life", MinWidth = 14m)
     SetOut when scope.size.x >= 60cm && scope.size.y >= 1.2m -> { Pots: 2, Crates: 1 }
     SetOut -> nil
     Cafe    -> CafeOut CafeIn Shade
-    CafeOut -> mesh(Kit.CafeSet, Fit = Center, Shown = Day)
+    // Under its parasol: its chairs in the shade.
+    CafeOut -> mesh(Kit.CafeSet, Fit = Center, Shown = Day, Tags = "shade")
     CafeIn  -> mesh(Kit.CafeSetStacked, Fit = Center, Shown = Night)
     Shade   -> mesh(Kit.Parasol, Fit = Center, Footprint = 40cm, Shown = Day)
     Pots    -> mesh(Kit.PotGroup, Fit = Center)
@@ -84,7 +85,8 @@ grammar MarketSquare(Kit = "@dreamcity/kits/Life")
     CartOut -> mesh(Kit.CartStall, Fit = Center, Shown = Day)
     CartIn  -> mesh(Kit.CartCovered, Fit = Center, Shown = Night)
     Tree    -> mesh(Kit.Tree, Fit = Center, Footprint = 1.2m)
-    Seat    -> rotate(Z, floor(0 .. 4) * 90deg) mesh(Kit.Bench, Fit = Center)
+    // A bench of the square looks out over it.
+    Seat    -> rotate(Z, floor(0 .. 4) * 90deg) mesh(Kit.Bench, Fit = Center, Tags = "view")
     // A column of light shines all round, out to some 10 m, not down in a cone: its light stands beside it, 40 cm off its
     // axis, under its cap's height, where the column does not stand in its way; from a source 25 cm round, so the ground at
     // its foot is not too bright.

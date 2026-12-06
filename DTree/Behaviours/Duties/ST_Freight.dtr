@@ -1,0 +1,21 @@
+// A lorry (Traffic.md, Duties): now and then to a works, where it pulls over at the gate and stands to unload, its hazard
+// lights on; by day it keeps to the main roads, at night it goes as the traffic does.
+StateTree(Name="Behaviours/Duties/ST_Freight", Root="Plugin.DreamCity", Schema=Vehicle)
+{
+    Parameters = { float Dwell = 120; }
+
+    State Root {
+        -> Root
+
+        State Unloading {
+            if Chance(0.3)
+            do StopAt(Industry, Params.Dwell, Deviation = 60, Hazards = true)
+            -> NextSelectable on Failed
+        }
+        State ByDay {
+            if Hour(6, 22)
+            do TurnRule(MinRank, Rank = 2), Drive(), Wait(60)
+        }
+        State ByNight { do Drive(), Wait(60) }
+    }
+}

@@ -9,6 +9,8 @@
 #include "DreamCityBehaviour.h"
 #include "DreamCityClock.h"
 #include "DreamCityNight.h"
+#include "DreamCityStimuli.h"
+#include "DreamCityTimeSource.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "DreamCityAgentsSubsystem.generated.h"
 
@@ -46,7 +48,16 @@ public:
 
 	virtual void SetClockHour(const double Hour) override
 	{
-		SetHourOfDay(static_cast<float>(Hour));
+		// Following a time source, the night's hour is the source's: what the night says is not set back on the clock.
+		if (!HasTimeSource())
+		{
+			SetHourOfDay(static_cast<float>(Hour));
+		}
+	}
+
+	virtual bool IsClockDriven() const override
+	{
+		return HasTimeSource();
 	}
 
 	virtual void Tick(float DeltaTime) override;
@@ -79,6 +90,46 @@ public:
 	bool IsHourOfDayHeld() const
 	{
 		return Clock.bHourHeld;
+	}
+
+	/** Has the city's clock follow Source's hour every frame, and the city's night go by it (IDreamCityTimeSource); none,
+	 *  the clock runs on its own again from the hour it is. Source must be one: anything else is taken as none. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	void SetTimeSource(UObject* Source);
+
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	bool HasTimeSource() const
+	{
+		return TimeSource.IsValid();
+	}
+
+	/** How it rains, as the time source says, else as the game set it (SetRain): 0 to 1, -1 where neither says. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	float GetRain() const;
+
+	/** How it rains where no time source says (GetRain): 0 to 1, -1 for not said -- a game's own weather. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	void SetRain(float Rain);
+
+	/** Whether it rains, as the city's people take it (Life.md, Rain): from when the rain comes to 0.15 until it is down below
+	 *  0.05 again, so that rain on the edge is not on and off; and how many times that has turned. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	bool IsRaining() const;
+	int32 GetRainSerial() const;
+
+	/**
+	 * Deals the city's agents again for the hour it is now: every traffic's vehicles and every crowd's people no player sees
+	 * taken away and the city round the players filled again, as after a jump of the time -- and with bEvenSeen those they see
+	 * too, at once: for a night slept through or a scene behind a black screen. The cast, the lines' vehicles and what a
+	 * player took stay.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	void RedealCity(bool bEvenSeen = false);
+
+	/** How the city's time last jumped, for its agents to catch up by. */
+	const FDreamCityTimeJump& GetTimeJump() const
+	{
+		return Jump;
 	}
 
 	/** How fast the city's clock runs against the world's: the traffic, the crowd and the trains with it. */
@@ -126,11 +177,13 @@ public:
 	FDreamCityAgentsState CaptureState() const;
 
 	/** Takes back what was kept: the clock and the round at once, and each traffic, crowd and trains, by its path in the world,
-	 *  made again for it as it next ticks. */
+	 *  made again for it as it next ticks. What none of the world's agents is called is kept for one that comes after, as a game
+	 *  makes again what it made as it ran: given back as it registers, until the next save is taken back or the round begun. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City|Save")
 	void RestoreState(const FDreamCityAgentsState& State);
 
-	/** What a save calls agents -- their path in the world -- and the agents of the world it calls so; null for none. */
+	/** What a save calls agents -- the key they give themselves (IDreamCityAgentsSaved::GetAgentsKey), else their path in the
+	 *  world -- and the agents of the world it calls so; null for none. */
 	FString KeyOf(const UObject& Agents) const;
 	UActorComponent* FindByKey(const FString& Key) const;
 
@@ -143,6 +196,11 @@ public:
 	/** An agent of a city -- a traffic, a crowd, trains -- for others to find, from its registration until its unregistration. */
 	void AddAgents(UActorComponent* Agents);
 	void RemoveAgents(UActorComponent* Agents);
+
+	/** Something else of the world's that keeps what it has over a save as the agents do (IDreamCityAgentsSaved) -- the city's
+	 *  shops as a game set them -- by the key it gives, from its registration until its unregistration. */
+	void AddSaved(UObject* Saved);
+	void RemoveSaved(UObject* Saved);
 
 	/** The first agents of type T that Where takes; null when none does. */
 	template <typename T>
@@ -162,8 +220,46 @@ public:
 	/** Where the players see from this frame, gathered once (DreamCity::Agents::ViewersOf). */
 	const TArray<FDreamCityViewer>& GetViewers();
 
-	/** Tells what happened to whoever listens, on the city's clock now. */
+	/**
+	 * What moves fast among the agents, as Source says each frame -- a traffic's vehicles near the players -- in place of what
+	 * it said before; none, none of its. And all of them, every source's and the players' pawns besides: what a city's pieces
+	 * that move are made ready for before something hits them (Interaction.md, Knocked over).
+	 */
+	void SetMovers(const UObject* Source, TArray<FDreamCityMover> Movers);
+	void GetMovers(TArray<FDreamCityMover>& Out) const;
+
+	/**
+	 * What stands in the way where it should not, as Source says -- the world's interaction, its pieces knocked over -- in
+	 * place of what it said before; and all of them, every source's, with a count of their changes: what vehicles stop short of
+	 * and people step round (Agents.md, In the way).
+	 */
+	void SetBlockers(const UObject* Source, TArray<FDreamCityBlocker> Blockers);
+	void GetBlockers(TArray<FDreamCityBlocker>& Out) const;
+	int32 GetBlockersRevision() const
+	{
+		return BlockersRevision;
+	}
+
+	/** Tells what happened to whoever listens, on the city's clock now; an event the stimuli's table names (Life.md, Reactions)
+	 *  reported as the stimulus it is besides. */
 	void Tell(FDreamCityAgentEvent Event);
+
+	/**
+	 * Reports a stimulus of Tag at Location -- a game's gunshot -- as far, as strong and for as long as its kind says
+	 * (DreamCity::Stimuli::KindOf), as strong as StrengthScale of that; a fan's pointing along Direction. The city's people
+	 * feel it from the next step on (Life.md, Reactions); one of its kind near and soon after another is the same, kept up.
+	 * False where no kind is of Tag.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Reactions", meta = (AdvancedDisplay = "Instigator,Direction,StrengthScale"))
+	bool ReportStimulus(FGameplayTag Tag, FVector Location, AActor* Instigator = nullptr, FVector Direction = FVector::ZeroVector, float StrengthScale = 1.0f);
+
+	/** Reports a stimulus spread from From -- someone running from its incident at Location -- a hop on, as strong as Strength,
+	 *  of From's incident and origin. None past the hops its spreading goes. */
+	void SpreadStimulus(const FDreamCityStimulus& From, const FVector& Location, float Strength);
+
+	/** The stimuli in the world now, those reported since taken in and those over let go. */
+	TConstArrayView<FDreamCityStimulus> GetStimuli();
+	int32 GetStimuliRevision();
 
 	/** What happened lately, oldest first: the last 64 events. */
 	TConstArrayView<FDreamCityAgentEvent> GetRecentEvents() const
@@ -200,8 +296,45 @@ protected:
 private:
 	FDreamCityClock Clock;
 	int32 Round = 0;
+
+	/** What the clock follows, and the jump serial it said last. */
+	TWeakObjectPtr<UObject> TimeSource;
+	int32 SourceSerial = 0;
+
+	/** How the time last jumped. */
+	FDreamCityTimeJump Jump;
+
+	/** The rain as the game set it; and whether it rains, as last looked at, and its turns. */
+	float RainSet = -1.0f;
+	mutable bool bRaining = false;
+	mutable int32 RainSerial = 0;
+	void UpdateRain() const;
+
+	/** Notes a jump of Hours. */
+	void Jumped(double Hours, bool bRedeal = false, bool bEvenSeen = false);
 	TArray<TWeakObjectPtr<UActorComponent>> Agents;
 	TArray<FDreamCityViewer> Viewers;
 	uint64 ViewersFrame = MAX_uint64;
 	TArray<FDreamCityAgentEvent> Recent;
+
+	/** What the last save taken back kept of agents not in the world as it was: for them as they come. */
+	TArray<FDreamCityAgentsPart> Unclaimed;
+
+	/** What else keeps something over a save (AddSaved); and every one that does now, the agents first. */
+	TArray<TWeakObjectPtr<UObject>> OtherSaved;
+	TArray<UObject*> SavedNow() const;
+
+	/** What moves fast and what stands in the way, by source. */
+	TMap<TWeakObjectPtr<const UObject>, TArray<FDreamCityMover>> Movers;
+	TMap<TWeakObjectPtr<const UObject>, TArray<FDreamCityBlocker>> Blockers;
+	int32 BlockersRevision = 0;
+
+	/** The stimuli in the world (not kept over a save: one is over in a minute at most); and the events that are stimuli, as
+	 *  the settings say, the stimulus each is a kind of. */
+	FDreamCityStimuli Stimuli;
+	TArray<FDreamCityStimulusSource> StimulusSources;
+	bool bStimulusSources = false;
+
+	/** Reports the stimulus Event is, where the table names it. */
+	void ReportStimulusOf(const FDreamCityAgentEvent& Event);
 };

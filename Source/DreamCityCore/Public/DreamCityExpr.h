@@ -117,6 +117,9 @@ enum class EDreamCityExprOp : uint8
 	/** vista, from the middle of the scope's box, where near.* reads: how long a straight run of street looks at it, cm
 	 *  (IDreamCityNodes::Vista). */
 	Vista,
+	/** How far, in all, the outline under a scope on a face round a bend turns in -- at inside corners -- at its corners within
+	 *  the scope's length, degrees: 0 for a scope on a straight face, or round a bend that only turns out. */
+	ScopeBendIn,
 };
 
 /** One node of an expression tree. Expressions share one node array; A, B and C index into it. */

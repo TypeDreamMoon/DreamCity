@@ -5,13 +5,13 @@
 #include "DreamCityActor.h"
 #include "DreamCityCellBake.h"
 #include "DreamCityData.h"
-#include "DreamCityFarCells.h"
 #include "DreamCityLog.h"
 #include "DreamCityLayout.h"
+#include "DreamCityNavigationBuilder.h"
+#include "DreamCityNavigationWorld.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityPolygon.h"
 #include "DreamCityProject.h"
-#include "DreamCityRuntimeComponent.h"
 #include "DreamCityWorldCompile.h"
 #include "EditorWorldUtils.h"
 #include "EngineUtils.h"
@@ -177,7 +177,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	FString CityArgument;
 	if (!FParse::Value(*Params, TEXT("City="), CityArgument))
 	{
-		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityCompile -City=<file.dct | @scope/package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview] [-Offline] [-CellSize=<cm>] [-FarCells[=<cm>]] [-DiscardHandEdits] [-Verify] [-Report=<file.json>] [-Grammar=<name>] [-At=<x>,<y>], or -Status -All"));
+		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityCompile -City=<file.dct | @scope/package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview] [-Offline] [-CellSize=<cm>] [-NavMesh] [-DiscardHandEdits] [-Verify] [-Report=<file.json>] [-Grammar=<name>] [-At=<x>,<y>], or -Status -All"));
 		return 1;
 	}
 	// -Verify compiles and builds, with the map's splines and ground if it names one, and writes nothing.
@@ -363,20 +363,6 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	}
 	UE_LOG(LogDreamCity, Display, TEXT("Baked %d triangles in %d surfaces, %d pieces of %d meshes, %d pieces along the streets in %.1f s; %d errors, %d warnings"),
 		Triangles, Data->Surfaces.Num(), Data->InstanceCount(), Data->Instances.Num(), Data->StreetPieceCount(), BakeSeconds, Data->Errors, Data->Warnings);
-	// -FarCells makes the far cells a city grown at run time draws far away, which the bake emptied: at the size given,
-	// else the size they were made at last, else a runtime component's.
-	if (FParse::Value(*Params, TEXT("FarCells="), Data->FarCellSize) || FParse::Param(*Params, TEXT("FarCells")))
-	{
-		const double FarCellSize = Data->FarCellSize > 0.0 ? Data->FarCellSize : GetDefault<UDreamCityRuntimeComponent>()->CellSize;
-		const double FarStarted = FPlatformTime::Seconds();
-		const int32 Made = DreamCity::Project::MakeFarCells(*Data, FarCellSize);
-		int32 FarTriangles = 0;
-		for (const FDreamCityFarCell& Far : Data->FarCells)
-		{
-			FarTriangles += Far.Mesh.Indices.Num() / 3;
-		}
-		UE_LOG(LogDreamCity, Display, TEXT("Made %d far cells of %.0f m, %d triangles, in %.1f s"), Made, FarCellSize / 100.0, FarTriangles, FPlatformTime::Seconds() - FarStarted);
-	}
 	Data->MarkPackageDirty();
 	if (!SaveAsset(*Data))
 	{
@@ -384,16 +370,32 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	}
 	// And its atlas of words beside it, where the bake drew it again, and its own children of the materials its words are
 	// drawn in; what it no longer uses of them taken away, where nothing else refers to it.
-	if (UTexture2D* Atlas = Data->WordAtlas.Get(); Atlas && Atlas->GetOutermost()->IsDirty() && !SaveAsset(*Atlas))
+	// And its atlas of plates and theirs.
+	for (const TSoftObjectPtr<UTexture2D>* Kept : { &Data->WordAtlas, &Data->PlateAtlas })
 	{
-		return 1;
-	}
-	for (const FDreamCityWordMaterial& Each : Data->Expansion.WordMaterials)
-	{
-		UObject* Child = FindObject<UObject>(nullptr, *(Each.Words + TEXT(".") + FPackageName::GetShortName(Each.Words)));
-		if (Child && Child->GetOutermost()->IsDirty() && !SaveAsset(*Child))
+		if (UTexture2D* Atlas = Kept->Get(); Atlas && Atlas->GetOutermost()->IsDirty() && !SaveAsset(*Atlas))
 		{
 			return 1;
+		}
+	}
+	// And its raised words' meshes, those it made.
+	for (const FDreamCityRaisedWord& Word : Data->Expansion.RaisedWords)
+	{
+		UObject* Mesh = Word.Mesh.IsEmpty() ? nullptr : FindObject<UObject>(nullptr, *(Word.Mesh + TEXT(".") + FPackageName::GetShortName(Word.Mesh)));
+		if (Mesh && Mesh->GetOutermost()->IsDirty() && !SaveAsset(*Mesh))
+		{
+			return 1;
+		}
+	}
+	for (const TArray<FDreamCityWordMaterial>* Materials : { &Data->Expansion.WordMaterials, &Data->Expansion.PlateMaterials })
+	{
+		for (const FDreamCityWordMaterial& Each : *Materials)
+		{
+			UObject* Child = FindObject<UObject>(nullptr, *(Each.Words + TEXT(".") + FPackageName::GetShortName(Each.Words)));
+			if (Child && Child->GetOutermost()->IsDirty() && !SaveAsset(*Child))
+			{
+				return 1;
+			}
 		}
 	}
 	DreamCityEditor::DropUnusedWords(*Data);
@@ -435,6 +437,17 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 			return 1;
 		}
 		DreamCityEditor::DropUnusedWords(*Data);
+		// -NavMesh: the map made ready for the city's navigation, its chunks a cell each (Navigation.md).
+		if (FParse::Param(*Params, TEXT("NavMesh")))
+		{
+			DreamCityEditor::Navigation::Furnish(Target, *Data, Options.CellSize);
+		}
+		// Without it, a map whose navigation is built is told where the bake left it behind.
+		else if (const int32 Stale = DreamCityEditor::Navigation::StaleChunks(Target); Stale > 0)
+		{
+			UE_LOG(LogDreamCity, Warning, TEXT("DCF1005: %d of the navigation's chunks in %s are older than the cells they hold: build its navigation again (dcc.ps1 compile -NavMesh, or Build Navigation on the city's actor)"),
+				Stale, *MapPath);
+		}
 	}
 	// A map never saved has no file to save to yet: written first, by hand, then everything else.
 	bool bSaved = true;

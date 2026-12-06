@@ -168,7 +168,8 @@ cell again) and its pieces as an
 instanced mesh per mesh, each piece's identity and baked transform kept in order -- the lots' in `Pieces`, what the
 street profiles placed in `StreetPieces`. Everything is saved with the level,
 so a partitioned world streams the city cell by cell. The cells stay out of HLODs: the grid's default layer would copy
-every piece's instance into its HLOD, and a city draws its own far view (`Runtime.md`, Far cells). A bake made with an
+every piece's instance into its HLOD, and a city draws its own far view (`Far.md`; a city grown at run time, `Runtime.md`,
+Far cells). A bake keeps its buildings' masses for it, and the cell bake their cells (`Far.md`). A bake made with an
 HLOD layer (`FDreamCityBakeOptions::HLODLayer`) puts its cells in that layer. A bake updates the cell actors an earlier bake of the same asset made,
 in place, so their packages keep their names; cells now empty are removed in memory, with their actor and mesh packages
 left dirty. Saving deletes those files; an unsaved bake leaves the previous files intact. Undoing a bake that removed
@@ -356,9 +357,12 @@ pwsh -NoProfile -File Tools\dcc.ps1 compile -City @dreamcity/cities/Island
 ```
 
 runs `-run=DreamCityCompile -City=<file or package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview]
-[-CellSize=<cm>] [-FarCells[=<cm>]] [-DiscardHandEdits] [-Verify] [-Report=<file.json>] [-Grammar=<name>]` headlessly.
-`-FarCells` makes the asset's far cells once it is baked, for a city grown at run time to draw far away (`Runtime.md`, Far
-cells): at the size given, else the size they were made at last, else 128 m. `-Grammar`
+[-CellSize=<cm>] [-NavMesh] [-DiscardHandEdits] [-Verify] [-Report=<file.json>] [-Grammar=<name>]` headlessly.
+`-NavMesh` sets the map up for the city's navigation once it is baked -- a partitioned navigation mesh, its bounds over the
+city, its data in chunks a cell each (`Navigation.md`, The map); `dcc.ps1 compile -NavMesh` then builds it, only the chunks
+whose cells changed (`Navigation.md`, Building it). Without `-NavMesh`, a map whose navigation the bake left behind is told
+so (`DCF1005`).
+`-Grammar`
 grows every lot a grammar builds with the one named instead -- the same lots in another style, for comparing styles --
 through overrides that last only the run; the city must import it, and reserved lots and landmarks keep theirs. The asset defaults to `/Game/DreamCity/<file name>`, the map to the asset's path and
 `_Map`. A map that is already there is loaded first and the city's splines, and the plots for its city actor (`City.md`,

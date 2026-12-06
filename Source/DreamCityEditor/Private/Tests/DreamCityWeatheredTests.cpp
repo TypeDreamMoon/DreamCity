@@ -8,6 +8,7 @@
 // meshes. And a ground's copy as it always was: the season before the weather, its fallen leaves on, its instance the child
 // of its root's copy.
 
+#include "DreamCityTrails.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/Material.h"
@@ -141,6 +142,15 @@ bool FDreamCityWeatheredPropTest::RunTest(const FString& Parameters)
 	const UMaterialInterface* Leafy = SlotOf(*Prop, 1);
 	TestTrue(TEXT("the leaves' slot following the season, then the weather"), Leafy && Leafy->GetMaterial()->GetName() == TEXT("M_Leaves_Seasoned")
 		&& Calls(Leafy, TEXT("/DreamCity/Materials/MF_DreamCitySeason")) && Calls(Leafy, TEXT("/DreamCity/Materials/MF_DreamCityWeather")));
+	// Bent over where something treads: its World Position Offset the trodden bend's, its numbers parameters of its own.
+	const UMaterial* LeafyRoot = Leafy ? Leafy->GetMaterial() : nullptr;
+	const UMaterialExpression* Offsetting = LeafyRoot ? LeafyRoot->GetEditorOnlyData()->WorldPositionOffset.Expression : nullptr;
+	const UMaterialExpressionMaterialFunctionCall* Bending = Cast<UMaterialExpressionMaterialFunctionCall>(Offsetting);
+	float ReboundTime = 0.0f;
+	TestTrue(TEXT("and bent over where something treads, by the trodden bend"), Bending && Bending->MaterialFunction
+		&& Bending->MaterialFunction->GetPathName() == DreamCity::Trails::BendFunctionPath);
+	TestTrue(TEXT("springing back as grass does unless an instance says"), LeafyRoot
+		&& LeafyRoot->GetScalarParameterDefaultValue(FHashedMaterialParameterInfo(TEXT("ReboundTime")), ReboundTime) && ReboundTime == 4.0f);
 
 	// The library's own, taking the weather already: left as it is. And the pack's own materials as they were.
 	TestTrue(TEXT("a slot taking the weather already left as it is"), SlotOf(*Prop, 2) == Surface);

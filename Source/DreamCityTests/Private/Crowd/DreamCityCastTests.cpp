@@ -343,7 +343,7 @@ bool FDreamCitySaveTest::RunTest(const FString& Parameters)
 	const FDreamCityAgentsState Kept = Town.Agents->CaptureState();
 	const float Hour = Town.Agents->GetHourOfDay();
 	const int32 Parked = Town.Traffic->NumParked();
-	TestEqual(TEXT("the traffic and the crowd keep theirs"), Kept.Parts.Num(), 2);
+	TestEqual(TEXT("the traffic, the crowd and the shops keep theirs"), Kept.Parts.Num(), 3);
 
 	// Later, elsewhere, more cars parked: then back to what was kept.
 	Town.Agents->SetHourOfDay(15.0f);

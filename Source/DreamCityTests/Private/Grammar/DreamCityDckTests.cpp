@@ -185,7 +185,7 @@ bool FDreamCityDckSlotWordsTest::RunTest(const FString& Parameters)
 	const TCHAR* Source = TEXT(R"DCK(
 kit "@studio/kits/Words"
 {
-    Wall    { Size = (3m, 3m, 20cm); Scalable = true; Tileable = true; Mirrorable = true; Tags = ("window", glass, "window"); }
+    Wall    { Size = (3m, 3m, 20cm); Scalable = true; Tileable = true; Mirrorable = true; Tags = ("pane", glass, "pane"); }
     Door    { Size = (1m, 2m, 10cm); Forward = Y; Flip = true; Tags = "entrance"; }
     Flipped { Size = (1m, 2m, 10cm); Flip = true; Forward = Y; }
     Written { Size = (1m, 2m, 10cm); Forward = -Y; }
@@ -203,7 +203,7 @@ kit "@studio/kits/Words"
 	}
 	const FDreamCityKitSlot& Wall = Kit->Slots[0];
 	TestTrue(TEXT("a wall is scalable, tileable and mirrorable"), Wall.bScalable && Wall.bTileable && Wall.bMirrorable);
-	TestTrue(TEXT("its tags, strings or bare words, each once"), Wall.Tags == TArray<FString>{ TEXT("window"), TEXT("glass") });
+	TestTrue(TEXT("its tags, strings or bare words, each once"), Wall.Tags == TArray<FString>{ TEXT("pane"), TEXT("glass") });
 	TestTrue(TEXT("a single tag is a list of one"), Kit->Slots[1].Tags == TArray<FString>{ TEXT("entrance") });
 	for (const int32 Index : { 1, 2, 3, 4, 5 })
 	{
@@ -308,6 +308,40 @@ bool FDreamCityDckScalableSlotTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a rigid slot leaves the gap in the preview"), PreviewRigid.Result.Status == EDreamCityFitStatus::Gap);
 	TestTrue(TEXT("a Scalable slot fills it, without being listed"), PreviewScalable.Result.Status == EDreamCityFitStatus::Filled && PreviewScalable.Result.Pieces.Num() == 5
 		&& FMath::IsNearlyEqual(PreviewScalable.Result.Pieces[1].Scale, 276.0 / 273.0, 1e-9));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDckFootprintTest, "DreamCity.Grammar.Dck.ASlotSaysTheGroundItsPieceTakes",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDckFootprintTest::RunTest(const FString& Parameters)
+{
+	const TCHAR* Source = TEXT(R"DCK(
+kit "@studio/kits/Ground"
+{
+    Tree   { Size = (4m, 4m, 7m); Footprint = (1m, 80cm); }
+    Post   { Size = (20cm, 20cm, 3m); Footprint = 30cm; }
+    Sign   { Size = (1m, 1m, 2m); Footprint = 0; }
+    Bench  { Size = (2m, 60cm, 80cm); }
+}
+)DCK");
+	const FDreamCityDckResult Result = DreamCity::Dck::Compile(Source);
+	LogKitDiagnostics(*this, Result);
+	TestEqual(TEXT("nothing to say"), Result.Diagnostics.Num(), 0);
+	const FDreamCityKit* Kit = Result.Find(TEXT("@studio/kits/Ground"));
+	if (!TestNotNull(TEXT("the kit"), Kit) || !TestEqual(TEXT("four slots"), Kit->Slots.Num(), 4))
+	{
+		return false;
+	}
+	TestTrue(TEXT("(x, y) along the slot's X and Y"), Kit->Slots[0].Footprint == FVector2D(100.0, 80.0));
+	TestTrue(TEXT("one length a square"), Kit->Slots[1].Footprint == FVector2D(30.0, 30.0));
+	TestTrue(TEXT("0 none"), Kit->Slots[2].Footprint == FVector2D(0.0, 0.0));
+	TestTrue(TEXT("where it says none, unsaid: its box's base"), Kit->Slots[3].Footprint.X < 0.0 && Kit->Slots[3].Footprint.Y < 0.0);
+	for (const TCHAR* Wrong : { TEXT("(1m, 1m, 1m)"), TEXT("-1m"), TEXT("{ a }"), TEXT("3deg") })
+	{
+		const FDreamCityDckResult Bad = DreamCity::Dck::Compile(*FString::Printf(TEXT("kit \"@a/k\" { Tree { Size = 1m; Footprint = %s; } }"), Wrong));
+		TestTrue(FString::Printf(TEXT("Footprint = %s is an error"), Wrong), Bad.HasErrors());
+	}
 	return true;
 }
 }

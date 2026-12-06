@@ -26,6 +26,7 @@ public class DreamCityCompiler : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"Projects",
+			"Json",
 			"AssetRegistry",
 			"GeometryCore",
 			"DynamicMesh",
