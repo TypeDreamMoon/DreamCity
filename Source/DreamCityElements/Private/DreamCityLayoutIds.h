@@ -43,6 +43,11 @@ namespace DreamCityIds
 	/** H(Face, {boundary parent edges}), k appended only when several blocks share the set. */
 	FMade Face(TConstArrayView<FDreamCityId> Parents, int32 Ordinal, bool bRecord);
 
+	/** H(Face, {boundary parent edges}, {corner junctions}), for a block sharing its parent edges with others: told apart
+	 *  by the junctions where its boundary turns from one parent edge to another; k appended only when several of them
+	 *  share those too. */
+	FMade Face(TConstArrayView<FDreamCityId> Parents, TConstArrayView<FDreamCityId> Corners, int32 Ordinal, bool bRecord);
+
 	/** H(Lot, face, frontage parent edge, k). */
 	FMade FrontageLot(const FDreamCityId& Face, const FDreamCityId& Edge, int32 Ordinal, bool bRecord);
 

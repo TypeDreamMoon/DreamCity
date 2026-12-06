@@ -80,6 +80,17 @@ namespace DreamCityIds
 		return Make(Builder);
 	}
 
+	FMade Face(const TConstArrayView<FDreamCityId> Parents, const TConstArrayView<FDreamCityId> Corners, const int32 Ordinal, const bool bRecord)
+	{
+		FDreamCityIdBuilder Builder(EDreamCityIdKind::Face, FDreamCityId(), bRecord);
+		Builder.IdSet(Parents).IdSet(Corners);
+		if (Ordinal != INDEX_NONE)
+		{
+			Builder.Int(Ordinal);
+		}
+		return Make(Builder);
+	}
+
 	FMade FrontageLot(const FDreamCityId& Face, const FDreamCityId& Edge, const int32 Ordinal, const bool bRecord)
 	{
 		return Make(FDreamCityIdBuilder(EDreamCityIdKind::Lot, FDreamCityId(), bRecord).Id(Face).Id(Edge).Int(Ordinal));

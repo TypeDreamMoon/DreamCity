@@ -425,15 +425,90 @@ namespace DreamCity
 			Block.Centroid = CentroidWeight > 0 ? CentroidSum / CentroidWeight : DreamCityGeometry::Centroid(Outer);
 		}
 
-		// Identities: the parent edge set, with an ordinal only where blocks share one.
+		// Identities: the parent edge set; where blocks share one, the corners too -- where the boundary turns from one parent
+		// edge to another -- which no move of a road that keeps who meets whom changes, nor a change at another block of the
+		// set; and an ordinal by position only where two share the corners as well (DCT5105), position-anchored.
 		TMap<FDreamCityId, TArray<int32>> Groups;
 		for (int32 Index = 0; Index < Blocks.Num(); ++Index)
 		{
 			Groups.FindOrAdd(DreamCityIds::Face(Blocks[Index].Parents, INDEX_NONE, false).Id).Add(Index);
 		}
-		for (TPair<FDreamCityId, TArray<int32>>& Group : Groups)
+		TArray<TArray<FDreamCityId>> Corners;
+		Corners.SetNum(Blocks.Num());
+		// Where along each parent edge meeting there each node lies, the least where a closed road meets itself.
+		TArray<TMap<FDreamCityId, double>> Along;
+		const auto AlongOf = [&Network, &Along]() -> const TArray<TMap<FDreamCityId, double>>&
 		{
-			Group.Value.Sort([&Blocks](const int32 A, const int32 B)
+			if (Along.IsEmpty() && !Network.Nodes.IsEmpty())
+			{
+				Along.SetNum(Network.Nodes.Num());
+				for (const FDreamCitySubEdge& SubEdge : Network.SubEdges)
+				{
+					for (const TPair<int32, double> End : { TPair<int32, double>(SubEdge.StartNode, SubEdge.StartParam), TPair<int32, double>(SubEdge.EndNode, SubEdge.EndParam) })
+					{
+						if (Along.IsValidIndex(End.Key))
+						{
+							double& Param = Along[End.Key].FindOrAdd(SubEdge.Parent, End.Value);
+							Param = FMath::Min(Param, End.Value);
+						}
+					}
+				}
+			}
+			return Along;
+		};
+		for (int32 Index = 0; Index < Blocks.Num(); ++Index)
+		{
+			if (Groups.FindChecked(DreamCityIds::Face(Blocks[Index].Parents, INDEX_NONE, false).Id).Num() < 2)
+			{
+				continue;
+			}
+			TMap<int32, TArray<FDreamCityId>> ParentsAt;
+			for (const FDreamCityBlockSide& Side : Blocks[Index].Sides)
+			{
+				const FDreamCitySubEdge& SubEdge = Network.SubEdges[Side.SubEdge];
+				for (const int32 Node : { SubEdge.StartNode, SubEdge.EndNode })
+				{
+					if (Network.Nodes.IsValidIndex(Node))
+					{
+						ParentsAt.FindOrAdd(Node).AddUnique(SubEdge.Parent);
+					}
+				}
+			}
+			// A corner is its own parent edges meeting there, and how many nodes where they all meet come before it along the
+			// smallest of them: a road from beyond ending at the corner, which renames the junction, leaves the block's name.
+			for (TPair<int32, TArray<FDreamCityId>>& At : ParentsAt)
+			{
+				if (At.Value.Num() < 2)
+				{
+					continue;
+				}
+				At.Value.Sort();
+				const TArray<TMap<FDreamCityId, double>>& Params = AlongOf();
+				const double* Here = Params[At.Key].Find(At.Value[0]);
+				int32 Before = 0;
+				for (int32 Node = 0; Here && Node < Params.Num(); ++Node)
+				{
+					const double* There = Node == At.Key ? nullptr : Params[Node].Find(At.Value[0]);
+					if (There && *There < *Here && !At.Value.ContainsByPredicate([&Params, Node](const FDreamCityId& Parent) { return !Params[Node].Contains(Parent); }))
+					{
+						++Before;
+					}
+				}
+				Corners[Index].AddUnique(DreamCityIds::JunctionNode(At.Value, Before, false).Id);
+			}
+			Corners[Index].Sort();
+		}
+		TMap<FDreamCityId, TArray<int32>> Ties;
+		for (int32 Index = 0; Index < Blocks.Num(); ++Index)
+		{
+			if (Groups.FindChecked(DreamCityIds::Face(Blocks[Index].Parents, INDEX_NONE, false).Id).Num() > 1)
+			{
+				Ties.FindOrAdd(DreamCityIds::Face(Blocks[Index].Parents, Corners[Index], INDEX_NONE, false).Id).Add(Index);
+			}
+		}
+		for (TPair<FDreamCityId, TArray<int32>>& Tie : Ties)
+		{
+			Tie.Value.Sort([&Blocks](const int32 A, const int32 B)
 			{
 				const FVector2D& CA = Blocks[A].Centroid;
 				const FVector2D& CB = Blocks[B].Centroid;
@@ -455,25 +530,38 @@ namespace DreamCity
 		for (int32 Index = 0; Index < Blocks.Num(); ++Index)
 		{
 			FDreamCityBlock& Block = Blocks[Index];
-			const TArray<int32>& Group = Groups.FindChecked(DreamCityIds::Face(Block.Parents, INDEX_NONE, false).Id);
-			if (Group.Num() > 1)
+			DreamCityIds::FMade Made;
+			if (Groups.FindChecked(DreamCityIds::Face(Block.Parents, INDEX_NONE, false).Id).Num() > 1)
 			{
-				Block.Ordinal = Group.IndexOfByKey(Index);
-				Block.bPositionAnchored = true;
+				const TArray<int32>& Tie = Ties.FindChecked(DreamCityIds::Face(Block.Parents, Corners[Index], INDEX_NONE, false).Id);
+				if (Tie.Num() > 1)
+				{
+					Block.Ordinal = Tie.IndexOfByKey(Index);
+					Block.bPositionAnchored = true;
+				}
+				Made = DreamCityIds::Face(Block.Parents, Corners[Index], Block.Ordinal, bRecordRecipes);
 			}
-			const DreamCityIds::FMade Made = DreamCityIds::Face(Block.Parents, Block.Ordinal, bRecordRecipes);
+			else
+			{
+				Made = DreamCityIds::Face(Block.Parents, INDEX_NONE, bRecordRecipes);
+			}
 			Block.Id = Made.Id;
 			Result.Identities.Add(DreamCityIds::Record(Made, FDreamCityId(), Block.bPositionAnchored));
-			if (Block.Ordinal == 0)
+		}
+		// Said once for each set of blocks told apart by position.
+		for (const TPair<FDreamCityId, TArray<int32>>& Tie : Ties)
+		{
+			if (Tie.Value.Num() < 2)
 			{
-				FDreamCityDiagnostic& Diagnostic = Result.Diagnostics.AddDefaulted_GetRef();
-				Diagnostic.Severity = EDreamCityDiagnosticSeverity::Info;
-				Diagnostic.Code = TEXT("DCT5105");
-				Diagnostic.Message = FString::Printf(TEXT("%d blocks are bounded by the same parent edges; they are told apart by position, and their identities may change when the roads move."), Group.Num());
-				for (const int32 Member : Group)
-				{
-					Diagnostic.Ids.Add(DreamCityIds::Face(Blocks[Member].Parents, Group.IndexOfByKey(Member), false).Id);
-				}
+				continue;
+			}
+			FDreamCityDiagnostic& Diagnostic = Result.Diagnostics.AddDefaulted_GetRef();
+			Diagnostic.Severity = EDreamCityDiagnosticSeverity::Info;
+			Diagnostic.Code = TEXT("DCT5105");
+			Diagnostic.Message = FString::Printf(TEXT("%d blocks are bounded by the same parent edges and turn at the same junctions; they are told apart by position, and their identities may change when the roads move."), Tie.Value.Num());
+			for (const int32 Member : Tie.Value)
+			{
+				Diagnostic.Ids.Add(Blocks[Member].Id);
 			}
 		}
 
