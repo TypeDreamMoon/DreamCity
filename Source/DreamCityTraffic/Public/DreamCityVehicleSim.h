@@ -537,6 +537,12 @@ public:
 	void SetSlowSpans(TConstArrayView<FDreamCityTrackSpan> Spans, double Speed);
 	bool IsSlowAt(int32 Track, double Distance) const;
 
+	/** None spawned whose middle Where says so of -- where a game fades the city from sight (Life.md, Profiles); unset, anywhere. */
+	void SetNoneSpawnAt(TFunction<bool(const FVector&)> Where)
+	{
+		NoneSpawnAt = MoveTemp(Where);
+	}
+
 	const TDreamCityAgentPool<FDreamCityVehicle>& GetVehicles() const
 	{
 		return Vehicles;
@@ -857,6 +863,7 @@ private:
 	TMap<int32, double> KerbRooms;
 	TMap<int32, TArray<TPair<double, double>>> Slow;
 	double SlowSpeed = 0.0;
+	TFunction<bool(const FVector&)> NoneSpawnAt;
 
 	/** Where vehicles moving over still are, half in the lane they left, by track, front first: made with the step's order. */
 	TMap<int32, TArray<FDreamCityObstacle>> Ghosts;
