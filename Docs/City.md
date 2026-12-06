@@ -242,6 +242,20 @@ region Restricted  { Outline = polygon((400m, 900m), (700m, 900m), (700m, 1200m)
   none for a landmark's -- and `FacesRegions`, the regions of the stretches of road its fronts face; `RoadRegions`, the region
   of each ground road's sub-edge; and `Regions`, each region's round, its blocks and their shapes put together between the
   roads' centrelines. A region that takes no block is said (`DCT6121`, a warning).
+- Where a way crosses from a region into one opening later, a **blockade** stops it up (`FDreamCityBlockade`,
+  `UDreamCityData::Blockades`; `DreamCity::Regions::Blockades` and `StationBlockades`): its `Inside` the region opening first,
+  its `Outside` the other, `Across` the way out of `Inside`, `Width` across the way, and from 1 m under the way to 4 m over
+  it. Its identity is `H(Blockade, the way, the two regions, which)`.
+  - `Road`: at a junction on the ground, across each road of a region opening later than the earliest there, a metre past
+    the widest street line of the earliest's roads, kerb to kerb and its sidewalks too.
+  - `Fence`: along a road of a region opening earlier than the block beside it, at the street line, in each gap of 50 cm or
+    more between the fronts of the block's lots facing it, and across the whole front of a lot of open ground -- a park, a
+    plaza, a square.
+  - `Walkway`: where a way on foot off the ground (a class with `Foot = true`, its `Level` not 0) crosses into a later
+    region, looked at every metre; a point over a road is the road's region.
+  - `Gate`: a station's, `Way` the station, `Outside` none -- a station shut is the game's to say, by its identity. One to
+    each row of its fare gates (Transit.md, Stations' halls), its `Pieces` the flap of each way through the row; a station
+    with no gates has one at the foot of each of its ways out instead, across it.
 
 ## Zones
 

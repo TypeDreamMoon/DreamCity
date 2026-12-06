@@ -693,6 +693,7 @@ namespace DreamCity
 			Exit.Kind = Stair.bLift ? EDreamCityStationExitKind::Lift : Stair.bEscalator ? EDreamCityStationExitKind::Escalator : EDreamCityStationExitKind::Stair;
 			Exit.Side = Stair.Side;
 			Exit.Top = Stair.bUnder ? Points.Last() : Points[0];
+			Exit.Width = float(Stair.bLift ? Stair.Lift.Size : Stair.Road.Width);
 			if (Stair.bLift)
 			{
 				Exit.Ground = Stair.Lift.Street;

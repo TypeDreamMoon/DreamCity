@@ -10,6 +10,9 @@
 struct FDreamCityDiagnostic;
 struct FDreamCityLayout;
 struct FDreamCityRegionDefinition;
+struct FDreamCityRoadClass;
+struct FDreamCityStationGate;
+struct FDreamCityTransit;
 
 /**
  * A region of a city (region <Id> { ... }; City.md, Regions): blocks a game opens to the player together, each block of one
@@ -115,4 +118,44 @@ namespace DreamCity::Regions
 	 */
 	DREAMCITYELEMENTS_API void Assign(FDreamCityLayout& Layout, TConstArrayView<FDreamCityRegionDefinition> Regions, TConstArrayView<int32> Of,
 		TArray<FDreamCityDiagnostic>& OutDiagnostics);
+
+	/** How far past the street line of the road it turns off a Road blockade stands; how far below and above a way a
+	 *  blockade stops it; and the least gap between lots along a road a Fence stops up, cm. */
+	inline constexpr double RoadBlockadeIn = 100.0;
+	inline constexpr double BlockadeBelow = 100.0;
+	inline constexpr double BlockadeAbove = 400.0;
+	inline constexpr double LeastGap = 50.0;
+
+	/** How far apart the points a walkway is looked along for where it crosses from one region into another are, cm. */
+	inline constexpr double WalkwayStep = 100.0;
+
+	/** H(Blockade, the way, the two regions, which of the way's blockades between them it is). */
+	DREAMCITYELEMENTS_API FDreamCityId BlockadeId(const FDreamCityId& Way, FName Inside, FName Outside, int64 Which);
+
+	/** The region a point lies in, by the regions' outlines; none outside them all. */
+	DREAMCITYELEMENTS_API FName RegionAt(TConstArrayView<FDreamCityRegion> Regions, const FVector2D& Point);
+
+	/**
+	 * The blockades of a city laid out whose regions are assigned (Assign), into Layout.Blockades (City.md, Regions):
+	 * - Road: at every junction on the ground where a road of a region meets one of a region opening later, across the later
+	 *   one, RoadRegions' widest street line of the earlier ones there and RoadBlockadeIn into it, kerb to kerb and its
+	 *   sidewalks too;
+	 * - Fence: along a road of a region opening earlier than the block beside it, in each gap of LeastGap or more between
+	 *   the fronts of the block's lots facing it, and across the whole front of a lot of open ground there -- a park, a plaza,
+	 *   a square -- at the street line;
+	 * - Walkway: where a way on foot off the ground -- of a class on foot, its Layer not 0 -- crosses from a region into one
+	 *   opening later, looked at every WalkwayStep: a point over a road is the road's region, any other the region its
+	 *   outline holds it in.
+	 * Each stands BlockadeBelow under its way and BlockadeAbove over it, its Across from the earlier region into the later.
+	 */
+	DREAMCITYELEMENTS_API void Blockades(FDreamCityLayout& Layout, TConstArrayView<FDreamCityRegionDefinition> Regions, TConstArrayView<FDreamCityRoadClass> Classes);
+
+	/**
+	 * The Gate blockades of the stations of a city with regions, into OutBlockades: one for each row of a station's fare
+	 * gates -- the gates of one hall lot facing one way -- across the row, Pieces what FlapsOf gives each gate; and for a
+	 * station with no gates, one at the foot of each of its ways out, across it, Pieces none. Inside is the region the station
+	 * stands in, Outside none: a station shut is the game's to say, by the blockade's identity.
+	 */
+	DREAMCITYELEMENTS_API void StationBlockades(const FDreamCityTransit& Transit, TConstArrayView<FDreamCityRegion> Regions,
+		TFunctionRef<TArray<FDreamCityId>(const FDreamCityStationGate&)> FlapsOf, TArray<FDreamCityBlockade>& OutBlockades);
 }

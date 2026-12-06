@@ -4223,6 +4223,7 @@ namespace DreamCity
 				}
 			}
 			DreamCity::Regions::Assign(Layout, Definition.Regions, RegionOfBlock, Layout.Diagnostics);
+			DreamCity::Regions::Blockades(Layout, Definition.Regions, Definition.Classes);
 		}
 		Layout.Transit = MoveTemp(Transit.Transit);
 		Layout.Diagnostics.Append(MoveTemp(Transit.Diagnostics));

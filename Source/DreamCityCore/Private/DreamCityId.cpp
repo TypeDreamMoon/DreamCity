@@ -39,6 +39,7 @@ namespace DreamCityIdPrivate
 		{ EDreamCityIdKind::Street, TEXT("street") },
 		{ EDreamCityIdKind::Room, TEXT("room") },
 		{ EDreamCityIdKind::Address, TEXT("address") },
+		{ EDreamCityIdKind::Blockade, TEXT("blockade") },
 	};
 }
 

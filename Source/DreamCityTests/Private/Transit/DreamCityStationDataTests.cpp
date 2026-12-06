@@ -81,7 +81,14 @@ namespace DreamCityStationDataTests
 			Files.Texts.Add(TEXT("Lib/grammars/GateHall.dcg"), GateHall);
 			Import = TEXT("import \"@dreamcity/grammars/GateHall.dcg\";\n");
 		}
-		Files.Texts.Add(TEXT("Cities/Stations.dct"), Import + FString(StationTown).Replace(TEXT("HALL_GRAMMAR"), bLibrary ? TEXT("StationHall") : TEXT("GateHall")));
+		FString Town = FString(StationTown).Replace(TEXT("HALL_GRAMMAR"), bLibrary ? TEXT("StationHall") : TEXT("GateHall"));
+		if (bLibrary)
+		{
+			// One region over it all: its stations shut at their gates.
+			Town.ReplaceInline(TEXT("district Town { Fill = none; }"),
+				TEXT("district Town { Fill = none; }\n    region Here { Outline = polygon((-400m, -400m), (700m, -400m), (700m, 400m), (-400m, 400m)); }"));
+		}
+		Files.Texts.Add(TEXT("Cities/Stations.dct"), Import + Town);
 		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Stations.dct"), DreamCityTests::SmallSources(Files));
 		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
 		{
@@ -236,6 +243,44 @@ bool FDreamCityLibraryHallGatesTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("a flap in each way through"), Flaps, Gates);
 	TestEqual(TEXT("a cabinet more than the ways through in each row"), Cabinets, Gates + Gates / 4);
+
+	// In a city with regions, each row shut by a Gate blockade holding the flap of each of its ways through.
+	TSet<FDreamCityId> FlapIds;
+	for (const FDreamCityGrammarOutput& Building : Made.Built.Buildings)
+	{
+		for (const FDreamCityGrammarInstance& Instance : Building.Instances)
+		{
+			if (Instance.Slot == TEXT("FareGateFlap"))
+			{
+				FlapIds.Add(Instance.Instance);
+			}
+		}
+	}
+	for (const FDreamCityStation& Station : Made.Data->Transit.Stations)
+	{
+		const FString Name = Station.Name.ToString();
+		int32 Rows = 0;
+		TSet<FDreamCityId> Held;
+		for (const FDreamCityBlockade& Blockade : Made.Data->Blockades)
+		{
+			if (Blockade.Way != Station.Id)
+			{
+				continue;
+			}
+			++Rows;
+			TestEqual(FString::Printf(TEXT("%s's blockade is a gate"), *Name), Blockade.Kind, EDreamCityBlockadeKind::Gate);
+			TestEqual(FString::Printf(TEXT("%s's gates are in the region"), *Name), Blockade.Inside, FName(TEXT("Here")));
+			TestEqual(FString::Printf(TEXT("%s's row holds a flap of each way through"), *Name), Blockade.Pieces.Num(), 4);
+			TestTrue(FString::Printf(TEXT("%s's row is as wide as its ways through (%.0f)"), *Name, Blockade.Width), Blockade.Width >= 4 * 60.0f);
+			for (const FDreamCityId& Piece : Blockade.Pieces)
+			{
+				TestTrue(FString::Printf(TEXT("%s's row holds flaps (%s)"), *Name, *Piece.ToString()), FlapIds.Contains(Piece));
+				Held.Add(Piece);
+			}
+		}
+		TestEqual(FString::Printf(TEXT("%s: a blockade to a row of four"), *Name), Rows, Station.Gates.Num() / 4);
+		TestEqual(FString::Printf(TEXT("%s's flaps, each held once"), *Name), Held.Num(), Station.Gates.Num());
+	}
 	return true;
 }
 }

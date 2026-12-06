@@ -51,6 +51,9 @@ enum class EDreamCityIdKind : uint8
 
 	// An address: a door's, made from its lot and its place among the lot's doors, or a lot's own (DreamCityAddresses.h).
 	Address = 25,
+	// Where a way crosses from one region of a city into another, stopped up while a game keeps one shut: made from the way,
+	// the two regions and where along the way (DreamCityRegions.h).
+	Blockade = 30,
 };
 
 /**

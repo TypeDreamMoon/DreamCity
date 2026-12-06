@@ -110,6 +110,10 @@ struct DREAMCITYELEMENTS_API FDreamCityStationExit
 	/** The way someone coming out of it onto the street faces, level. */
 	UPROPERTY()
 	FVector Facing = FVector::ForwardVector;
+
+	/** How wide its way is, cm; a lift's, its shaft's. */
+	UPROPERTY()
+	float Width = 0.0f;
 };
 
 /** One of a station's fare gates: a grammar's point("gate") on one of its halls' lots. */

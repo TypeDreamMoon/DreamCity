@@ -1,0 +1,249 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// A city's blockades (City.md, Regions): where a way crosses from a region into one opening later -- a road turning off at a
+// junction, the ground between the lots facing a road, a walkway off the ground -- and a station's gates, or with none the
+// foot of each of its ways out.
+
+#include "DreamCityCity.h"
+#include "DreamCityData.h"
+#include "DreamCityId.h"
+#include "DreamCityLayout.h"
+#include "DreamCityProject.h"
+#include "DreamCityRegions.h"
+#include "DreamCityTransit.h"
+#include "Fixtures/DreamCityProjectFixture.h"
+#include "Misc/AutomationTest.h"
+#include "UObject/StrongObjectPtr.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityBlockadeTests
+{
+	/** Four avenues north to south 100 m apart and one east to west across them, west of the middle one Old, opening first,
+	 *  east of it New; New's block south of the cross road and east of the middle avenue a park; and a walkway 6 m up across
+	 *  the middle avenue north of the cross road. */
+	const TCHAR* const BlockadeTown = TEXT(R"DCT(city Blockaded(Seed = 7)
+{
+    Boundary = rect(Size = (600m, 300m), Center = (0m, 0m));
+    network {
+        Cross  = line((-310m, 0m), (310m, 0m), Class = Avenue);
+        Left   = line((-100m, -160m), (-100m, 160m), Class = Avenue);
+        Middle = line((0m, -160m), (0m, 160m), Class = Avenue);
+        Right  = line((100m, -160m), (100m, 160m), Class = Avenue);
+        Walk   = line((-60m, 75m, 6m), (60m, 75m, 6m), Class = Skyway, Level = 1);
+        class Avenue { Width = 12m; Sidewalk = 3m; Lanes = (1, 1); Crossing = 3m; }
+        class Skyway { Width = 3m; Sidewalk = 0m; Foot = true; }
+    }
+    district West { Where = block.x < 0m; Fill = none; Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m); Use = Shop; }
+    district East { Where = else; Fill = none; Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m); Use = Shop; Reserve = { Park: 1(Where = 0m - block.y - block.x) }; }
+    region New { Outline = polygon((0m, -150m), (300m, -150m), (300m, 150m), (0m, 150m)); Opens = 2; }
+    region Old { Where = block.x < 0m; Opens = 1; }
+}
+)DCT");
+
+	/** The street line of the town's avenues off their centrelines: half of 12 m and a 3 m sidewalk, cm. */
+	constexpr double StreetLine = 900.0;
+
+	FDreamCityRegion Square(const TCHAR* Id, const int32 Opens, const FVector2D& Min, const FVector2D& Max)
+	{
+		FDreamCityRegion Region;
+		Region.Id = Id;
+		Region.Opens = Opens;
+		FDreamCityArea& Area = Region.Outline.AddDefaulted_GetRef();
+		Area.Outer.Points = { Min, FVector2D(Max.X, Min.Y), Max, FVector2D(Min.X, Max.Y) };
+		return Region;
+	}
+
+	FDreamCityId PieceAt(const FVector& Location)
+	{
+		return FDreamCityIdBuilder(EDreamCityIdKind::Blockade).Text(TEXT("piece")).Int(int64(Location.X)).Int(int64(Location.Y)).Build();
+	}
+}
+
+namespace DreamCityBlockadeTests
+{
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBlockadeTest, "DreamCity.Regions.Blockades.StopUpTheRoadsGroundAndWalkwaysCrossingIntoARegionOpeningLater",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBlockadeTest::RunTest(const FString& Parameters)
+{
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts.Add(TEXT("Cities/Blockaded.dct"), BlockadeTown);
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Blockaded.dct"), DreamCityTests::SmallSources(Files));
+	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+	{
+		if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+		{
+			AddError(Diagnostic.ToString());
+		}
+	}
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const FDreamCityLayout& Layout = Built.Layout;
+
+	// The park: one lot, open ground, east of the middle avenue and south of the cross road.
+	const FDreamCityLot* Park = Layout.Lots.FindByPredicate([](const FDreamCityLot& Lot) { return Lot.Use == TEXT("Park"); });
+	if (!TestNotNull(TEXT("the park"), Park))
+	{
+		return false;
+	}
+	const FBox2D ParkBox(Park->Polygon);
+	TestTrue(FString::Printf(TEXT("the park is New's, by the middle avenue, south of the cross road (%s)"), *ParkBox.GetCenter().ToString()),
+		Park->Region == TEXT("New") && ParkBox.GetCenter().X > 0.0 && ParkBox.GetCenter().X < 10000.0 && ParkBox.GetCenter().Y < 0.0);
+
+	int32 Roads = 0;
+	int32 ParkFences = 0;
+	int32 Walkways = 0;
+	TSet<FDreamCityId> Ids;
+	for (const FDreamCityBlockade& Blockade : Layout.Blockades)
+	{
+		const FString What = FString::Printf(TEXT("the blockade at %s"), *Blockade.Location.ToString());
+		bool bSeen = false;
+		Ids.Add(Blockade.Id, &bSeen);
+		TestFalse(*(What + TEXT(" is one of its own")), bSeen);
+		TestTrue(*(What + TEXT(" stands between Old and New, the way into New")), Blockade.Inside == TEXT("Old") && Blockade.Outside == TEXT("New"));
+		TestTrue(*(What + TEXT(" stops its way from under to over")), Blockade.MinZ < Blockade.Location.Z && Blockade.Location.Z < Blockade.MaxZ);
+		switch (Blockade.Kind)
+		{
+		case EDreamCityBlockadeKind::Road:
+			// The cross road east of the middle avenue, New's, turning off the middle avenue, Old's: a metre past its street line.
+			++Roads;
+			TestTrue(*(What + TEXT(", a road's, is on the cross road a metre past the middle avenue's street line")),
+				FMath::IsNearlyEqual(Blockade.Location.X, StreetLine + 100.0, 10.0) && FMath::Abs(Blockade.Location.Y) < 10.0);
+			TestTrue(*(What + TEXT(", a road's, faces east")), Blockade.Across.Equals(FVector2D(1.0, 0.0), 0.01));
+			TestEqual(*(What + TEXT(", a road's, is kerb to kerb and its sidewalks")), Blockade.Width, 1800.0f, 1.0f);
+			break;
+		case EDreamCityBlockadeKind::Fence:
+			// Only along the middle avenue, New's side, at its street line.
+			TestTrue(*(What + TEXT(", a fence's, is on the middle avenue's street line, New's side")), FMath::IsNearlyEqual(Blockade.Location.X, StreetLine, 10.0));
+			TestTrue(*(What + TEXT(", a fence's, faces east")), Blockade.Across.Equals(FVector2D(1.0, 0.0), 0.01));
+			if (Blockade.Location.Y > ParkBox.Min.Y && Blockade.Location.Y < ParkBox.Max.Y)
+			{
+				++ParkFences;
+				TestTrue(FString::Printf(TEXT("%s, the park's, is as long as its front (%.0f)"), *What, Blockade.Width), Blockade.Width > 10000.0f);
+			}
+			break;
+		case EDreamCityBlockadeKind::Walkway:
+			// Where the walkway leaves the middle avenue for New's block, 6 m up.
+			++Walkways;
+			TestTrue(*(What + TEXT(", a walkway's, is just past the middle avenue's street line")),
+				Blockade.Location.X >= StreetLine && Blockade.Location.X <= StreetLine + DreamCity::Regions::WalkwayStep + 1.0 && FMath::IsNearlyEqual(Blockade.Location.Y, 7500.0, 10.0));
+			TestTrue(*(What + TEXT(", a walkway's, is up on it")), FMath::IsNearlyEqual(Blockade.Location.Z, 600.0, 50.0));
+			TestTrue(*(What + TEXT(", a walkway's, faces east")), Blockade.Across.Equals(FVector2D(1.0, 0.0), 0.01));
+			TestEqual(*(What + TEXT(", a walkway's, is as wide as it")), Blockade.Width, 300.0f, 1.0f);
+			break;
+		default:
+			AddError(What + TEXT(" is of a kind the town has none of"));
+			break;
+		}
+	}
+	TestEqual(TEXT("one road turns off into New"), Roads, 1);
+	TestEqual(TEXT("the park's front is fenced"), ParkFences, 1);
+	TestEqual(TEXT("the walkway crosses into New once"), Walkways, 1);
+
+	// Kept in the asset.
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	TestEqual(TEXT("baked: the blockades"), Data->Blockades.Num(), Layout.Blockades.Num());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStationBlockadeTest, "DreamCity.Regions.Blockades.AStationIsShutAtItsGatesOrWithNoneAtTheFootOfEachWayOut",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStationBlockadeTest::RunTest(const FString& Parameters)
+{
+	const TArray<FDreamCityRegion> Regions = {
+		Square(TEXT("Old"), 1, FVector2D(-10000.0, -10000.0), FVector2D(0.0, 10000.0)),
+		Square(TEXT("New"), 2, FVector2D(0.0, -10000.0), FVector2D(10000.0, 10000.0)) };
+
+	// Gated: a row of four facing south out of its hall and a row of two facing east, on one lot, in New.
+	FDreamCityTransit Transit;
+	FDreamCityStation& Gated = Transit.Stations.AddDefaulted_GetRef();
+	Gated.Name = TEXT("Gated");
+	Gated.Id = FDreamCityIdBuilder(EDreamCityIdKind::Blockade).Text(TEXT("Gated")).Build();
+	const FDreamCityId Hall = FDreamCityIdBuilder(EDreamCityIdKind::Blockade).Text(TEXT("hall")).Build();
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		FDreamCityStationGate& Gate = Gated.Gates.AddDefaulted_GetRef();
+		Gate.Location = FVector(1000.0 + 100.0 * Index, 5000.0, 20.0);
+		Gate.Facing = FVector(0.0, -1.0, 0.0);
+		Gate.Width = 60.0f;
+		Gate.Lot = Hall;
+	}
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		FDreamCityStationGate& Gate = Gated.Gates.AddDefaulted_GetRef();
+		Gate.Location = FVector(2000.0, 6000.0 + 100.0 * Index, 20.0);
+		Gate.Facing = FVector(1.0, 0.0, 0.0);
+		Gate.Width = 60.0f;
+		Gate.Lot = Hall;
+	}
+	// Ungated: a stair landing west in Old and one landing east in New.
+	FDreamCityStation& Ungated = Transit.Stations.AddDefaulted_GetRef();
+	Ungated.Name = TEXT("Ungated");
+	Ungated.Id = FDreamCityIdBuilder(EDreamCityIdKind::Blockade).Text(TEXT("Ungated")).Build();
+	for (const double Side : { -1.0, 1.0 })
+	{
+		FDreamCityStationExit& Exit = Ungated.Exits.AddDefaulted_GetRef();
+		Exit.Kind = EDreamCityStationExitKind::Stair;
+		Exit.Ground = FVector(3000.0 * Side, -5000.0, 0.0);
+		Exit.Top = FVector(2000.0 * Side, -5000.0, 1200.0);
+		Exit.Facing = FVector(Side, 0.0, 0.0);
+		Exit.Width = 240.0f;
+	}
+
+	TArray<FDreamCityBlockade> None;
+	DreamCity::Regions::StationBlockades(Transit, {}, [](const FDreamCityStationGate& Gate) { return TArray<FDreamCityId>{ PieceAt(Gate.Location) }; }, None);
+	TestTrue(TEXT("a city with no regions has no station shut"), None.IsEmpty());
+
+	TArray<FDreamCityBlockade> Blockades;
+	DreamCity::Regions::StationBlockades(Transit, Regions, [](const FDreamCityStationGate& Gate) { return TArray<FDreamCityId>{ PieceAt(Gate.Location) }; }, Blockades);
+	if (!TestEqual(TEXT("two rows of gates and two ways out"), Blockades.Num(), 4))
+	{
+		return false;
+	}
+	TSet<FDreamCityId> Ids;
+	for (const FDreamCityBlockade& Blockade : Blockades)
+	{
+		Ids.Add(Blockade.Id);
+		TestEqual(TEXT("a station's blockade is a gate"), Blockade.Kind, EDreamCityBlockadeKind::Gate);
+		TestTrue(TEXT("a station's blockade has nothing beyond it"), Blockade.Outside.IsNone());
+	}
+	TestEqual(TEXT("each its own"), Ids.Num(), 4);
+
+	// The south row: across the four, into the hall, in New, a flap of each gate's.
+	const FDreamCityBlockade& South = Blockades[0];
+	TestTrue(TEXT("the south row is the gated station's"), South.Way == Gated.Id);
+	TestTrue(FString::Printf(TEXT("the south row's middle (%s)"), *South.Location.ToString()), South.Location.Equals(FVector(1150.0, 5000.0, 20.0), 1.0));
+	TestEqual(TEXT("the south row is as wide as its four gates"), South.Width, 360.0f, 1.0f);
+	TestTrue(FString::Printf(TEXT("the south row faces into the hall (%s)"), *South.Across.ToString()), South.Across.Equals(FVector2D(0.0, 1.0), 0.01));
+	TestEqual(TEXT("the south row is in New"), South.Inside, FName(TEXT("New")));
+	TestEqual(TEXT("the south row's pieces: a flap each"), South.Pieces.Num(), 4);
+	TestTrue(TEXT("the south row's first flap"), South.Pieces.Contains(PieceAt(FVector(1000.0, 5000.0, 0.0))));
+	const FDreamCityBlockade& East = Blockades[1];
+	TestTrue(TEXT("the east row is the gated station's"), East.Way == Gated.Id);
+	TestTrue(FString::Printf(TEXT("the east row faces into the hall (%s)"), *East.Across.ToString()), East.Across.Equals(FVector2D(-1.0, 0.0), 0.01));
+	TestEqual(TEXT("the east row's pieces"), East.Pieces.Num(), 2);
+	TestEqual(TEXT("the east row is as wide as its two gates"), East.Width, 160.0f, 1.0f);
+
+	// The ways out: at each foot, across it, back up it; in the region it lands in; no pieces.
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		const FDreamCityBlockade& Foot = Blockades[2 + Index];
+		const FDreamCityStationExit& Exit = Ungated.Exits[Index];
+		TestTrue(TEXT("a way out's blockade is its station's"), Foot.Way == Ungated.Id);
+		TestTrue(FString::Printf(TEXT("a way out's blockade stands at its foot (%s)"), *Foot.Location.ToString()), Foot.Location.Equals(Exit.Ground, 1.0));
+		TestTrue(TEXT("a way out's blockade faces back up it"), Foot.Across.Equals(-FVector2D(Exit.Facing), 0.01));
+		TestEqual(TEXT("a way out's blockade is as wide as it"), Foot.Width, 240.0f, 1.0f);
+		TestEqual(TEXT("a way out's blockade is in the region it lands in"), Foot.Inside, FName(Index == 0 ? TEXT("Old") : TEXT("New")));
+		TestTrue(TEXT("a way out's blockade has no pieces of its own yet"), Foot.Pieces.IsEmpty());
+	}
+	return true;
+}
+}
+
+#endif

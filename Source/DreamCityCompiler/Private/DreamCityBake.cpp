@@ -1408,8 +1408,43 @@ namespace DreamCity::Project
 				Point.bMade = true;
 			}
 		}
-		// The stations' fare gates, as their halls' buildings marked them.
+		// The stations' fare gates, as their halls' buildings marked them; and where a city with regions shuts its stations,
+		// each row of gates -- its flaps -- or, where a station has none, the foot of each of its ways out.
 		DreamCity::StationGates(Out.Transit, Out.Points);
+		if (!Out.Regions.IsEmpty())
+		{
+			TMap<FDreamCityId, int32> LotIndex;
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				LotIndex.Add(Layout.Lots[Index].Id, Index);
+			}
+			static const FName FlapSlot(TEXT("FareGateFlap"));
+			DreamCity::Regions::StationBlockades(Out.Transit, Out.Regions, [&](const FDreamCityStationGate& Gate)
+			{
+				TArray<FDreamCityId> Flaps;
+				const int32* Index = LotIndex.Find(Gate.Lot);
+				if (!Index || !Built.Buildings.IsValidIndex(*Index))
+				{
+					return Flaps;
+				}
+				FDreamCityId Nearest;
+				double Least = 100.0;
+				for (const FDreamCityGrammarInstance& Instance : Built.Buildings[*Index].Instances)
+				{
+					const double Distance = FVector2D::Distance(FVector2D(Instance.Transform.GetLocation()), FVector2D(Gate.Location));
+					if (Instance.Slot == FlapSlot && Distance < Least)
+					{
+						Least = Distance;
+						Nearest = Instance.Instance;
+					}
+				}
+				if (Nearest.IsValid())
+				{
+					Flaps.Add(Nearest);
+				}
+				return Flaps;
+			}, Out.Blockades);
+		}
 
 		Lap(TEXT("places"));
 		// What the street profiles placed along the roads, placed as the lots' pieces are and gathered apart from them,

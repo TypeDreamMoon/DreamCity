@@ -13,6 +13,76 @@ namespace DreamCityRegionsPrivate
 	{
 		return Region.Opens == INDEX_NONE ? TNumericLimits<int32>::Max() : Region.Opens;
 	}
+
+	/** The point Distance along a polyline from its start, or from its end where bFromEnd, and the way along it there,
+	 *  level, pointing away from where it is measured from. */
+	FVector PointAlong(const TArray<FVector>& Points, const double Distance, const bool bFromEnd, FVector2D& OutAway)
+	{
+		const int32 Num = Points.Num();
+		double Left = Distance;
+		for (int32 Step = 0; Step + 1 < Num; ++Step)
+		{
+			const FVector& A = bFromEnd ? Points[Num - 1 - Step] : Points[Step];
+			const FVector& B = bFromEnd ? Points[Num - 2 - Step] : Points[Step + 1];
+			const double Length = FVector2D::Distance(FVector2D(A), FVector2D(B));
+			OutAway = FVector2D(B - A).GetSafeNormal();
+			if (Left <= Length || Step + 2 == Num)
+			{
+				return FMath::Lerp(A, B, Length > 0.0 ? FMath::Min(Left / Length, 1.0) : 0.0);
+			}
+			Left -= Length;
+		}
+		OutAway = FVector2D::ZeroVector;
+		return Num > 0 ? Points[0] : FVector::ZeroVector;
+	}
+
+	double LengthOf(const TArray<FVector>& Points)
+	{
+		double Length = 0.0;
+		for (int32 Index = 0; Index + 1 < Points.Num(); ++Index)
+		{
+			Length += FVector2D::Distance(FVector2D(Points[Index]), FVector2D(Points[Index + 1]));
+		}
+		return Length;
+	}
+
+	/** How far along a polyline the point nearest Point is, cm. */
+	double DistanceAlong(const TArray<FVector>& Points, const FVector2D& Point)
+	{
+		const DreamCityGeometry::FPolylineHit Hit = DreamCityGeometry::ClosestOnPolyline(Point, Points, /*bClosed*/ false);
+		double Along = 0.0;
+		for (int32 Index = 0; Index < Hit.Segment && Index + 1 < Points.Num(); ++Index)
+		{
+			Along += FVector2D::Distance(FVector2D(Points[Index]), FVector2D(Points[Index + 1]));
+		}
+		if (Points.IsValidIndex(Hit.Segment + 1))
+		{
+			Along += Hit.T * FVector2D::Distance(FVector2D(Points[Hit.Segment]), FVector2D(Points[Hit.Segment + 1]));
+		}
+		return Along;
+	}
+
+	bool IsOpenGround(const FDreamCityLot& Lot)
+	{
+		return Lot.Values.Contains(DreamCity::LotValues::Reserved) && (Lot.Use == TEXT("Park") || Lot.Use == TEXT("Plaza") || Lot.Use == TEXT("Square"));
+	}
+
+	FDreamCityBlockade& Add(TArray<FDreamCityBlockade>& Out, const EDreamCityBlockadeKind Kind, const FDreamCityId& Way, const FName Inside, const FName Outside,
+		const int64 Which, const FVector& Location, const FVector2D& Across, const double Width)
+	{
+		FDreamCityBlockade& Blockade = Out.AddDefaulted_GetRef();
+		Blockade.Id = DreamCity::Regions::BlockadeId(Way, Inside, Outside, Which);
+		Blockade.Kind = Kind;
+		Blockade.Inside = Inside;
+		Blockade.Outside = Outside;
+		Blockade.Way = Way;
+		Blockade.Location = Location;
+		Blockade.Across = Across.GetSafeNormal();
+		Blockade.Width = float(Width);
+		Blockade.MinZ = float(Location.Z - DreamCity::Regions::BlockadeBelow);
+		Blockade.MaxZ = float(Location.Z + DreamCity::Regions::BlockadeAbove);
+		return Blockade;
+	}
 }
 
 namespace DreamCity::Regions
@@ -144,6 +214,303 @@ namespace DreamCity::Regions
 				Diagnostic.Message = FString::Printf(TEXT("region %s takes no block: no block's middle is where it says"), *Region.Id.ToString());
 				Diagnostic.Line = Regions[Index].Position.Line;
 				Diagnostic.Column = Regions[Index].Position.Column;
+			}
+		}
+	}
+
+	FDreamCityId BlockadeId(const FDreamCityId& Way, const FName Inside, const FName Outside, const int64 Which)
+	{
+		return FDreamCityIdBuilder(EDreamCityIdKind::Blockade).Id(Way).Text(Inside.ToString()).Text(Outside.ToString()).Int(Which).Build();
+	}
+
+	FName RegionAt(const TConstArrayView<FDreamCityRegion> Regions, const FVector2D& Point)
+	{
+		for (const FDreamCityRegion& Region : Regions)
+		{
+			for (const FDreamCityArea& Part : Region.Outline)
+			{
+				if (DreamCityGeometry::PointInPolygon(Point, DreamCityGeometry::ToPolygon(Part)))
+				{
+					return Region.Id;
+				}
+			}
+		}
+		return NAME_None;
+	}
+
+	void Blockades(FDreamCityLayout& Layout, const TConstArrayView<FDreamCityRegionDefinition> Regions, const TConstArrayView<FDreamCityRoadClass> Classes)
+	{
+		using namespace DreamCityRegionsPrivate;
+		Layout.Blockades.Reset();
+		if (Regions.IsEmpty())
+		{
+			return;
+		}
+		TMap<FName, int32> IndexOf;
+		for (int32 Index = 0; Index < Regions.Num(); ++Index)
+		{
+			IndexOf.Add(Regions[Index].Id, Index);
+		}
+		const auto Earlier = [&IndexOf, Regions](const FName A, const FName B)
+		{
+			const int32* IndexA = IndexOf.Find(A);
+			const int32* IndexB = IndexOf.Find(B);
+			return IndexA && IndexB && *IndexA != *IndexB && OpensBefore(Regions, *IndexA, *IndexB);
+		};
+		const FDreamCityNetwork& Network = Layout.Network;
+		const auto RoadOf = [&Layout, &Network](const int32 SubEdge)
+		{
+			const FName* Region = Network.SubEdges.IsValidIndex(SubEdge) ? Layout.RoadRegions.Find(Network.SubEdges[SubEdge].Id) : nullptr;
+			return Region ? *Region : NAME_None;
+		};
+
+		// Road: at each junction, across each road of a region opening later than the earliest of its roads there.
+		for (const FDreamCityNode& Node : Network.Nodes)
+		{
+			if (Node.Layer != 0 || Node.Links.Num() < 2)
+			{
+				continue;
+			}
+			FName First = NAME_None;
+			for (const FDreamCityNodeLink& Link : Node.Links)
+			{
+				const FName Region = RoadOf(Link.SubEdge);
+				if (!Region.IsNone() && (First.IsNone() || Earlier(Region, First)))
+				{
+					First = Region;
+				}
+			}
+			// How far the earliest region's roads there reach out from the junction's middle: their street lines.
+			double Reach = 0.0;
+			for (const FDreamCityNodeLink& Link : Node.Links)
+			{
+				if (RoadOf(Link.SubEdge) == First)
+				{
+					const FDreamCitySubEdge& Road = Network.SubEdges[Link.SubEdge];
+					Reach = FMath::Max(Reach, Road.Width * 0.5 + Road.Sidewalk);
+				}
+			}
+			for (const FDreamCityNodeLink& Link : Node.Links)
+			{
+				const FName Region = RoadOf(Link.SubEdge);
+				if (Region.IsNone() || !Earlier(First, Region))
+				{
+					continue;
+				}
+				const FDreamCitySubEdge& Road = Network.SubEdges[Link.SubEdge];
+				// A city's edge is no way in: nothing to stop up across nothing.
+				if (Road.Width + 2.0 * Road.Sidewalk <= 0.0)
+				{
+					continue;
+				}
+				const double Length = LengthOf(Road.Points);
+				FVector2D Away;
+				const FVector Location = PointAlong(Road.Points, FMath::Min(Reach + RoadBlockadeIn, Length * 0.5), !Link.bLeaves, Away);
+				Add(Layout.Blockades, EDreamCityBlockadeKind::Road, Road.Id, First, Region, Link.bLeaves ? 0 : 1, Location, Away, Road.Width + 2.0 * Road.Sidewalk);
+			}
+		}
+
+		// Fence: along a road of an earlier region, the gaps between the fronts of a later block's lots facing it, and the
+		// fronts of its open ground.
+		TMap<FDreamCityId, TArray<const FDreamCityLot*>> LotsOf;
+		for (const FDreamCityLot& Lot : Layout.Lots)
+		{
+			if (!Lot.Region.IsNone())
+			{
+				LotsOf.FindOrAdd(Lot.Face).Add(&Lot);
+			}
+		}
+		for (const FDreamCityBlock& Block : Layout.Blocks)
+		{
+			if (Block.Region.IsNone())
+			{
+				continue;
+			}
+			const TArray<const FDreamCityLot*>* Lots = LotsOf.Find(Block.Id);
+			for (const FDreamCityBlockSide& Side : Block.Sides)
+			{
+				const FName Road = RoadOf(Side.SubEdge);
+				if (Road.IsNone() || !Earlier(Road, Block.Region))
+				{
+					continue;
+				}
+				const FDreamCitySubEdge& Way = Network.SubEdges[Side.SubEdge];
+				const double StreetLine = Way.Width * 0.5 + Way.Sidewalk;
+				// The fronts along it, as stretches along the road, each with its lot; open ground's are gaps.
+				struct FStretch { double From; double To; const FDreamCityLot* Lot; };
+				TArray<FStretch> Fronts;
+				TArray<FStretch> Open;
+				for (const FDreamCityLot* Lot : Lots ? TConstArrayView<const FDreamCityLot*>(*Lots) : TConstArrayView<const FDreamCityLot*>())
+				{
+					const int32 Corners = Lot->Polygon.Num();
+					for (int32 Edge = 0; Edge < Lot->Edges.Num() && Edge < Corners; ++Edge)
+					{
+						if (Lot->Edges[Edge].Category != EDreamCityEdgeCategory::Front || Lot->Edges[Edge].Neighbor != Way.Parent)
+						{
+							continue;
+						}
+						const FVector2D A = Lot->Polygon[Edge];
+						const FVector2D B = Lot->Polygon[(Edge + 1) % Corners];
+						// Only a front along this stretch of the parent road.
+						if (DreamCityGeometry::ClosestOnPolyline((A + B) * 0.5, Way.Points, false).Distance > StreetLine + 300.0)
+						{
+							continue;
+						}
+						const double AlongA = DistanceAlong(Way.Points, A);
+						const double AlongB = DistanceAlong(Way.Points, B);
+						(IsOpenGround(*Lot) ? Open : Fronts).Add({ FMath::Min(AlongA, AlongB), FMath::Max(AlongA, AlongB), Lot });
+					}
+				}
+				Fronts.Sort([](const FStretch& A, const FStretch& B) { return A.From < B.From; });
+				const FVector2D Into = [&Way, &Side]()
+				{
+					const FVector2D Along = FVector2D(Way.Points.Last() - Way.Points[0]).GetSafeNormal();
+					const FVector2D Right(-Along.Y, Along.X);
+					return Side.bRight ? Right : -Right;
+				}();
+				const auto FenceAt = [&](const double From, const double To, const FDreamCityLot* Before, const FDreamCityLot* After)
+				{
+					FVector2D Away;
+					const FVector OnRoad = PointAlong(Way.Points, (From + To) * 0.5, false, Away);
+					const FVector2D Right(-Away.Y, Away.X);
+					const FVector2D Out = Side.bRight ? Right : -Right;
+					const FVector Location(FVector2D(OnRoad) + Out * StreetLine, OnRoad.Z);
+					const int64 Which = int64(GetTypeHash(Before ? Before->Id : FDreamCityId())) ^ (int64(GetTypeHash(After ? After->Id : FDreamCityId())) << 32);
+					Add(Layout.Blockades, EDreamCityBlockadeKind::Fence, Way.Id, Road, Block.Region, Which, Location, Out.IsNearlyZero() ? Into : Out, To - From);
+				};
+				for (int32 Index = 0; Index + 1 < Fronts.Num(); ++Index)
+				{
+					// The gap to the next front that is not covered by the ones before it.
+					double Reached = Fronts[Index].To;
+					for (int32 Before = 0; Before < Index; ++Before)
+					{
+						Reached = FMath::Max(Reached, Fronts[Before].To);
+					}
+					if (Fronts[Index + 1].From - Reached >= LeastGap)
+					{
+						FenceAt(Reached, Fronts[Index + 1].From, Fronts[Index].Lot, Fronts[Index + 1].Lot);
+					}
+				}
+				for (const FStretch& Ground : Open)
+				{
+					if (Ground.To - Ground.From >= LeastGap)
+					{
+						FenceAt(Ground.From, Ground.To, Ground.Lot, Ground.Lot);
+					}
+				}
+			}
+		}
+
+		// Walkway: where a way on foot off the ground crosses from a region into a later one.
+		TSet<FName> Foot;
+		for (const FDreamCityRoadClass& Class : Classes)
+		{
+			if (Class.Street.bFoot)
+			{
+				Foot.Add(Class.Name);
+			}
+		}
+		const auto RegionUnder = [&](const FVector2D& Point)
+		{
+			for (int32 SubEdge = 0; SubEdge < Network.SubEdges.Num(); ++SubEdge)
+			{
+				const FDreamCitySubEdge& Road = Network.SubEdges[SubEdge];
+				if (Road.Layer == 0 && DreamCityGeometry::ClosestOnPolyline(Point, Road.Points, false).Distance <= Road.Width * 0.5 + Road.Sidewalk)
+				{
+					const FName Region = RoadOf(SubEdge);
+					if (!Region.IsNone())
+					{
+						return Region;
+					}
+				}
+			}
+			return RegionAt(Layout.Regions, Point);
+		};
+		for (const FDreamCitySubEdge& Way : Network.SubEdges)
+		{
+			if (Way.Layer == 0 || !Foot.Contains(Way.Class) || Way.Points.Num() < 2)
+			{
+				continue;
+			}
+			const double Length = LengthOf(Way.Points);
+			const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Length / WalkwayStep));
+			FVector2D Away;
+			FName Was = RegionUnder(FVector2D(PointAlong(Way.Points, 0.0, false, Away)));
+			int32 Crossings = 0;
+			for (int32 Step = 1; Step <= Steps; ++Step)
+			{
+				const FVector At = PointAlong(Way.Points, Length * Step / Steps, false, Away);
+				const FName Now = RegionUnder(FVector2D(At));
+				if (!Was.IsNone() && !Now.IsNone() && Was != Now)
+				{
+					const bool bInto = Earlier(Was, Now);
+					Add(Layout.Blockades, EDreamCityBlockadeKind::Walkway, Way.Id, bInto ? Was : Now, bInto ? Now : Was, Crossings++, At, bInto ? Away : -Away, Way.Width);
+				}
+				Was = Now.IsNone() ? Was : Now;
+			}
+		}
+	}
+
+	void StationBlockades(const FDreamCityTransit& Transit, const TConstArrayView<FDreamCityRegion> Regions,
+		const TFunctionRef<TArray<FDreamCityId>(const FDreamCityStationGate&)> FlapsOf, TArray<FDreamCityBlockade>& OutBlockades)
+	{
+		using namespace DreamCityRegionsPrivate;
+		if (Regions.IsEmpty())
+		{
+			return;
+		}
+		for (const FDreamCityStation& Station : Transit.Stations)
+		{
+			if (!Station.Gates.IsEmpty())
+			{
+				// A row: the gates of one hall lot facing one way.
+				TArray<TArray<const FDreamCityStationGate*>> Rows;
+				for (const FDreamCityStationGate& Gate : Station.Gates)
+				{
+					TArray<const FDreamCityStationGate*>* Row = Rows.FindByPredicate([&Gate](const TArray<const FDreamCityStationGate*>& Each)
+					{
+						return Each[0]->Lot == Gate.Lot && FVector::DotProduct(Each[0]->Facing, Gate.Facing) > 0.99;
+					});
+					(Row ? *Row : Rows.AddDefaulted_GetRef()).Add(&Gate);
+				}
+				for (int32 Index = 0; Index < Rows.Num(); ++Index)
+				{
+					const TArray<const FDreamCityStationGate*>& Row = Rows[Index];
+					FVector Middle = FVector::ZeroVector;
+					for (const FDreamCityStationGate* Gate : Row)
+					{
+						Middle += Gate->Location;
+					}
+					Middle /= Row.Num();
+					const FVector2D Through(Row[0]->Facing);
+					const FVector2D Along(-Through.Y, Through.X);
+					double Low = TNumericLimits<double>::Max();
+					double High = -TNumericLimits<double>::Max();
+					for (const FDreamCityStationGate* Gate : Row)
+					{
+						const double At = FVector2D::DotProduct(FVector2D(Gate->Location - Middle), Along);
+						Low = FMath::Min(Low, At - Gate->Width * 0.5);
+						High = FMath::Max(High, At + Gate->Width * 0.5);
+					}
+					const FName Inside = RegionAt(Regions, FVector2D(Middle) + Through * 500.0);
+					// Into the station: against the way out of the hall.
+					FDreamCityBlockade& Blockade = Add(OutBlockades, EDreamCityBlockadeKind::Gate, Station.Id, Inside, NAME_None, Index, Middle, -Through, High - Low);
+					for (const FDreamCityStationGate* Gate : Row)
+					{
+						for (const FDreamCityId& Flap : FlapsOf(*Gate))
+						{
+							Blockade.Pieces.AddUnique(Flap);
+						}
+					}
+				}
+				continue;
+			}
+			// No gates: the foot of each way out.
+			for (int32 Index = 0; Index < Station.Exits.Num(); ++Index)
+			{
+				const FDreamCityStationExit& Exit = Station.Exits[Index];
+				const FName Inside = RegionAt(Regions, FVector2D(Exit.Ground) + FVector2D(Exit.Facing) * 300.0);
+				Add(OutBlockades, EDreamCityBlockadeKind::Gate, Station.Id, Inside, NAME_None, 100 + Index, Exit.Ground, -FVector2D(Exit.Facing), Exit.Width);
 			}
 		}
 	}
