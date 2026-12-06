@@ -1,0 +1,11 @@
+// The transit kit: what a station's hall is fitted with. Its fare gates, a row across the hall: a cabinet that stands, and
+// between two cabinets a flap that slides shut of itself a moment after someone goes through, locked while the station's Gate
+// blockade is closed (Interaction.md, Regions shut). Its meshes (/DreamCity/Kits/Transit) are placeholders, plain boxes filling
+// exactly the sizes given here, until the art is made. A gate's piece is measured as a wall's is: X along the row, Y up, Z
+// across it, the way through.
+kit "@dreamcity/kits/Transit"
+{
+    FareGateCabinet { Mesh = "/DreamCity/Kits/Transit/SM_FareGateCabinet"; Size = (30cm, 100cm, 160cm); Pivot = (15cm, 0, 80cm); }
+    FareGateFlap    { Mesh = "/DreamCity/Kits/Transit/SM_FareGateFlap";    Size = (60cm, 100cm, 5cm);   Pivot = (0, 0, 2.5cm);
+                      door { Kind = Slide; Time = 0.3s; Close = 1s; } }
+}

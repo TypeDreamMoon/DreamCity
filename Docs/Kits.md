@@ -750,7 +750,8 @@ reads and imports `SGD_Sidewalk_A` and `SGD_Road_City` where the plugin is.
 ## The library's meshes
 
 The library's kits, `@dreamcity/kits/Tower`, `@dreamcity/kits/Kyoto_A`, `@dreamcity/kits/Medieval`,
-`@dreamcity/kits/Street` and `@dreamcity/kits/Interior`, name meshes in the plugin's own content,
+`@dreamcity/kits/Street`, `@dreamcity/kits/Interior` and `@dreamcity/kits/Transit` -- a station hall's fare gates, placeholders until
+the art is made --, name meshes in the plugin's own content,
 `/DreamCity/Kits/<kit>/SM_<slot>` (`Kyoto` for `Kyoto_A`). They are original and modelled in code (`DreamCityEditor`, `Private/KitMeshes`), and made again, with their
 materials, by
 

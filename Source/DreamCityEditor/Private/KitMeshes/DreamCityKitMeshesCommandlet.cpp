@@ -380,6 +380,7 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	Pieces.Append(MedievalPieces());
 	Pieces.Append(StreetPieces());
 	Pieces.Append(InteriorPieces());
+	Pieces.Append(TransitPieces());
 	for (const FKitPiece& Piece : Pieces)
 	{
 		int32 Triangles = 0;
