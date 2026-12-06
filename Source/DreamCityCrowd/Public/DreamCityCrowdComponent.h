@@ -1086,6 +1086,10 @@ private:
 		EDreamCityStimulusSpread Spread = EDreamCityStimulusSpread::None;
 		uint32 TurnBack = 0;
 
+		/** Running: the walk edge they were on a step ago, to turn them back where they come onto one towards what they run
+		 *  from; not kept over a save. */
+		int32 OnEdge = INDEX_NONE;
+
 		/** Looking on: the walkway off the incident they go to, its way there found in a step of its own (GawkRoutesPerStep);
 		 *  not kept over a save, as by then it was. */
 		FVector Ring = FVector::ZeroVector;

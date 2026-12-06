@@ -73,18 +73,19 @@ namespace DreamCityCrowdReactionsPrivate
 		return Tag == DreamCity::Tags::StimulusGunshot || Tag == DreamCity::Tags::StimulusExplosion;
 	}
 
-	/** Whether Person walks towards Origin: the end of their walk edge ahead nearer it than where they stand. */
+	/** Whether Person walks towards Origin: the way they go where they stand, not where their walk edge ends -- one that runs on
+	 *  past it they walk towards it till they pass it -- and not near across it. */
 	bool WalksTowards(const FDreamCityCrowdSim& Crowd, const FDreamCityPerson& Person, const FVector& Origin)
 	{
-		const TArray<FDreamCityWalkEdge>& Edges = Crowd.GetWalks().GetEdges();
-		const TArray<FVector>& Nodes = Crowd.GetWalks().GetNodes();
-		if (!Edges.IsValidIndex(Person.Place.Edge))
+		const FDreamCityWalkGraph& Walks = Crowd.GetWalks();
+		if (!Walks.GetEdges().IsValidIndex(Person.Place.Edge))
 		{
 			return false;
 		}
-		const FDreamCityWalkEdge& Edge = Edges[Person.Place.Edge];
-		const int32 Ahead = Person.Place.bForward ? Edge.End : Edge.Start;
-		return Nodes.IsValidIndex(Ahead) && FVector::Dist2D(Nodes[Ahead], Origin) < FVector::Dist2D(Crowd.LocationOf(Person.Place), Origin);
+		FVector Along = FVector::ZeroVector;
+		Walks.PointAt(Person.Place.Edge, Person.Place.Distance, &Along);
+		const FVector Way = (Person.Place.bForward ? Along : -Along).GetSafeNormal2D();
+		return FVector::DotProduct(Way, (Origin - Crowd.LocationOf(Person.Place)).GetSafeNormal2D()) > 0.1;
 	}
 }
 
@@ -558,11 +559,22 @@ void UDreamCityCrowdComponent::TendReactions()
 			switch (Reaction->Kind)
 			{
 			case EDreamCityStimulusReaction::Run:
+			{
+				// Onto a walkway towards it -- off a road crossed away from its crossings, where the crossing had them come down,
+				// or at a corner with no way on away from it: back the way they came.
+				const int32 Was = Reaction->OnEdge;
+				Reaction->OnEdge = Person.Place.Edge;
 				if (From >= Reaction->Away || Now >= Reaction->Until)
 				{
 					Ending.Emplace(Handle, Person.Number);
 				}
+				else if (Was != INDEX_NONE && Was != Person.Place.Edge && DreamCityCrowdReactionsPrivate::WalksTowards(*Sim, Person, Reaction->Origin))
+				{
+					Reaction->TurnBack = ++TurnBacks == 0 ? ++TurnBacks : TurnBacks;
+					Changed.Emplace(Handle, Person.Number);
+				}
 				break;
+			}
 			case EDreamCityStimulusReaction::Cower:
 				if (Reaction->Stage == 0 && Now >= Reaction->Until)
 				{
