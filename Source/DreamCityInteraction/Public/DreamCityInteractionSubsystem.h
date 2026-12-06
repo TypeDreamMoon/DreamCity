@@ -521,8 +521,22 @@ private:
 	/** The region a lot of City is of (FDreamCityLot::Region); None for one of none. */
 	FName RegionOfLot(const UDreamCityData& City, const FDreamCityId& Lot) const;
 
-	/** Whether the door Query asks of is locked to its user by the region its lot is of, shut (EDreamCityDoorLayer::Region). */
+	/** Whether the door Query asks of is locked to its user by the region its lot is of, shut, or by a closed blockade it is a
+	 *  piece of (EDreamCityDoorLayer::Region). */
 	bool IsShutByRegion(const UDreamCityData& City, const FDreamCityDoorQuery& Query) const;
+
+	/** Whether the door Query asks of is a piece of a blockade of City closed now (FDreamCityBlockade::Pieces,
+	 *  DreamCity::Regions::IsBlockadeClosed): a station's gates, its Gate blockade closed. */
+	bool IsShutByBlockade(const UDreamCityData& City, const FDreamCityDoorQuery& Query) const;
+
+	/** Each city's blockades by the pieces of them, made as a door of it is first asked of; Blockades its blockades' number
+	 *  then. */
+	struct FPieceBlockades
+	{
+		int32 Blockades = INDEX_NONE;
+		TMap<FDreamCityId, TArray<FDreamCityId>> Of;
+	};
+	mutable TMap<TObjectKey<UDreamCityData>, FPieceBlockades> PieceBlockades;
 
 	/** Each city's lots' regions, by lot, made as a door of it is first asked of; Lots its lots' number then. */
 	struct FLotRegions

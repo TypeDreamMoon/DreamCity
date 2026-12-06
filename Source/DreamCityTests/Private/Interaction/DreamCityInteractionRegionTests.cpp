@@ -8,11 +8,13 @@
 #include "Components/BoxComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityBlockedOpenings.h"
+#include "DreamCityData.h"
 #include "DreamCityDoorFixture.h"
 #include "DreamCityDoorLocks.h"
 #include "DreamCityInteraction.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityRegionState.h"
+#include "DreamCityRegions.h"
 #include "Engine/World.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Misc/AutomationTest.h"
@@ -23,10 +25,11 @@
 
 namespace DreamCityInteractionRegionTests
 {
-	/** The regions open, as a game's zones would say. */
+	/** The regions open and the blockades closed, as a game's zones would say. */
 	struct FRegions final : public IDreamCityRegionState
 	{
 		TSet<FName> Open;
+		TSet<FDreamCityId> Closed;
 		uint32 Version = 0;
 
 		virtual bool IsRegionOpen(const FName Region) const override
@@ -37,6 +40,11 @@ namespace DreamCityInteractionRegionTests
 		virtual uint32 GetRegionsVersion() const override
 		{
 			return Version;
+		}
+
+		virtual bool IsBlockadeClosed(const FDreamCityId& Blockade) const override
+		{
+			return Closed.Contains(Blockade);
 		}
 	};
 
@@ -180,6 +188,101 @@ bool FDreamCityInteractRegionDoorsTest::RunTest(const FString& Parameters)
 	{
 		TestFalse(TEXT("and a pawn walks through where its box was"), Stopped(Openings[0]));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractGateBlockadeTest, "DreamCity.Interact.Doors.AStationsGatesAreLockedWhileItsGateBlockadeIsClosed",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractGateBlockadeTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Doors::BakeDoorTown(*this));
+	if (!Data)
+	{
+		return false;
+	}
+	// Two of the town's doors as a station's gates, a third beside them not of its blockade; every region open, the lots of
+	// none.
+	const FDreamCityInteractionItems& Items = Data->Interaction.Items;
+	const TArray<int32> Doors = DreamCityTests::Doors::ItemsOf(*Data, TEXT("Door"));
+	if (!TestTrue(TEXT("three doors in the town"), Doors.Num() >= 3))
+	{
+		return false;
+	}
+	const int32 Gate = Doors[0];
+	const int32 OtherGate = Doors[1];
+	const int32 NotAGate = Doors[2];
+	FDreamCityBlockade& Blockade = Data->Blockades.AddDefaulted_GetRef();
+	Blockade.Id = FDreamCityId(EDreamCityIdKind::Station, 0x6A7E);
+	Blockade.Kind = EDreamCityBlockadeKind::Gate;
+	Blockade.Pieces = { Items.Pieces[Gate], Items.Pieces[OtherGate] };
+	const FDreamCityId Closing = Blockade.Id;
+
+	DreamCityTests::FPhysicsWorld World;
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(&World.Get());
+	ADreamCityActor* CityActor = World.Get().SpawnActor<ADreamCityActor>();
+	CityActor->City = Data.Get();
+	CityActor->Redraw();
+	if (!TestNotNull(TEXT("the world's interaction"), Interaction))
+	{
+		return false;
+	}
+	const auto LockedBy = [&](const int32 Item, const FDreamCitySpotUser& User)
+	{
+		EDreamCityDoorLayer By = EDreamCityDoorLayer::Default;
+		const EDreamCityDoorAccess Access = Interaction->IsDoorLocked(*Data, Item, User, EDreamCityDoorSide::Outside, &By);
+		return Access == EDreamCityDoorAccess::Locked && By == EDreamCityDoorLayer::Region;
+	};
+	// With no region state, nothing closed.
+	TestFalse(TEXT("no state: the gates let through"), LockedBy(Gate, FDreamCitySpotUser::OfPlayer(0)));
+
+	int32 Told = 0;
+	const FDelegateHandle Hearing = Interaction->OnDoorAccessChanged.AddLambda([&Told](const UDreamCityData*, TConstArrayView<int32>) { ++Told; });
+	FRegions Regions;
+	DreamCity::Regions::SetState(World.Get(), &Regions);
+	UDreamCityRegionSettings* Settings = GetMutableDefault<UDreamCityRegionSettings>();
+	const bool bWas = Settings->bBlockadesStopCrowd;
+	ON_SCOPE_EXIT
+	{
+		Settings->bBlockadesStopCrowd = bWas;
+		Interaction->OnDoorAccessChanged.Remove(Hearing);
+		DreamCity::Regions::SetState(World.Get(), nullptr);
+	};
+	TestFalse(TEXT("its blockade open: the gates let through"), LockedBy(Gate, FDreamCitySpotUser::OfPlayer(0)));
+
+	// Closed: its gates locked by it to the player, a game's character and the navigation; the door beside them not.
+	const int32 ToldOpen = Told;
+	Regions.Closed.Add(Closing);
+	++Regions.Version;
+	DreamCity::Regions::TellChanged(World.Get());
+	TestTrue(TEXT("told as it closes"), Told > ToldOpen);
+	TestTrue(TEXT("closed: a gate locked to the player"), LockedBy(Gate, FDreamCitySpotUser::OfPlayer(0)));
+	TestTrue(TEXT("and the other gate"), LockedBy(OtherGate, FDreamCitySpotUser::OfPlayer(0)));
+	TestTrue(TEXT("to a game's character"), LockedBy(Gate, FDreamCitySpotUser::OfNpc(TEXT("Guard"))));
+	TestTrue(TEXT("to the navigation, asking for nobody in particular"), LockedBy(Gate, FDreamCitySpotUser()));
+	TestFalse(TEXT("a door not of its blockade, not"), LockedBy(NotAGate, FDreamCitySpotUser::OfPlayer(0)));
+	// The city's crowd as the project says.
+	Settings->bBlockadesStopCrowd = true;
+	TestTrue(TEXT("to the crowd, blockades stopping it"), LockedBy(Gate, FDreamCitySpotUser::OfPerson(nullptr, 1)));
+	Settings->bBlockadesStopCrowd = false;
+	TestFalse(TEXT("not to the crowd, blockades letting it by"), LockedBy(Gate, FDreamCitySpotUser::OfPerson(nullptr, 1)));
+	Settings->bBlockadesStopCrowd = true;
+	// A game's word for a gate over its blockade's.
+	Interaction->SetDoorAccess(*Data, Gate, EDreamCityDoorAccess::Open);
+	EDreamCityDoorLayer By = EDreamCityDoorLayer::Default;
+	TestTrue(TEXT("a game's word for a gate over its blockade's"),
+		Interaction->IsDoorLocked(*Data, Gate, FDreamCitySpotUser::OfPlayer(0), EDreamCityDoorSide::Outside, &By) == EDreamCityDoorAccess::Open && By == EDreamCityDoorLayer::Game);
+	Interaction->SetDoorAccess(*Data, Gate, TOptional<EDreamCityDoorAccess>());
+	TestTrue(TEXT("its word taken back, locked again"), LockedBy(Gate, FDreamCitySpotUser::OfPlayer(0)));
+
+	// Opened again: the gates let through, told.
+	const int32 ToldClosed = Told;
+	Regions.Closed.Reset();
+	++Regions.Version;
+	DreamCity::Regions::TellChanged(World.Get());
+	TestTrue(TEXT("told as it opens"), Told > ToldClosed);
+	TestFalse(TEXT("opened: the gate locked by it no more"), LockedBy(Gate, FDreamCitySpotUser::OfPlayer(0)));
+	TestFalse(TEXT("nor the other"), LockedBy(OtherGate, FDreamCitySpotUser::OfPlayer(0)));
 	return true;
 }
 }

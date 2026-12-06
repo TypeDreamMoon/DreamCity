@@ -193,7 +193,14 @@ With none set every region is open. While a lot's region is shut:
   (`FDreamCityBlockedOpening`: where on its threshold, which way out, how wide and high) for the navigation to mark them shut,
   told by `DreamCity::Interaction::OnBlockedOpeningsChanged` once their boxes are made.
 
-As the regions open or shut, every door is asked of again (`OnDoorAccessChanged`) and the openings stopped up made again; a city
+A door that is one of a blockade's pieces (`FDreamCityBlockade::Pieces`) -- a station hall's fare gates, the flaps of its Gate
+blockade -- is locked the same way, by the same layer, while the region state keeps that blockade closed
+(`IDreamCityRegionState::IsBlockadeClosed`, `DreamCity::Regions::IsBlockadeClosed`), whatever its lot's region: no box stands in
+its way, the flap shut is the way stopped. A game's word for the door is over it still. The gates' pieces are named
+`DreamCity::Interaction::StationGates::Cabinet` and `Flap` (`FareGateCabinet`, `FareGateFlap`) until the kit they are in is
+settled (`DreamCity.Interact.Doors.AStationsGatesAreLockedWhileItsGateBlockadeIsClosed`).
+
+As the regions open or shut, or a blockade closes or opens, every door is asked of again (`OnDoorAccessChanged`) and the openings stopped up made again; a city
 drawn after has its own looked at as its first cell is. All of it on the game thread
 (`DreamCity.Interact.Doors.AShutRegionsDoorsAreLockedAndItsWaysOutStoppedUp`).
 

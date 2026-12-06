@@ -149,8 +149,8 @@ EDreamCityDoorAccess UDreamCityInteractionSubsystem::IsDoorLocked(const UDreamCi
 	{
 		return Said(EDreamCityDoorLayer::Game, static_cast<EDreamCityDoorAccess>(State->DoorAccess - 1));
 	}
-	// The region its lot is of, shut: locked to the player, a game's characters and the navigation, to the city's crowd too
-	// where the project keeps it out.
+	// The region its lot is of, shut, or a blockade it is a piece of closed -- a station's gates: locked to the player, a
+	// game's characters and the navigation, to the city's crowd too where the project keeps it out.
 	if (IsShutByRegion(City, Query))
 	{
 		return Said(EDreamCityDoorLayer::Region, EDreamCityDoorAccess::Locked);
@@ -201,7 +201,31 @@ bool UDreamCityInteractionSubsystem::IsShutByRegion(const UDreamCityData& City, 
 		return false;
 	}
 	const FName Region = RegionOfLot(City, Query.Lot);
-	return !Region.IsNone() && !DreamCity::Regions::IsOpen(*World, Region);
+	return (!Region.IsNone() && !DreamCity::Regions::IsOpen(*World, Region)) || IsShutByBlockade(City, Query);
+}
+
+bool UDreamCityInteractionSubsystem::IsShutByBlockade(const UDreamCityData& City, const FDreamCityDoorQuery& Query) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || City.Blockades.IsEmpty() || !Query.Piece.IsValid())
+	{
+		return false;
+	}
+	FPieceBlockades& Lookup = PieceBlockades.FindOrAdd(TObjectKey<UDreamCityData>(&City));
+	if (Lookup.Blockades != City.Blockades.Num())
+	{
+		Lookup.Blockades = City.Blockades.Num();
+		Lookup.Of.Reset();
+		for (const FDreamCityBlockade& Blockade : City.Blockades)
+		{
+			for (const FDreamCityId& Piece : Blockade.Pieces)
+			{
+				Lookup.Of.FindOrAdd(Piece).AddUnique(Blockade.Id);
+			}
+		}
+	}
+	const TArray<FDreamCityId>* Blockades = Lookup.Of.Find(Query.Piece);
+	return Blockades && Blockades->ContainsByPredicate([World](const FDreamCityId& Blockade) { return DreamCity::Regions::IsBlockadeClosed(*World, Blockade); });
 }
 
 EDreamCityDoorAccess UDreamCityInteractionSubsystem::DefaultDoorAccess(const FDreamCityDoorQuery& Query) const

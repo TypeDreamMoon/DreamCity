@@ -32,8 +32,9 @@ enum class EDreamCityDoorSide : uint8
 
 /**
  * Who says whether a door lets someone through, in the order they are asked, the first that says anything having its way: a
- * game for one door (UDreamCityInteractionSubsystem::SetDoorAccess); the region its lot is of, shut (DreamCity::Regions); a
- * shop's room, as the interiors say; a shop's hours, as the city's life says; and the interaction's own rule.
+ * game for one door (UDreamCityInteractionSubsystem::SetDoorAccess); the region its lot is of, shut, or a blockade it is a
+ * piece of, closed -- a station's gates (DreamCity::Regions); a shop's room, as the interiors say; a shop's hours, as the
+ * city's life says; and the interaction's own rule.
  */
 UENUM(BlueprintType)
 enum class EDreamCityDoorLayer : uint8
@@ -179,3 +180,12 @@ struct DREAMCITYINTERACTION_API FDreamCityDoorEvent
 	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
 	EDreamCityDoorLayer SaidBy = EDreamCityDoorLayer::Default;
 };
+
+namespace DreamCity::Interaction::StationGates
+{
+	/** The pieces a station hall's fare gates are of, by their names in a kit: a cabinet that stands, and a flap, a door that
+	 *  slides shut by itself, locked while a Gate blockade it is a piece of is closed (FDreamCityBlockade::Pieces). Names a
+	 *  grammar lays the gates with as long as the kit they are in is not settled. */
+	inline constexpr const TCHAR* Cabinet = TEXT("FareGateCabinet");
+	inline constexpr const TCHAR* Flap = TEXT("FareGateFlap");
+}
