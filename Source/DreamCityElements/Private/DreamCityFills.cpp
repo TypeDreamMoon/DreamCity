@@ -2,6 +2,7 @@
 
 #include "DreamCityFills.h"
 
+#include "Algo/AllOf.h"
 #include "Algo/Reverse.h"
 #include "DreamCityBlocks.h"
 #include "DreamCityGeometry.h"
@@ -147,7 +148,9 @@ namespace DreamCityFillsPrivate
 	/**
 	 * Where the line Origin + t Direction is inside the rings -- within an odd number of them -- as pairs of t. A vertex
 	 * exactly on the line counts as being on its left, as if the line were moved a hair to the right, so a line through
-	 * a vertex or along an edge is cut consistently.
+	 * a vertex or along an edge is cut consistently. A span shorter than a centimetre is left out, and two less than a
+	 * centimetre apart are one: a line grazing a corner would otherwise gain or lose a sliver as the corner moves a hair,
+	 * and every span after it its place.
 	 */
 	TArray<TPair<double, double>> InsideSpans(TConstArrayView<TArray<FVector2D>> Rings, const FVector2D& Origin, const FVector2D& Direction)
 	{
@@ -172,11 +175,21 @@ namespace DreamCityFillsPrivate
 			}
 		}
 		Crossings.Sort();
+		const double Length = Direction.Size();
+		const double Hair = Length > 0 ? 1.0 / Length : 0.0;
 		TArray<TPair<double, double>> Spans;
 		for (int32 Index = 0; Index + 1 < Crossings.Num(); Index += 2)
 		{
-			Spans.Emplace(Crossings[Index], Crossings[Index + 1]);
+			if (!Spans.IsEmpty() && Crossings[Index] - Spans.Last().Value < Hair)
+			{
+				Spans.Last().Value = Crossings[Index + 1];
+			}
+			else
+			{
+				Spans.Emplace(Crossings[Index], Crossings[Index + 1]);
+			}
 		}
+		Spans.RemoveAll([Hair](const TPair<double, double>& Span) { return Span.Value - Span.Key < Hair; });
 		return Spans;
 	}
 
@@ -472,8 +485,9 @@ namespace DreamCityFillsPrivate
 				Ring = WithoutHairs(Ring);
 			}
 		}
-		// An edge lying along the block's roads runs along a road; any other runs along the obstacle nearest it, the edges of
-		// a closed gap too.
+		// An edge lying along the block's roads runs along a road -- where an obstacle lies on a road too, whichever of the two
+		// the cut kept the edge of, and across a corner of the road's outline as well; any other runs along the obstacle
+		// nearest it, the edges of a closed gap too.
 		TArray<TArray<FVector2D>> Roads = { Frame.Polygon };
 		Roads.Append(Frame.Holes);
 		for (const TArray<FVector2D>& Ring : Region.Rings)
@@ -486,12 +500,10 @@ namespace DreamCityFillsPrivate
 				bool bOnRoad = false;
 				for (const TArray<FVector2D>& Road : Roads)
 				{
-					for (int32 Edge = 0; Edge < Road.Num() && !bOnRoad; ++Edge)
+					bOnRoad = bOnRoad || Algo::AllOf(TArray<double>{ 0.0, 0.25, 0.5, 0.75, 1.0 }, [&Road, &A, &B](const double T)
 					{
-						const FVector2D& C = Road[Edge];
-						const FVector2D& D = Road[(Edge + 1) % Road.Num()];
-						bOnRoad = FVector2D::Distance(A, NearestOnSegment(C, D, A)) < AlongObstacle && FVector2D::Distance(B, NearestOnSegment(C, D, B)) < AlongObstacle;
-					}
+						return DistanceToOutline(Road, FMath::Lerp(A, B, T)) < AlongObstacle;
+					});
 				}
 				int32 Nearest = INDEX_NONE;
 				double Best = TNumericLimits<double>::Max();
