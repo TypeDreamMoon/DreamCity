@@ -153,14 +153,16 @@ void UDreamCityCrowdComponent::TendDirection()
 void UDreamCityCrowdComponent::TendPlayersMet()
 {
 	TArray<FDreamCityPasser> Passers;
+	TArray<APawn*> OnFoot;
 	if (ProfileNow.PlayerContact == EDreamCityPlayerContact::StepAround)
 	{
-		for (const APawn* Pawn : PlayerPawns())
+		for (APawn* Pawn : PlayerPawns())
 		{
 			if (!Cast<ACharacter>(Pawn))
 			{
 				continue;
 			}
+			OnFoot.Add(Pawn);
 			const FBox Extent = Pawn->GetComponentsBoundingBox();
 			if (!Extent.IsValid)
 			{
@@ -176,6 +178,39 @@ void UDreamCityCrowdComponent::TendPlayersMet()
 	{
 		bPassersTold = !Passers.IsEmpty();
 		Sim->SetPassers(MoveTemp(Passers));
+	}
+	TendPassingThrough(OnFoot);
+}
+
+void UDreamCityCrowdComponent::TendPassingThrough(const TConstArrayView<APawn*> Players)
+{
+	// No longer so -- not StepAround, the player or the actor gone -- told again.
+	for (auto It = PassingThrough.CreateIterator(); It; ++It)
+	{
+		APawn* Player = It.Value().Key.Get();
+		AActor* Made = It.Value().Value.Get();
+		if (!Player || !Made || !Players.Contains(Player) || !MadeActors.Contains(Made))
+		{
+			if (Player && Made)
+			{
+				Player->MoveIgnoreActorRemove(Made);
+			}
+			It.RemoveCurrent();
+		}
+	}
+	// Each player's moves through each of the crowd's actors; the actors themselves still pawns to everyone else, and to the
+	// doors that look for anyone in their way.
+	for (APawn* Player : Players)
+	{
+		for (AActor* Made : MadeActors)
+		{
+			const TPair<TObjectKey<APawn>, TObjectKey<AActor>> Key(Player, Made);
+			if (IsValid(Made) && !PassingThrough.Contains(Key))
+			{
+				Player->MoveIgnoreActorAdd(Made);
+				PassingThrough.Add(Key, { Player, Made });
+			}
+		}
 	}
 }
 

@@ -813,6 +813,11 @@ private:
 	/** The players as things to go round, with the profile's StepAround: told the sim each step. */
 	void TendPlayersMet();
 
+	/** With StepAround, the players' characters move through the crowd's actors, ignoring them, and nobody else does: the
+	 *  pairs told so, to tell them again once it is not so (APawn::MoveIgnoreActorAdd). */
+	TMap<TPair<TObjectKey<APawn>, TObjectKey<AActor>>, TPair<TWeakObjectPtr<APawn>, TWeakObjectPtr<AActor>>> PassingThrough;
+	void TendPassingThrough(TConstArrayView<APawn*> Players);
+
 	UDreamCityData* SourceCity() const;
 	UDreamCityTrafficComponent* FindTraffic() const;
 

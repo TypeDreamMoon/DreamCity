@@ -449,6 +449,8 @@ void UDreamCityCrowdComponent::Discard()
 	KindTypes.Reset();
 	Types.Reset();
 	ThinkSteps = 0;
+	// The players told to move through them no longer.
+	TendPassingThrough({});
 	for (AActor* Made : MadeActors)
 	{
 		if (IsValid(Made))
