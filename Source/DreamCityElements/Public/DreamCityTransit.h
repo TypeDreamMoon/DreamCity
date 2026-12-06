@@ -78,6 +78,65 @@ struct DREAMCITYELEMENTS_API FDreamCityRail
 	float Margin = 0.0f;
 };
 
+/** How a station's way out goes between the street and its platform. */
+UENUM()
+enum class EDreamCityStationExitKind : uint8
+{
+	Stair,
+	Escalator,
+	Lift,
+};
+
+/** A way out of a station: a stair, an escalator or a lift of its (DreamCity::StationStairs), from its platform to the street. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityStationExit
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	EDreamCityStationExitKind Kind = EDreamCityStationExitKind::Stair;
+
+	/** The side of the line whose platform it comes from, +1 the right of the line's way. */
+	UPROPERTY()
+	int32 Side = 0;
+
+	/** Where it lands on the street -- a lift's door at the street -- and where it leaves the platform, cm. */
+	UPROPERTY()
+	FVector Ground = FVector::ZeroVector;
+
+	UPROPERTY()
+	FVector Top = FVector::ZeroVector;
+
+	/** The way someone coming out of it onto the street faces, level. */
+	UPROPERTY()
+	FVector Facing = FVector::ForwardVector;
+};
+
+/** One of a station's fare gates: a grammar's point("gate") on one of its halls' lots. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityStationGate
+{
+	GENERATED_BODY()
+
+	/** Where its way through stands, on the floor, and the way through it, level -- out of the hall, as the point faces. */
+	UPROPERTY()
+	FVector Location = FVector::ZeroVector;
+
+	UPROPERTY()
+	FVector Facing = FVector::ForwardVector;
+
+	/** How wide its way through is, cm: the point's Size, or DreamCity::GateWidth where it gives none. */
+	UPROPERTY()
+	float Width = 0.0f;
+
+	/** The point's identity (FDreamCityPoint::Id), and its hall's lot. */
+	UPROPERTY()
+	FDreamCityId Point;
+
+	UPROPERTY()
+	FDreamCityId Lot;
+};
+
 /** A station: where its middle is along its line. */
 USTRUCT()
 struct DREAMCITYELEMENTS_API FDreamCityStation
@@ -103,6 +162,18 @@ struct DREAMCITYELEMENTS_API FDreamCityStation
 	 *  else its name. */
 	UPROPERTY()
 	FString Title;
+
+	/** The lots of its halls (DreamCity::StationHalls), in their order along the line; none for a station with no hall. */
+	UPROPERTY()
+	TArray<FDreamCityId> HallLots;
+
+	/** Its ways out to the street, as the layout laid them. */
+	UPROPERTY()
+	TArray<FDreamCityStationExit> Exits;
+
+	/** Its fare gates, as its halls' buildings mark them: filled when baked. */
+	UPROPERTY()
+	TArray<FDreamCityStationGate> Gates;
 };
 
 /** Where a road on the ground crosses a rail line on the ground: a level crossing. */

@@ -655,6 +655,9 @@ namespace DreamCity::PointTags
 	inline const FName Wire(TEXT("wire"));
 	/** A street light's lamp: where light falls from at night (UDreamCityNightComponent). */
 	inline const FName Light(TEXT("light"));
+	/** A fare gate's way through, on a station hall's lot: the station keeps it (FDreamCityStation::Gates), as wide as its
+	 *  Size. */
+	inline const FName Gate(TEXT("gate"));
 
 	/** A tree, at its root: where its leaves fall from in their season (UDreamCityLeavesComponent), the point's other tag its
 	 *  kind (DreamCity::Season::Looks) and its Size its crown's width and height, cm. The bake marks every piece of a mesh a

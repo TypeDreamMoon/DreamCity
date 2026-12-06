@@ -266,8 +266,19 @@ A raised line whose class names `Hall = StationHall` -- a grammar an import hold
 ground there, their sidewalks and 1 m more (`HallStreetGap`); each piece of 40 m² or more is a landmark under the line,
 named `hall <line> <station> <k>` along it, drawn by the class's grammar. It stands up to the underside of the line's deck
 less 50 cm (`HallUnderDeck`): its `lot.height`. A station over an avenue has a hall either side of it. The library's
-`StationHall` fronts it round with the tower kit's ground floor, the concourse's windows over them where it is tall enough,
-an aluminium fascia and a flat roof.
+`StationHall`, of the transit kit (`kits/Transit.dck`), fronts it round with a tower's ground floor fronts, the concourse's
+windows over them where it is tall enough, an aluminium fascia and a flat roof; and behind each front facing a street, 4 m in,
+a row of fare gates across the middle of it -- four ways through between five cabinets, each way's flap sliding shut a
+moment after someone goes through (`Interaction.md`), each way a `point("gate")` 60 cm wide. A front too narrow for the row
+and 2 m more, or a hall less than 7 m deep, has none.
+
+What a station keeps for the game and the city's people (`FDreamCityStation`): `HallLots`, the lots of its halls that stand,
+in their order along the line (`DreamCity::StationHallLots`); `Exits`, a way out for each of its stairs, escalators and lifts
+(`FDreamCityStationExit`, `DreamCity::StationExits`) -- its `Kind`, the `Side` of the line whose platform it leaves, `Top`
+where it leaves the platform, `Ground` where it lands on the street, a lift's door there, and `Facing` the way off it onto
+the street; and `Gates`, its fare gates (`FDreamCityStationGate`, `DreamCity::StationGates`), the points tagged `gate` on its
+hall lots when baked -- where each way through stands on the floor, the way through it, out of the hall, and how wide it is,
+the point's `Size`, 60 cm (`GateWidth`) where it gives none (`DreamCity.Transit.Stations.*`).
 
 ## People going by train
 

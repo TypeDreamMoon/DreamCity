@@ -3456,6 +3456,7 @@ namespace DreamCity
 		// come to and the platforms.
 		const bool bStairsInTheWay = LeaveOutStairsInTheWay(Input.Roads) > 0;
 		const TArray<FDreamCityStationStair> StationStairs = DreamCity::StationStairs(Transit.Transit, Definition.RailClasses, Definition.Classes, Input.Roads, Definition.Kerb);
+		DreamCity::StationExits(Transit.Transit, StationStairs);
 		if (!StationStairs.IsEmpty())
 		{
 			int32 Highest = 0;
@@ -4201,6 +4202,8 @@ namespace DreamCity
 		// Where the roads on the ground cross the lines on the ground.
 		Transit.Transit.Crossings = DreamCity::Transit::LevelCrossings(Transit.Transit, Layout.Network, FieldAt);
 		Transit.Diagnostics.Append(DreamCity::Transit::CrossingsAtStations(Transit.Transit));
+		// The lots of the stations' halls that stand.
+		DreamCity::StationHallLots(Transit.Transit, City, AllLandmarks, Layout.Lots);
 		Layout.Transit = MoveTemp(Transit.Transit);
 		Layout.Diagnostics.Append(MoveTemp(Transit.Diagnostics));
 

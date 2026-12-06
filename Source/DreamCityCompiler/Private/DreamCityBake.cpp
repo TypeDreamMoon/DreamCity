@@ -23,6 +23,7 @@
 #include "DreamCityProject.h"
 #include "DreamCityRoadPaint.h"
 #include "DreamCitySkybridges.h"
+#include "DreamCityStationHalls.h"
 #include "DreamCityTerrain.h"
 #include "DreamCityWeather.h"
 #include "Algo/Reverse.h"
@@ -692,8 +693,9 @@ namespace DreamCityBakePrivate
 		Point.Tags = Marked.Tags;
 		Point.Location = Marked.Transform.GetLocation();
 		Point.Forward = Marked.Transform.GetUnitAxis(EAxis::X);
-		// A screen's face keeps its size, for what draws over it; and an ad's, for what it shows.
-		if (Marked.Tags.Contains(DreamCity::PointTags::Screen) || Marked.Tags.Contains(DreamCity::PointTags::Ad))
+		// A screen's face keeps its size, for what draws over it; an ad's, for what it shows; and a fare gate's, how wide its way
+		// through is.
+		if (Marked.Tags.Contains(DreamCity::PointTags::Screen) || Marked.Tags.Contains(DreamCity::PointTags::Ad) || Marked.Tags.Contains(DreamCity::PointTags::Gate))
 		{
 			Point.Size = Marked.Size;
 		}
@@ -1403,6 +1405,8 @@ namespace DreamCity::Project
 				Point.bMade = true;
 			}
 		}
+		// The stations' fare gates, as their halls' buildings marked them.
+		DreamCity::StationGates(Out.Transit, Out.Points);
 
 		Lap(TEXT("places"));
 		// What the street profiles placed along the roads, placed as the lots' pieces are and gathered apart from them,

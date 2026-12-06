@@ -676,6 +676,37 @@ namespace DreamCity
 		return Out;
 	}
 
+	void StationExits(FDreamCityTransit& Transit, const TConstArrayView<FDreamCityStationStair> Stairs)
+	{
+		for (FDreamCityStation& Station : Transit.Stations)
+		{
+			Station.Exits.Reset();
+		}
+		for (const FDreamCityStationStair& Stair : Stairs)
+		{
+			const TArray<FVector>& Points = Stair.Road.Points;
+			if (!Transit.Stations.IsValidIndex(Stair.Station) || Points.Num() < 2)
+			{
+				continue;
+			}
+			FDreamCityStationExit& Exit = Transit.Stations[Stair.Station].Exits.AddDefaulted_GetRef();
+			Exit.Kind = Stair.bLift ? EDreamCityStationExitKind::Lift : Stair.bEscalator ? EDreamCityStationExitKind::Escalator : EDreamCityStationExitKind::Stair;
+			Exit.Side = Stair.Side;
+			Exit.Top = Stair.bUnder ? Points.Last() : Points[0];
+			if (Stair.bLift)
+			{
+				Exit.Ground = Stair.Lift.Street;
+				Exit.Facing = FVector(Stair.Lift.Facing.GetSafeNormal(), 0.0);
+			}
+			else
+			{
+				Exit.Ground = Stair.bUnder ? Points[0] : Points.Last();
+				const FVector& Before = Stair.bUnder ? Points[1] : Points[Points.Num() - 2];
+				Exit.Facing = FVector(FVector2D(Exit.Ground - Before).GetSafeNormal(), 0.0);
+			}
+		}
+	}
+
 	TArray<FDreamCityDeck> PlatformDecks(const FDreamCityTransit& Transit, const TConstArrayView<FDreamCityStationStair> Stairs)
 	{
 		using namespace DreamCityStationStairsPrivate;
