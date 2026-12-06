@@ -28,6 +28,14 @@ struct FDreamCityWalkBlock
 	double Radius = 0.0;
 };
 
+/** Someone to go round who walks where they will -- a player -- where they are and how fast they go. */
+struct FDreamCityPasser
+{
+	FVector Location = FVector::ZeroVector;
+	FVector Velocity = FVector::ZeroVector;
+	double Radius = 40.0;
+};
+
 struct FDreamCityPersonKind
 {
 	/** cm: the circle they stand in. */
@@ -325,6 +333,26 @@ public:
 	 *  someone standing there -- to whichever side there is room, nearer their own -- and slow short of it while it is in
 	 *  their way. */
 	void SetBlocks(TArray<FDreamCityWalkBlock> InBlocks);
+
+	/** Those to go round who walk where they will -- the players, with a profile that has the crowd step round them (Life.md,
+	 *  Profiles) -- from the next step on: people coming at them seen as far off as anyone coming, kept to their own side of
+	 *  them at their own pace, and stood a step short where too near to go round. */
+	void SetPassers(TArray<FDreamCityPasser> InPassers);
+
+	/** Where none comes, by walk edge, from the next look on (a game's areas and fade-outs: Life.md, Profiles): those about
+	 *  stay. */
+	void SetNoneCome(TBitArray<> InNoneCome);
+
+	/** Over 0, everyone's own pace given up for this, cm/s; 0, each their own again. */
+	void SetSyncedPace(double Pace);
+
+	/** The share of people who cross away from the crossings, for those planning it from now on. */
+	void SetJaywalkShare(double Share);
+	/** How fast someone walks unhurried: their own pace, else the synced one. */
+	double PaceOf(const FDreamCityPerson& Person) const
+	{
+		return SyncedPace > 0.0 ? SyncedPace : Person.Pace;
+	}
 
 	/** The kinds' weights on a walk edge: as the density says there, else their own. */
 	TArray<double> KindWeightsAt(int32 Edge) const;
@@ -635,6 +663,9 @@ private:
 
 	/** What stands in the way, and in which of the cells each stands. */
 	TArray<FDreamCityWalkBlock> Blocks;
+	TArray<FDreamCityPasser> Passers;
+	TBitArray<> NoneCome;
+	double SyncedPace = 0.0;
 	TMap<FIntPoint, TArray<int32>> BlockCells;
 
 	/** The moves of the step under way, or of the one begun ahead; and that one, while it holds. */
