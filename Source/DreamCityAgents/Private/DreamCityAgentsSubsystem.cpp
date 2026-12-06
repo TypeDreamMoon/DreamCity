@@ -54,12 +54,47 @@ void UDreamCityAgentsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Clock.HeldHour = Settings->HeldHour;
 	Clock.TimeScale = FMath::Max(Settings->TimeScale, 0.0f);
 	DreamCity::Night::SetClock(GetWorld(), this);
+	// A clock the game has from the start stands at the game's hour from the start: no jump, nothing dealt again.
+	if (UDreamCityAmbienceSubsystem* Ambience = Collection.InitializeDependency<UDreamCityAmbienceSubsystem>())
+	{
+		Ambience->OnChangedNative.AddUObject(this, &UDreamCityAgentsSubsystem::OnAmbienceChanged);
+		if (Ambience->GetAmbience().Clock == EDreamCityClockOwner::Game)
+		{
+			bGameClock = true;
+			Clock.bHourHeld = true;
+			Clock.HeldHour = Ambience->GetGameClockHour();
+		}
+	}
 }
 
 void UDreamCityAgentsSubsystem::Deinitialize()
 {
+	if (UDreamCityAmbienceSubsystem* Ambience = UDreamCityAmbienceSubsystem::Get(this))
+	{
+		Ambience->OnChangedNative.RemoveAll(this);
+	}
 	DreamCity::Night::SetClock(GetWorld(), nullptr);
 	Super::Deinitialize();
+}
+
+void UDreamCityAgentsSubsystem::OnAmbienceChanged(const FDreamCityAmbience& Now, const FDreamCityAmbience& Was)
+{
+	if (Now.Clock == Was.Clock)
+	{
+		return;
+	}
+	// Taken: the hour held at the game's, a jump where that is a quarter of an hour or more off. Given back: the day runs on
+	// from the hour it is, as the city's own again.
+	bGameClock = Now.Clock == EDreamCityClockOwner::Game;
+	if (bGameClock)
+	{
+		const UDreamCityAmbienceSubsystem* Ambience = UDreamCityAmbienceSubsystem::Get(this);
+		HoldHourOfDay(Ambience ? Ambience->GetGameClockHour() : GetHourOfDay());
+	}
+	else
+	{
+		ReleaseHourOfDay();
+	}
 }
 
 void UDreamCityAgentsSubsystem::Tick(const float DeltaTime)

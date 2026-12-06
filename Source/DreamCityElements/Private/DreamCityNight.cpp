@@ -7,6 +7,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "DreamCityActor.h"
+#include "DreamCityAmbience.h"
 #include "DreamCityData.h"
 #include "DreamCityLog.h"
 #include "Engine/DirectionalLight.h"
@@ -725,14 +726,17 @@ void UDreamCityNightComponent::Refresh(const FVector& View, const FVector& Facin
 		Hour = FMath::Min(Held, 24.0f);
 	}
 	const bool bClockFollowed = !bHeld && Clock && bFollowClock;
-	// A clock a game's time source drives says the hour over the sun: the source sets its sun itself.
+	// A clock a game's time source drives says the hour over the sun: the source sets its sun itself. So does a clock the game
+	// has taken (Life.md, Ambience): nothing of the city's sets it, the level's sun neither.
+	const FDreamCityAmbience& Ambience = DreamCity::Ambience::Of(World);
+	const bool bGameClock = Ambience.Clock == EDreamCityClockOwner::Game;
 	const bool bDriven = bClockFollowed && Clock->IsClockDriven();
-	const bool bSun = !bHeld && !bDriven && bFollowSun && FollowSun(bClockFollowed);
+	const bool bSun = !bHeld && !bDriven && !bGameClock && bFollowSun && FollowSun(bClockFollowed);
 	if (!bSun && bClockFollowed)
 	{
 		Hour = static_cast<float>(Clock->GetClockHour());
 	}
-	else if (Clock && FMath::Abs(Clock->GetClockHour() - Hour) > 1.0 / 60.0)
+	else if (Clock && !bGameClock && FMath::Abs(Clock->GetClockHour() - Hour) > 1.0 / 60.0)
 	{
 		Clock->SetClockHour(Hour);
 	}
