@@ -156,8 +156,8 @@ namespace DreamCity::Regions
 	 * - Fence: along a road of a region opening earlier than the block beside it, at the street line, in each gap of
 	 *   LeastGap or more the fronts of the block's lots facing it leave -- from the street lines of the roads at its ends,
 	 *   the whole of it where none faces it -- and across the whole front of a lot of open ground there (a park, a plaza, a
-	 *   square); and along the whole of a block's side on the ground of no region opening before it, on the far street
-	 *   line; each in pieces of at most FenceStretch;
+	 *   square); and along the whole of a block's side on the ground of no region opening before it, half BlockadeDepth
+	 *   past the far street line; each in pieces of at most FenceStretch;
 	 * - Walkway: where a way on foot off the ground -- of a class on foot, its Layer not 0 -- crosses from a region into one
 	 *   opening later, looked at every WalkwayStep: a point over a road is the road's region, any other the region its
 	 *   outline holds it in.

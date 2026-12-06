@@ -515,7 +515,7 @@ namespace DreamCity::Regions
 					return Side.bRight ? Right : -Right;
 				}();
 				// A fence from From to To along the road, in pieces of at most FenceStretch: on the block's street line, or
-				// on the far one.
+				// half a blockade's depth past the far one, on the ground beyond whatever stands along the edge.
 				const auto FenceAt = [&](const double From, const double To, const FDreamCityLot* Before, const FDreamCityLot* After)
 				{
 					const int32 Pieces = FMath::Max(1, FMath::CeilToInt32((To - From) / FenceStretch));
@@ -527,7 +527,7 @@ namespace DreamCity::Regions
 						const FVector OnRoad = PointAlong(Way.Points, (PieceFrom + PieceTo) * 0.5, false, Away);
 						const FVector2D Right(-Away.Y, Away.X);
 						const FVector2D Out = Side.bRight ? Right : -Right;
-						const FVector Location(FVector2D(OnRoad) + Out * (bOnNone ? -StreetLine : StreetLine), OnRoad.Z);
+						const FVector Location(FVector2D(OnRoad) + Out * (bOnNone ? -(StreetLine + BlockadeDepth * 0.5) : StreetLine), OnRoad.Z);
 						// The lots either side of it and where along the road it starts, to the metre: one of its own.
 						const int64 Which = (int64(GetTypeHash(Before ? Before->Id : FDreamCityId())) ^ (int64(GetTypeHash(After ? After->Id : FDreamCityId())) << 32))
 							+ FMath::RoundToInt64(PieceFrom / 100.0);
