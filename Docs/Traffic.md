@@ -231,7 +231,9 @@ further one, the nearest first within each budget).
   stands once its body is within 30 cm of the side it goes for, or has stood still 3 s there, as a body standing still goes
   over no further; one pulling into a parking spot slides in from where its body is. Going by one ahead, it goes by where
   the bodies are, of either that has one: 30 cm between them to begin, any room at all once beside it; else it keeps behind
-  it, its throttle off as it comes up close, and never pushes it along.
+  it, its throttle off as it comes up close, and never pushes it along. Told to stop for one with the way, it keeps going
+  aside, slowly, until its body is within 15 cm of the side it goes for -- half the room to go by it, the other half the one
+  with the way's -- or has stood still 3 s, and stops then: a body goes over only as it drives on.
 - **Off its way** -- further than `LoseDistance` from where the traffic draws it, turned more than 60 degrees from it, or on
   its side -- a body is let go of: the traffic drives it no more and the vehicles in its lane stop behind it. Once it has
   stood still `RejoinTime` upright in a lane, facing along it, with room, it takes the lane up again; where no player sees

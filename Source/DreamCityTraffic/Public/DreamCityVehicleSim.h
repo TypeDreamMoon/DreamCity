@@ -659,6 +659,10 @@ private:
 	 *  side in the lane. */
 	double SideNow(const FDreamCityVehicle& Vehicle) const;
 
+	/** Whether one told to make way has its body over at the side it goes for, so it may stand: one with no body told, or none
+	 *  at all, is over as it is drawn; one whose body stands still, as over as it will go. */
+	bool IsBodyAside(int32 Slot) const;
+
 	/** How far on along its way a vehicle's front is from Distance along Track, cm: false where Track is not on it, near. */
 	bool DistanceOnWay(const FDreamCityVehicle& Vehicle, int32 Track, double Distance, double& OutDistance) const;
 

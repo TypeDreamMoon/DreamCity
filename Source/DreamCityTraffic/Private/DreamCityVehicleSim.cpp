@@ -1452,6 +1452,21 @@ double FDreamCityVehicleSim::SideNow(const FDreamCityVehicle& Vehicle) const
 	return Kerb * (Vehicle.BodyAcross - Vehicle.Offset);
 }
 
+bool FDreamCityVehicleSim::IsBodyAside(const int32 Slot) const
+{
+	using namespace DreamCityVehicleSimPrivate;
+	const FDreamCityVehicle& Vehicle = Vehicles[Slot];
+	if (!Vehicle.bExternal || !Vehicle.bBodyAcross)
+	{
+		return true;
+	}
+	// Within half the room to pass of the side it goes for making way (TendSide: as far over as its lane has room, where none
+	// beside it keeps it) -- the other half the one with the way's, so that both off by so much still leave it room to go by --
+	// or standing still long enough that it would go no further.
+	const double Wanted = SideHeldBy(Slot, MaxSide(Vehicle));
+	return FMath::Abs(SideNow(Vehicle) - Wanted) <= 0.5 * PassRoom || Vehicle.Standing >= BodyStandWait;
+}
+
 bool FDreamCityVehicleSim::DistanceOnWay(const FDreamCityVehicle& Vehicle, const int32 Track, const double Distance, double& OutDistance) const
 {
 	if (Track == INDEX_NONE)
@@ -1693,10 +1708,11 @@ void FDreamCityVehicleSim::TendYield()
 					}
 					const bool bPassable = Apart - 0.5 * (Kinds[Other.Kind].Width + Kinds[Priority.Kind].Width) >= PassRoom;
 					// Stopped only once it comes on behind in the same lane, where it can go by: from a junction, or the lane before,
-					// it could not, and the one stopped would stand in its way.
+					// it could not, and the one stopped would stand in its way. One whose body is not over yet keeps going aside,
+					// slowly, till it is: a body goes over only as it drives on, and stopped first it would stand in the middle.
 					const bool bSameLane = Track == Priority.Place.Track;
 					How = KerbSide != INDEX_NONE && !Graph->GetTrack(KerbSide).bBus ? EDreamCityYield::MoveOver
-						: !bPassable ? EDreamCityYield::Slow : Ahead < YieldStopNear && bSameLane ? EDreamCityYield::Stop : EDreamCityYield::Aside;
+						: !bPassable ? EDreamCityYield::Slow : Ahead < YieldStopNear && bSameLane && IsBodyAside(OtherSlot) ? EDreamCityYield::Stop : EDreamCityYield::Aside;
 					Priority.bByCentre |= How == EDreamCityYield::Aside || How == EDreamCityYield::Stop;
 				}
 				Other.Yield = FMath::Max(Other.Yield, How);
