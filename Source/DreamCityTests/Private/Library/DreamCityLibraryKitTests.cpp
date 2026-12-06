@@ -65,7 +65,7 @@ bool FDreamCityLibraryKitMeshesTest::RunTest(const FString& Parameters)
 {
 	const FAssetMeshes Meshes;
 	for (const TCHAR* Package : { TEXT("@dreamcity/kits/Tower"), TEXT("@dreamcity/kits/Kyoto_A"), TEXT("@dreamcity/kits/Medieval"), TEXT("@dreamcity/kits/Street"),
-		TEXT("@dreamcity/kits/Interior") })
+		TEXT("@dreamcity/kits/Interior"), TEXT("@dreamcity/kits/Transit") })
 	{
 		FString Source;
 		if (!TestTrue(FString::Printf(TEXT("%s is in the library"), Package), FFileHelper::LoadFileToString(Source, *LibraryFile(Package, TEXT(".dck")))))
