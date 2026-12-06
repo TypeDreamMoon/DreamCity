@@ -16,11 +16,15 @@
 #include "DreamCityStimuli.h"
 #include "DreamCityTrafficComponent.h"
 #include "DreamCityVehicleSim.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Fixtures/DreamCityAgentFixture.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Fixtures/DreamCityProjectFixture.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -703,6 +707,102 @@ bool FDreamCityLifeProfileStepRoundTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("never into the player"), Nearest[1] >= 50.0 && Nearest[2] >= 50.0);
 	TestTrue(TEXT("down the far half, if at all over to their side from 3 m off or more"), SteppedFrom[2] < 0.0 || SteppedFrom[2] >= 300.0);
 	TestTrue(TEXT("down the far half, never slower than alone"), Slowest[2] >= 0.95);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLifeProfilePassThroughTest, "DreamCity.Life.Profiles.StepAroundThePlayerWalksThroughThePeopleNearAndNobodyElseDoes",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLifeProfilePassThroughTest::RunTest(const FString& Parameters)
+{
+	UDreamCityData* Data = Town(*this);
+	if (!Data)
+	{
+		return false;
+	}
+	// The town's crowd as actors about a player on foot in its middle, and someone else's character by them.
+	DreamCityTests::FPhysicsWorld World;
+	UWorld& Into = World.Get();
+	AActor* Holder = Into.SpawnActor<AActor>();
+	UDreamCityCrowdComponent* Crowd = NewObject<UDreamCityCrowdComponent>(Holder);
+	Crowd->City = Data;
+	Crowd->bActors = true;
+	Crowd->ActorRadius = 5000.0f;
+	Crowd->MaxPeople = 150;
+	FDreamCityViewer Viewer;
+	Viewer.Location = Middle + FVector(0.0, 0.0, 200.0);
+	Viewer.Forward = FVector::ForwardVector;
+	Viewer.HalfFieldOfView = FMath::DegreesToRadians(45.0);
+	Crowd->SetViewers({ Viewer });
+	Holder->SetRootComponent(Crowd);
+	Crowd->RegisterComponent();
+	ACharacter* Rin = Into.SpawnActor<ACharacter>(Middle + FVector(0.0, 0.0, 100.0), FRotator::ZeroRotator);
+	ACharacter* Other = Into.SpawnActor<ACharacter>(Middle + FVector(300.0, 0.0, 100.0), FRotator::ZeroRotator);
+	APlayerController* Player = Into.SpawnActor<APlayerController>();
+	if (!TestNotNull(TEXT("the player and another"), Rin) || !TestNotNull(TEXT("another"), Other) || !TestNotNull(TEXT("their controller"), Player))
+	{
+		return false;
+	}
+	// A world not begun play: the player's controller told it is one, and that it is local.
+	Into.AddController(Player);
+	Player->SetAsLocalPlayerController();
+	Player->Possess(Rin);
+	UDreamCityDirectionSubsystem* Direction = UDreamCityDirectionSubsystem::Get(&Into);
+	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&Into))
+	{
+		Agents->HoldHourOfDay(12.0f);
+	}
+	const auto Run = [&](const double Seconds)
+	{
+		for (double Done = 0.0; Done < Seconds - 1.0e-6; Done += 0.1)
+		{
+			Crowd->TickComponent(0.1f, LEVELTICK_All, nullptr);
+		}
+	};
+	const auto People = [&]()
+	{
+		TArray<AActor*> Out;
+		for (TActorIterator<AActor> It(&Into); It; ++It)
+		{
+			if (*It != Rin && *It != Other && It->GetOwner() == Holder)
+			{
+				Out.Add(*It);
+			}
+		}
+		return Out;
+	};
+	const auto Ignored = [](const ACharacter* Of, const TArray<AActor*>& Actors)
+	{
+		int32 Count = 0;
+		for (const AActor* Actor : Actors)
+		{
+			Count += Of->GetCapsuleComponent()->GetMoveIgnoreActors().Contains(Actor) ? 1 : 0;
+		}
+		return Count;
+	};
+	FDreamCityCrowdProfile Profile;
+	Profile.PlayerContact = EDreamCityPlayerContact::StepAround;
+	Direction->SetCrowdProfile(Profile);
+	Run(10.0);
+	const TArray<AActor*> Near = People();
+	int32 Pawns = 0;
+	for (const AActor* Actor : Near)
+	{
+		const UPrimitiveComponent* Root = Cast<UPrimitiveComponent>(Actor->GetRootComponent());
+		Pawns += Root && Root->GetCollisionObjectType() == ECC_Pawn && Root->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block ? 1 : 0;
+	}
+	const int32 RinIgnores = Ignored(Rin, Near);
+	const int32 OtherIgnores = Ignored(Other, Near);
+	Direction->SetCrowdProfile(FDreamCityCrowdProfile());
+	Run(0.2);
+	const int32 RinAfter = Ignored(Rin, People());
+	AddInfo(FString::Printf(TEXT("%d people as actors, %d pawns blocking pawns; the player moves through %d, the other through %d; as v3, through %d"),
+		Near.Num(), Pawns, RinIgnores, OtherIgnores, RinAfter));
+	TestTrue(TEXT("people near as actors"), Near.Num() > 5);
+	TestEqual(TEXT("each still a pawn to pawns -- to the doors looking for anyone in their way"), Pawns, Near.Num());
+	TestEqual(TEXT("the player moves through every one"), RinIgnores, Near.Num());
+	TestEqual(TEXT("nobody else through any"), OtherIgnores, 0);
+	TestEqual(TEXT("as v3, the player through none"), RinAfter, 0);
 	return true;
 }
 }
