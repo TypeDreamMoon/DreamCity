@@ -8,6 +8,7 @@
 #include "DreamCityData.h"
 #include "DreamCityLayout.h"
 #include "DreamCityProject.h"
+#include "DreamCityRegions.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/StrongObjectPtr.h"
@@ -214,6 +215,30 @@ bool FDreamCityRegionWordsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a round before the first"), Says(Compile(Town.Replace(TEXT("Opens = 1;"), TEXT("Opens = 0;"))), TEXT("Opens")));
 	TestTrue(TEXT("twice the name"), Says(Compile(Town.Replace(TEXT("region Nowhere"), TEXT("region Old"))), TEXT("Old")));
 	TestTrue(TEXT("something a region has not"), Says(Compile(Town.Replace(TEXT("Opens = 2;"), TEXT("Opens = 2; Colour = 1;"))), TEXT("a region has no Colour")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRegionMiddleTest, "DreamCity.Regions.ABlockIsJudgedAtAMiddleInsideItEvenWhereItsCentroidIsNot",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRegionMiddleTest::RunTest(const FString& Parameters)
+{
+	// A ring of a block, 10 m wide, round a hole 980 m across: its centroid lies in the hole.
+	FDreamCityBlock Ring;
+	FDreamCityArea& Area = Ring.Shape.AddDefaulted_GetRef();
+	Area.Outer.Points = { FVector2D(0.0, 0.0), FVector2D(100000.0, 0.0), FVector2D(100000.0, 100000.0), FVector2D(0.0, 100000.0) };
+	Area.Holes.AddDefaulted_GetRef().Points = { FVector2D(1000.0, 1000.0), FVector2D(1000.0, 99000.0), FVector2D(99000.0, 99000.0), FVector2D(99000.0, 1000.0) };
+	Ring.Centroid = FVector2D(50000.0, 50000.0);
+	const FVector2D Middle = DreamCity::Regions::MiddleOf(Ring);
+	const bool bInOuter = Middle.X > 0.0 && Middle.X < 100000.0 && Middle.Y > 0.0 && Middle.Y < 100000.0;
+	const bool bInHole = Middle.X > 1000.0 && Middle.X < 99000.0 && Middle.Y > 1000.0 && Middle.Y < 99000.0;
+	TestTrue(*FString::Printf(TEXT("the ring's middle (%s) lies in the ring"), *Middle.ToString()), bInOuter && !bInHole);
+
+	// A block its centroid lies in is judged there.
+	FDreamCityBlock Square;
+	Square.Shape.AddDefaulted_GetRef().Outer.Points = { FVector2D(0.0, 0.0), FVector2D(1000.0, 0.0), FVector2D(1000.0, 1000.0), FVector2D(0.0, 1000.0) };
+	Square.Centroid = FVector2D(500.0, 500.0);
+	TestEqual(TEXT("a square's middle is its centroid"), DreamCity::Regions::MiddleOf(Square), Square.Centroid);
 	return true;
 }
 }

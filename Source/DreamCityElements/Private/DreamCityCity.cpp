@@ -4212,11 +4212,12 @@ namespace DreamCity
 			for (const FDreamCityBlock& Block : Layout.Blocks)
 			{
 				int32& Chosen = RegionOfBlock.Add_GetRef(INDEX_NONE);
+				const FVector2D Middle = DreamCity::Regions::MiddleOf(Block);
 				for (int32 Region = 0; Region < Definition.Regions.Num() && Chosen == INDEX_NONE; ++Region)
 				{
 					const FDreamCityRegionDefinition& Each = Definition.Regions[Region];
-					FHost Host(Measures, Block.Centroid, Block.Area, nullptr, SeedFor(Root, Block.Id));
-					if (Each.Where != INDEX_NONE ? Holds(Expressions, Each.Where, Host) : Each.Outline.Num() >= 3 && DreamCityGeometry::PointInRing(Block.Centroid, Each.Outline))
+					FHost Host(Measures, Middle, Block.Area, nullptr, SeedFor(Root, Block.Id));
+					if (Each.Where != INDEX_NONE ? Holds(Expressions, Each.Where, Host) : Each.Outline.Num() >= 3 && DreamCityGeometry::PointInRing(Middle, Each.Outline))
 					{
 						Chosen = Region;
 					}

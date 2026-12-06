@@ -97,6 +97,72 @@ namespace DreamCity::Regions
 		return RoundA != RoundB ? RoundA < RoundB : A < B;
 	}
 
+	FVector2D MiddleOf(const FDreamCityBlock& Block)
+	{
+		TArray<DreamCityGeometry::FPolygon> Parts;
+		int32 Largest = INDEX_NONE;
+		double Most = -1.0;
+		for (const FDreamCityArea& Area : Block.Shape)
+		{
+			const DreamCityGeometry::FPolygon& Part = Parts.Add_GetRef(DreamCityGeometry::ToPolygon(Area));
+			if (DreamCityGeometry::PointInPolygon(Block.Centroid, Part))
+			{
+				return Block.Centroid;
+			}
+			const double Size = DreamCityGeometry::PolygonArea(Part);
+			if (Size > Most)
+			{
+				Most = Size;
+				Largest = Parts.Num() - 1;
+			}
+		}
+		if (Largest == INDEX_NONE)
+		{
+			return Block.Centroid;
+		}
+		const DreamCityGeometry::FPolygon& Part = Parts[Largest];
+		const FBox2D Bounds = DreamCityGeometry::PolygonBounds(Part);
+		const double Lines[] = { FMath::Clamp(Block.Centroid.Y, Bounds.Min.Y, Bounds.Max.Y), (Bounds.Min.Y + Bounds.Max.Y) * 0.5 };
+		for (const double Y : Lines)
+		{
+			// Where the line crosses the part's rings, left to right; inside between the first and the second, and so on.
+			TArray<double> Crossings;
+			const auto Cross = [&Crossings, Y](const TArray<FVector2d>& Ring)
+			{
+				for (int32 Index = 0; Index < Ring.Num(); ++Index)
+				{
+					const FVector2d& A = Ring[Index];
+					const FVector2d& B = Ring[(Index + 1) % Ring.Num()];
+					if ((A.Y > Y) != (B.Y > Y))
+					{
+						Crossings.Add(A.X + (Y - A.Y) / (B.Y - A.Y) * (B.X - A.X));
+					}
+				}
+			};
+			Cross(Part.GetOuter().GetVertices());
+			for (const UE::Geometry::FPolygon2d& Hole : Part.GetHoles())
+			{
+				Cross(Hole.GetVertices());
+			}
+			Crossings.Sort();
+			double Widest = 0.0;
+			FVector2D Middle = Block.Centroid;
+			for (int32 Index = 0; Index + 1 < Crossings.Num(); Index += 2)
+			{
+				if (Crossings[Index + 1] - Crossings[Index] > Widest)
+				{
+					Widest = Crossings[Index + 1] - Crossings[Index];
+					Middle = FVector2D((Crossings[Index] + Crossings[Index + 1]) * 0.5, Y);
+				}
+			}
+			if (Widest > 0.0)
+			{
+				return Middle;
+			}
+		}
+		return Block.Centroid;
+	}
+
 	void Assign(FDreamCityLayout& Layout, const TConstArrayView<FDreamCityRegionDefinition> Regions, const TConstArrayView<int32> Of,
 		TArray<FDreamCityDiagnostic>& OutDiagnostics)
 	{

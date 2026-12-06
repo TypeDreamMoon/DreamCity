@@ -7,6 +7,7 @@
 #include "DreamCityLayoutTypes.h"
 #include "DreamCityRegions.generated.h"
 
+struct FDreamCityBlock;
 struct FDreamCityDiagnostic;
 struct FDreamCityLayout;
 struct FDreamCityRegionDefinition;
@@ -109,6 +110,11 @@ namespace DreamCity::Regions
 	/** Whether region A opens before region B: the earlier round first, one that says none after all that do, the .dct's order
 	 *  among equals. */
 	DREAMCITYELEMENTS_API bool OpensBefore(TConstArrayView<FDreamCityRegionDefinition> Regions, int32 A, int32 B);
+
+	/** The middle a block's region is judged at: its centroid where that lies in it; else -- a block round a hole, a ring
+	 *  between two roads, one bent far -- the middle of the widest run across its largest part along the centroid's line,
+	 *  or along the line halfway up it. */
+	DREAMCITYELEMENTS_API FVector2D MiddleOf(const FDreamCityBlock& Block);
 
 	/**
 	 * The regions of a city laid out, each block of the region Of names for it -- an index into Regions, INDEX_NONE for

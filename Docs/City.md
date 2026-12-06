@@ -234,7 +234,10 @@ region Restricted  { Outline = polygon((400m, 900m), (700m, 900m), (700m, 1200m)
 ```
 
 - Each block is of the first region whose `Where` -- a block expression, as a district's -- holds at its middle, or whose
-  `Outline` its middle lies in; a region takes its blocks by one of the two. A block of none is of no region.
+  `Outline` its middle lies in; a region takes its blocks by one of the two. A block of none is of no region. Its middle
+  is its centroid where that lies in it; where it does not -- a ring of a block between a road round the city and the
+  boundary, a block round a hole -- it is a point well inside it (`DreamCity::Regions::MiddleOf`), so `block.x` and the
+  rest are of that point too.
 - `Opens` is the round it opens in, 1 the first; one that says none opens after all that do. A road between two regions is
   of the one opening first, so that the player walking it in that round sees the shops of the other side -- whose doors stay
   locked -- and the blockades stand only where a way turns off it into the other.
