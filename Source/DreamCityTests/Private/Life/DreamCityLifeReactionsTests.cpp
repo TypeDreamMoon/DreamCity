@@ -386,7 +386,64 @@ bool FDreamCityLifeGunshotTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLifeSpreadTest, "DreamCity.Life.Reactions.APanicSpreadsThreeHopsAtMostAndEachReactsOnceAnIncident",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLifeRunTurnsBackTest, "DreamCity.Life.Reactions.ThoseWalkingTowardsAGunshotTurnBackAsTheyRun",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLifeRunTurnsBackTest::RunTest(const FString& Parameters)
+{
+	UDreamCityData* Data = Town(*this);
+	if (!Data)
+	{
+		return false;
+	}
+	FStreets Streets(*Data);
+	if (!TestNotNull(TEXT("the world's agents"), Streets.Agents))
+	{
+		return false;
+	}
+	Streets.Run(20.0);
+	Streets.Agents->ReportStimulus(DreamCity::Tags::StimulusGunshot, Middle);
+
+	// Each runner where they were as they began to run, and a second and a half on: none nearer it then, not even those who
+	// were walking towards it -- they turn back, not on to the next corner first.
+	TMap<uint32, TPair<FVector, double>> Began;
+	TMap<uint32, FVector> After;
+	double Time = 0.0;
+	for (int32 Step = 0; Step < 50; ++Step)
+	{
+		Streets.Run(0.1);
+		Time += 0.1;
+		for (const TPair<uint32, TPair<FVector, EDreamCityStimulusReaction>>& Each : Streets.Who())
+		{
+			if (Each.Value.Value != EDreamCityStimulusReaction::Run)
+			{
+				continue;
+			}
+			if (const TPair<FVector, double>* From = Began.Find(Each.Key))
+			{
+				if (!After.Contains(Each.Key) && Time - From->Value >= 1.5 - UE_KINDA_SMALL_NUMBER)
+				{
+					After.Add(Each.Key, Each.Value.Key);
+				}
+			}
+			else
+			{
+				Began.Add(Each.Key, { Each.Value.Key, Time });
+			}
+		}
+	}
+	int32 Nearer = 0;
+	for (const TPair<uint32, FVector>& Each : After)
+	{
+		Nearer += FVector::Dist2D(Each.Value, Middle) < FVector::Dist2D(Began[Each.Key].Key, Middle) - 50.0 ? 1 : 0;
+	}
+	AddInfo(FString::Printf(TEXT("%d began to run, %d still running 1.5 s on, %d of them nearer it then"), Began.Num(), After.Num(), Nearer));
+	TestTrue(TEXT("runners to look at"), After.Num() >= 10);
+	TestTrue(FString::Printf(TEXT("hardly any runner nearer it 1.5 s on: %d of %d"), Nearer, After.Num()), Nearer * 20 <= After.Num());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLifeSpreadTest,"DreamCity.Life.Reactions.APanicSpreadsThreeHopsAtMostAndEachReactsOnceAnIncident",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityLifeSpreadTest::RunTest(const FString& Parameters)
