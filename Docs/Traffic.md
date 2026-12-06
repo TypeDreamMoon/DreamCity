@@ -231,11 +231,16 @@ further one, the nearest first within each budget).
   gives). The body tells the traffic where it got to, and the vehicles behind keep their distance from it. Pulling over, it
   stands once its body is within 30 cm of the side it goes for, or has stood still 3 s there, as a body standing still goes
   over no further; one pulling into a parking spot slides in from where its body is.
-- **Off its way** -- further than `LoseDistance` from where the traffic draws it, turned half round, or on its side -- a
-  body is let go of: the
-  traffic drives it no more and the vehicles in its lane stop behind it. Once it has stood still `RejoinTime` upright in a
-  lane, facing along it, with room, it takes the lane up again; where no player sees it, beyond `ActorRadius`, it is put
-  away.
+- **Off its way** -- further than `LoseDistance` from where the traffic draws it, turned more than 60 degrees from it, or on
+  its side -- a body is let go of: the traffic drives it no more and the vehicles in its lane stop behind it. Once it has
+  stood still `RejoinTime` upright in a lane, facing along it, with room, it takes the lane up again; where no player sees
+  it, beyond `ActorRadius`, it is put away.
+
+The traffic keeps off only what it is told of: its own vehicles, those it let go of, what it is given to stop behind
+(`SetOtherObstacles`, and what the world's agents say stands in the way, above) and the trains' crossings. A pole, a wall or
+anything else of the level's that only collides it knows nothing of, and drives a vehicle on its way as if it were not
+there: a body in the physics scene runs into it, as a body would, and, knocked off its way or turned from it so, is let go
+of as above.
 
 A body goes back to being moved along its lane, or to an instance, only on its way and facing along it, and never to an
 instance where a player sees it: nothing jumps in front of a player. Actors are kept when put away, hidden and colliding
@@ -633,6 +638,11 @@ vehicles nor patrols come of the traffic's own choosing; nor do vehicles on duty
   stands pulled over, `Stop At`'s `bHazards`) and its extra lamps (`Beacon`: the colour its mesh gives them -- a light bar's
   amber, a patrol's blue).
 - One standing pulled over is not stuck: it stands as long as it was told, wherever the players are.
+- One pulling over is not there yet. It is pulling over (`EDreamCityPullStage::Pulling`) from when its place is on its way --
+  anywhere on the lane it is in, or up to 200 m on along its way -- though it drives on as any other until its last 30 m,
+  where it eases over and signals; it is standing (`Standing`) only once its front is within 60 cm of its place and it all
+  but still. `DreamCity.Life.Debug 1`'s P is over it from the first of these till it is back in its lane. So those counted
+  pulling over are most of them still on their way there.
 - A save keeps how each vehicle drives and stands, but not where one was sent: a vehicle sent somewhere and saved goes, the
   first step no player sees it, as it is read again.
 
