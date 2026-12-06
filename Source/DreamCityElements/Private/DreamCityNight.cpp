@@ -740,7 +740,8 @@ void UDreamCityNightComponent::Refresh(const FVector& View, const FVector& Facin
 	{
 		Clock->SetClockHour(Hour);
 	}
-	Night = static_cast<float>(DreamCity::Night::FromHour(Hour));
+	// Day at every hour where the ambience has no night.
+	Night = Ambience.bDayNight ? static_cast<float>(DreamCity::Night::FromHour(Hour)) : 0.0f;
 	// How brightly the city has its shops, windows and lamps lit.
 	const ADreamCityActor* Owner = Cast<ADreamCityActor>(GetOwner());
 	FDreamCityNightLight Glow = Owner && Owner->City ? Owner->City->NightLight : FDreamCityNightLight();
@@ -774,7 +775,7 @@ void UDreamCityNightComponent::Refresh(const FVector& View, const FVector& Facin
 		{
 			Collection = LoadObject<UMaterialParameterCollection>(nullptr, DreamCity::Night::CollectionPath);
 		}
-		Switch->SetNight(bSetMaterials || !Collection ? Night : UKismetMaterialLibrary::GetScalarParameterValue(World, Collection, DreamCity::Night::Parameter));
+		Switch->SetNight(bSetMaterials || !Collection || !Ambience.bDayNight ? Night : UKismetMaterialLibrary::GetScalarParameterValue(World, Collection, DreamCity::Night::Parameter));
 	}
 
 	// The lights nearest the view, each a light of its own while it is dark: as many of the shops' fronts' as the city says,
@@ -786,7 +787,8 @@ void UDreamCityNightComponent::Refresh(const FVector& View, const FVector& Facin
 	TArray<int32> Near;
 	// With MegaLights where they are asked for and the renderer can: the world's turned on by a post-process of the city's own.
 	// Where the level's own turns them off at the view, the city follows it: lit as without, and no post-process of its own.
-	const bool bAsked = DreamCityNightPrivate::MegaLightsAskedOf(*this);
+	// None of the city's own where the ambience has no night: the game's renderer as the game has it.
+	const bool bAsked = Ambience.bDayNight && DreamCityNightPrivate::MegaLightsAskedOf(*this);
 	const bool bCan = bAsked && DreamCity::Night::CanUseMegaLights();
 	OverruledBy.Reset();
 	const bool bOverruled = bCan && World && DreamCityNightPrivate::LevelTurnsOffMegaLights(*World, View, MegaLightsVolume, OverruledBy);
