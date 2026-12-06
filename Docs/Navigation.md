@@ -235,11 +235,13 @@ round's sweep closes in from. `IsOpenAt(Point, Anchor)` is whether a place is in
 reaches what is worked out, reaches the anchor named (`CLOCK_TOWER` unless said) as the public walks.
 
 **Leaks.** `DreamCity::Navigation::FindLeaks(Mesh, City, IsOpen)` finds where a mesh lets a way out of the regions open into one
-shut, nothing stopping it: what of the mesh joins what, a blockade's and a locked door's polygons joined to none, and of each
-piece that joins the ground of a lot of a region open with that of a lot of one shut, the way the public would walk between
-them, and the gap where it comes onto the shut one's ground (`FDreamCityNavLeak`). Only lots' ground is judged: roads and
-pavements join, belonging to no lot. A city's regions with no leak have every way out stopped by a blockade or a locked door
-(`DreamCityHost.Navigation.Leaks.*`).
+shut, nothing stopping it: from all the ground open, out over the mesh by no blockade and no locked door, to where each way
+first comes onto ground shut -- the gap -- and the way the public would walk there (`FDreamCityNavLeak`), one to each gap. Ground
+is a lot's region's; on a road, between its street lines, the road's (`UDreamCityData::RoadRegions`), open where any road of a
+region open is; near a road open -- where a blockade across a road turning off it may yet stand ahead -- no one's; else its
+block's. Ground of no region, off the city's blocks, is gone over: a way round the end of a road, over ground a map goes on
+with past the city, is a leak. A city's regions with no leak have every way out stopped by a blockade or a locked door
+(`DreamCityHost.Navigation.Leaks.*`, `DreamCityHost.Navigation.Regions.*`).
 
 ## Blockades
 

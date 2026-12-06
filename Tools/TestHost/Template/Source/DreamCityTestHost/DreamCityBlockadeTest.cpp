@@ -223,6 +223,9 @@ namespace DreamCityBlockadeTest
 		// The west a region open, the east one shut: each platform a lot of its region; the bridge no lot's, as a street.
 		UDreamCityData* City = NewObject<UDreamCityData>(GetTransientPackage());
 		City->Lots = { LotOver(West, TEXT("West"), 1), LotOver(East, TEXT("East"), 2) };
+		City->Regions.SetNum(2);
+		City->Regions[0].Id = TEXT("West");
+		City->Regions[1].Id = TEXT("East");
 		const auto IsOpen = [](const FName Region) { return Region == TEXT("West"); };
 		TestEqual(TEXT("the blockade across the bridge: no leak"), DreamCity::Navigation::FindLeaks(*Mesh, *City, IsOpen).Num(), 0);
 
@@ -240,7 +243,7 @@ namespace DreamCityBlockadeTest
 		}
 		TestTrue(TEXT("from the west into the east"), Leaks[0].FromRegion == TEXT("West") && Leaks[0].ToRegion == TEXT("East"));
 		TestTrue(TEXT("a way found between them"), Leaks[0].Way.Num() >= 2);
-		TestTrue(TEXT("the gap where the way comes onto the east"), Leaks[0].Gap.X >= 2990.0 && Leaks[0].Gap.X <= 5000.0);
+		TestTrue(FString::Printf(TEXT("the gap on the bridge, where the way comes onto the east (%s)"), *Leaks[0].Gap.ToCompactString()), Leaks[0].Gap.X >= 2400.0 && Leaks[0].Gap.X <= 3300.0);
 		// Every region open: nothing leaks out of what is shut.
 		TestEqual(TEXT("all open: none"), DreamCity::Navigation::FindLeaks(*Mesh, *City, [](FName) { return true; }).Num(), 0);
 		return true;
