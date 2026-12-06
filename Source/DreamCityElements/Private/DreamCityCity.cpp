@@ -377,6 +377,44 @@ namespace DreamCityCityPrivate
 		/** The axis of the fill's frame a Turn or an Orient is asked for: what follow() turns from. */
 		FVector2D FrameAxis = FVector2D(1, 0);
 
+		/** The block asked about, where touches() measures from its shape: a region's Where. */
+		const FDreamCityBlock* Shape = nullptr;
+
+		/** How far the block's shape comes to a named thing at its nearest: its middle and every ReachStep along its rings.
+		 *  A point inside a named area is no distance from it. */
+		double ReachOf(const FName Name) const
+		{
+			constexpr double ReachStep = 500.0;
+			const bool bArea = City.Areas && City.Areas->Contains(Name);
+			const auto Measure = [this, Name, bArea](const FVector2D& Point)
+			{
+				return bArea && City.Inside(Name, Point) ? 0.0 : City.DistanceTo(Name, Point);
+			};
+			double Least = Measure(Position);
+			const auto Along = [&Measure, &Least](const TArray<FVector2D>& Ring)
+			{
+				for (int32 Index = 0; Index < Ring.Num() && Least > 0.0; ++Index)
+				{
+					const FVector2D& A = Ring[Index];
+					const FVector2D& B = Ring[(Index + 1) % Ring.Num()];
+					const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(A, B) / ReachStep));
+					for (int32 Step = 0; Step < Steps; ++Step)
+					{
+						Least = FMath::Min(Least, Measure(FMath::Lerp(A, B, double(Step) / Steps)));
+					}
+				}
+			};
+			for (const FDreamCityArea& Area : Shape->Shape)
+			{
+				Along(Area.Outer.Points);
+				for (const FDreamCityRing& Hole : Area.Holes)
+				{
+					Along(Hole.Points);
+				}
+			}
+			return Least;
+		}
+
 		FHost(const FMeasures& InCity, const FVector2D& InPosition, const double InBlockArea, const FDreamCityLot* InLot, const uint64 Seed)
 			: City(InCity)
 			, Position(InPosition)
@@ -408,6 +446,8 @@ namespace DreamCityCityPrivate
 			}
 			case EDreamCityExprOp::Distance:
 				return City.DistanceTo(Node.Name, Position);
+			case EDreamCityExprOp::Reach:
+				return Shape ? ReachOf(Node.Name) : City.DistanceTo(Node.Name, Position);
 			case EDreamCityExprOp::Inside:
 				return City.Inside(Node.Name, Position) ? 1.0 : 0.0;
 			case EDreamCityExprOp::East:
@@ -4217,6 +4257,7 @@ namespace DreamCity
 				{
 					const FDreamCityRegionDefinition& Each = Definition.Regions[Region];
 					FHost Host(Measures, Middle, Block.Area, nullptr, SeedFor(Root, Block.Id));
+					Host.Shape = &Block;
 					if (Each.Where != INDEX_NONE ? Holds(Expressions, Each.Where, Host) : Each.Outline.Num() >= 3 && DreamCityGeometry::PointInRing(Middle, Each.Outline))
 					{
 						Chosen = Region;

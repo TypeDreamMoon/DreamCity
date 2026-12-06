@@ -7231,7 +7231,9 @@ namespace DreamCity::Dct
 			int32 CompilePlace(const FAstCall& Call, const FAllowed& Allowed, EDim& Dim)
 			{
 				const FString& Name = Call.Name;
-				const bool bNear = Name == TEXT("near");
+				// touches(Name, d): as near(), measured from the shape of the block asked about (EDreamCityExprOp::Reach).
+				const bool bTouches = Name == TEXT("touches");
+				const bool bNear = Name == TEXT("near") || bTouches;
 				const bool bMeasure = bNear || Name == TEXT("dist");
 				const bool bInside = Name == TEXT("inside") || Name == TEXT("outside");
 				const FString What = Name + TEXT("()");
@@ -7260,10 +7262,10 @@ namespace DreamCity::Dct
 				}
 				if (bNear && !Bound[1])
 				{
-					Error(Codes::MissingArgument, Call.Pos, FString::Printf(TEXT("near() needs a distance, as in near(%s, 50m)"), *Target->Text));
+					Error(Codes::MissingArgument, Call.Pos, FString::Printf(TEXT("%s needs a distance, as in %s(%s, 50m)"), *What, *Name, *Target->Text));
 					return INDEX_NONE;
 				}
-				const int32 Within = bNear ? ReadValue(Bound[1], Allowed, EDim::Length, TEXT("near()'s distance")) : INDEX_NONE;
+				const int32 Within = bNear ? ReadValue(Bound[1], Allowed, EDim::Length, *(What + TEXT("'s distance"))) : INDEX_NONE;
 				if (bNear && Within == INDEX_NONE)
 				{
 					return INDEX_NONE;
@@ -7273,7 +7275,7 @@ namespace DreamCity::Dct
 					InsideLines.Emplace(Target->Text, Target->Pos);
 				}
 
-				const EDreamCityExprOp Op = bMeasure ? EDreamCityExprOp::Distance : bInside ? EDreamCityExprOp::Inside
+				const EDreamCityExprOp Op = bTouches ? EDreamCityExprOp::Reach : bMeasure ? EDreamCityExprOp::Distance : bInside ? EDreamCityExprOp::Inside
 					: Name == TEXT("east") ? EDreamCityExprOp::East : EDreamCityExprOp::West;
 				int32 Node = Emit(Op);
 				(*ExprOut)[Node].Name = FName(Target->Text);
@@ -7351,7 +7353,8 @@ namespace DreamCity::Dct
 					Dim = EDim::Scalar;
 					return Emit(EDreamCityExprOp::Noise, Scale, Octaves, Seed);
 				}
-				if (Name == TEXT("dist") || Name == TEXT("near") || Name == TEXT("inside") || Name == TEXT("outside") || Name == TEXT("east") || Name == TEXT("west"))
+				if (Name == TEXT("dist") || Name == TEXT("near") || Name == TEXT("touches") || Name == TEXT("inside") || Name == TEXT("outside") || Name == TEXT("east")
+					|| Name == TEXT("west"))
 				{
 					return CompilePlace(Call, Allowed, Dim);
 				}

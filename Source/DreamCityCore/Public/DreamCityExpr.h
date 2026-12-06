@@ -120,6 +120,9 @@ enum class EDreamCityExprOp : uint8
 	/** How far, in all, the outline under a scope on a face round a bend turns in -- at inside corners -- at its corners within
 	 *  the scope's length, degrees: 0 for a scope on a straight face, or round a bend that only turns out. */
 	ScopeBendIn,
+	/** How far the shape of the block asked about comes to the named road class, line or area at its nearest, cm: 0 where it
+	 *  reaches it, or reaches inside the named area; where there is no shape, Distance's. touches(Name, d) is it under d. */
+	Reach,
 };
 
 /** One node of an expression tree. Expressions share one node array; A, B and C index into it. */

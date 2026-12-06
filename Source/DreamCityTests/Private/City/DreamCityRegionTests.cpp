@@ -218,6 +218,55 @@ bool FDreamCityRegionWordsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRegionTouchesTest, "DreamCity.Regions.ARegionTakesTheBlocksItsLineTouchesWhereTheirMiddlesAreFar",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRegionTouchesTest::RunTest(const FString& Parameters)
+{
+	// Along the right avenue: the four blocks either side of it, their middles 50 m and more from it, their shapes on it.
+	const auto Along = [this](const TCHAR* Where, const TCHAR* Extra = TEXT(""))
+	{
+		const FString Town = FString(RegionTown).Replace(TEXT("    region New "), *FString::Printf(TEXT("%s    region Along { Where = %s; Opens = 3; }\n    region New "), Extra, Where));
+		const FDreamCityCompiledCity City = Compile(Town);
+		if (!TestFalse(FString::Printf(TEXT("the town along %s compiles"), Where), City.HasErrors()))
+		{
+			return TArray<FVector2D>();
+		}
+		TArray<FVector2D> Middles;
+		for (const FDreamCityBlock& Block : DreamCity::Project::BuildCity(City).Layout.Blocks)
+		{
+			if (Block.Region == TEXT("Along"))
+			{
+				Middles.Add(Block.Centroid);
+			}
+		}
+		return Middles;
+	};
+	const TArray<FVector2D> Touched = Along(TEXT("touches(Right, 10m)"));
+	TestEqual(TEXT("touches: the four blocks either side of the right avenue"), Touched.Num(), 4);
+	for (const FVector2D& Middle : Touched)
+	{
+		TestTrue(FString::Printf(TEXT("touches: the block at %s beside the right avenue"), *Middle.ToString()), Middle.X > 0.0 && Middle.X < 30000.0);
+	}
+	TestEqual(TEXT("near, from their middles: none"), Along(TEXT("near(Right, 10m)")).Num(), 0);
+
+	// A corridor area across the north-east block's north side: the block reaches inside it, so it touches it.
+	const auto AlongStrip = [&Along](const TCHAR* Where)
+	{
+		return Along(Where, TEXT("    area Strip = polygon((151m, 20m), (159m, 20m), (159m, 200m), (151m, 200m));\n"));
+	};
+	const TArray<FVector2D> InStrip = AlongStrip(TEXT("touches(Strip, 1m)"));
+	TestEqual(TEXT("touches: the one block reaching into the strip"), InStrip.Num(), 1);
+	for (const FVector2D& Middle : InStrip)
+	{
+		TestTrue(FString::Printf(TEXT("touches: the block at %s north-east of the cross"), *Middle.ToString()), Middle.X > 10000.0 && Middle.Y > 0.0);
+	}
+	TestEqual(TEXT("near the strip, from their middles: none"), AlongStrip(TEXT("near(Strip, 1m)")).Num(), 0);
+	TestTrue(TEXT("touches needs a distance"), Compile(FString(RegionTown).Replace(TEXT("region Old     { Where = block.x < 0m;"),
+		TEXT("region Old     { Where = touches(Right);"))).HasErrors());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRegionMiddleTest, "DreamCity.Regions.ABlockIsJudgedAtAMiddleInsideItEvenWhereItsCentroidIsNot",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
