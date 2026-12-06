@@ -245,7 +245,8 @@ A way between regions shut for a while -- a blockade -- is marked over the mesh 
 (`UDreamCityNavigationSubsystem::SetShutMarks(Source, Marks)`, each source its own, in place of what it marked before): a
 blockade's mark across its way (`DreamCity::Navigation::BlockadeMark`), as wide as the way, `BlockadeDepth` (1 m) deep, from
 under its ground to over a head; each by the drawn cell its middle stands in, an element of its own, and by every cell that
-draws it again. So are other openings shut with no door to lock them, as locked doorways (`UDreamCityNavAreaDoorLocked`).
+draws it again; one no drawn cell stands over -- a city that draws no pieces there -- by the world's own element. So are
+other openings shut with no door to lock them, as locked doorways (`UDreamCityNavAreaDoorLocked`).
 
 - **Its area**, `UDreamCityNavAreaBlockade`, costs what is unwalkable: a search asked as the mesh does by default -- the
   public's (`UDreamCityNavFilterPublic`), a keyholder's, a game's enemy's -- goes over it by no way. It is not the engine's

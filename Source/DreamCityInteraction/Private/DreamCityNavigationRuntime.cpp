@@ -190,6 +190,11 @@ void UDreamCityNavigationSubsystem::Deinitialize()
 			Actor->Destroy();
 		}
 	}
+	if (AActor* Actor = Loose.Actor.Get())
+	{
+		Actor->Destroy();
+	}
+	Loose = FCell();
 	Cells.Reset();
 	CellsOfDoor.Reset();
 	Named.Reset();
@@ -305,6 +310,8 @@ void UDreamCityNavigationSubsystem::CellDrawn(const FDreamCityDrawnCell& Drawn, 
 			OnMarksChanged.Broadcast(Changed);
 		}
 	}
+	// What it stands over now its own, the world's no longer.
+	RemarkLoose();
 }
 
 void UDreamCityNavigationSubsystem::CellGone(const FObjectKey Owner, const FIntPoint& Cell)
@@ -335,6 +342,7 @@ void UDreamCityNavigationSubsystem::CellGone(const FObjectKey Owner, const FIntP
 		Actor->Destroy();
 	}
 	OnMarksChanged.Broadcast(Gone.Bounds);
+	RemarkLoose();
 }
 
 void UDreamCityNavigationSubsystem::FindObstacles(FCell& Cell)
@@ -394,6 +402,13 @@ FBox UDreamCityNavigationSubsystem::Remark(FCell& Cell)
 			}
 		}
 	}
+	return Apply(Cell, Marks, City);
+}
+
+FBox UDreamCityNavigationSubsystem::Apply(FCell& Cell, TArray<FDreamCityRuntimeNavMark> (&Marks)[NumAreas], const UObject* Of)
+{
+	using namespace DreamCityNavigationRuntimePrivate;
+	FBox Changed(ForceInit);
 	for (int32 Slot = 0; Slot < NumAreas; ++Slot)
 	{
 		UDreamCityRuntimeNavComponent* Component = Cell.Components[Slot].Get();
@@ -405,7 +420,7 @@ FBox UDreamCityNavigationSubsystem::Remark(FCell& Cell)
 		{
 			Cell.bSaidOver = true;
 			UE_LOG(LogDreamCityInteraction, Warning, TEXT("DCF1006: a cell of %s marks %d pieces of its navigation with %s as the game runs, more than %d: each tile of it looks at every one as it is made again"),
-				*City->GetName(), Marks[Slot].Num(), *GetNameSafe(Marks[Slot][0].Area.Get()), DreamCity::Navigation::MarksBudget);
+				*GetNameSafe(Of), Marks[Slot].Num(), *GetNameSafe(Marks[Slot][0].Area.Get()), DreamCity::Navigation::MarksBudget);
 		}
 		// Where it marked, and where it marks now.
 		if (Component->IsNavigationRelevant())
@@ -480,6 +495,8 @@ void UDreamCityNavigationSubsystem::SetShutMarks(const UObject* Source, TArray<F
 			OnMarksChanged.Broadcast(Changed);
 		}
 	}
+	// What no cell drawn stands over, the world's own.
+	RemarkLoose();
 }
 
 void UDreamCityNavigationSubsystem::AreaChanged(const UDreamCityData& City, const FBox& Before, const FBox& After)
@@ -564,5 +581,68 @@ void UDreamCityNavigationSubsystem::Tick(float DeltaTime)
 				OnMarksChanged.Broadcast(Where);
 			}
 		}
+	}
+}
+
+void UDreamCityNavigationSubsystem::RemarkLoose()
+{
+	using namespace DreamCityNavigationRuntimePrivate;
+	TArray<FDreamCityRuntimeNavMark> Marks[NumAreas];
+	bool bAny = false;
+	for (const TPair<TObjectKey<UObject>, TArray<FDreamCityRuntimeNavMark>>& Source : ShutMarks)
+	{
+		for (const FDreamCityRuntimeNavMark& Mark : Source.Value)
+		{
+			const FVector Middle = MiddleOf(Mark);
+			bool bDrawn = false;
+			for (const TPair<FCellKey, FCell>& Each : Cells)
+			{
+				if (InPlan(Each.Value.Bounds, Middle))
+				{
+					bDrawn = true;
+					break;
+				}
+			}
+			if (!bDrawn)
+			{
+				Marks[SlotOf(Mark.Area.Get())].Add(Mark);
+				bAny = true;
+			}
+		}
+	}
+	UWorld* World = GetWorld();
+	if (!Loose.Actor.IsValid())
+	{
+		if (!bAny || !World)
+		{
+			return;
+		}
+		FActorSpawnParameters Spawn;
+		Spawn.ObjectFlags = RF_Transient;
+		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AActor* Actor = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Spawn);
+		if (!Actor)
+		{
+			return;
+		}
+		Loose.Actor = Actor;
+		for (TWeakObjectPtr<UDreamCityRuntimeNavComponent>& Component : Loose.Components)
+		{
+			Component = NewObject<UDreamCityRuntimeNavComponent>(Actor, NAME_None, RF_Transient);
+			Component->SetNavigationRelevancy(false);
+		}
+	}
+	// Marked before they are first registered: each told the navigation once, as it is.
+	const FBox Changed = Apply(Loose, Marks, nullptr);
+	for (const TWeakObjectPtr<UDreamCityRuntimeNavComponent>& Component : Loose.Components)
+	{
+		if (Component.IsValid() && !Component->IsRegistered())
+		{
+			Component->RegisterComponent();
+		}
+	}
+	if (Changed.IsValid)
+	{
+		OnMarksChanged.Broadcast(Changed);
 	}
 }

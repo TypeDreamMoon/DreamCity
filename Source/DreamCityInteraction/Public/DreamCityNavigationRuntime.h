@@ -125,7 +125,8 @@ public:
 	 * Marks the world's navigation as the game runs with Marks for Source, in place of what it marked before (Navigation.md,
 	 * Blockades): a blockade shut (UDreamCityNavAreaBlockade), an opening locked with no door to lock it
 	 * (UDreamCityNavAreaDoorLocked), what is no way at all (the engine's null area) -- each by every drawn cell its middle
-	 * stands in, as it is drawn. None given, Source's taken away.
+	 * stands in, as it is drawn. One whose middle no drawn cell stands over -- a stretch of road no piece of a cell's is over, a
+	 * city that draws no pieces -- by the world's own element, so that none is lost. None given, Source's taken away.
 	 */
 	void SetShutMarks(const UObject* Source, TArray<FDreamCityRuntimeNavMark> Marks);
 
@@ -176,8 +177,14 @@ private:
 	/** Its marks made again, each element told the navigation only where its own changed: the box where they changed, empty
 	 *  where none did. */
 	FBox Remark(FCell& Cell);
+	/** Cell's elements marking with Marks, each told the navigation only where its own changed: the box where they changed. */
+	FBox Apply(FCell& Cell, TArray<FDreamCityRuntimeNavMark> (&Marks)[NumAreas], const UObject* Of);
+	/** The shut marks no drawn cell stands over, marked by Loose: told the navigation where they changed. */
+	void RemarkLoose();
 
 	TMap<FCellKey, FCell> Cells;
+	/** The world's own element of what is shut where no cell drawn stands (SetShutMarks), its city none. */
+	FCell Loose;
 	/** The cells each door is in. */
 	TMap<FDoorKey, TArray<FCellKey>> CellsOfDoor;
 	/** Doors to ask again: those told by name, and those of whole cities. */
