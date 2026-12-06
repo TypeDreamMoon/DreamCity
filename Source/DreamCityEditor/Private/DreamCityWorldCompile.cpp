@@ -313,6 +313,22 @@ namespace DreamCityEditor
 				StreetPieces += Street.Output.Instances.Num();
 			}
 			Root->SetNumberField(TEXT("streetPieces"), StreetPieces);
+			// Where each anchor stands, m, and which way it faces, degrees: what a tool shows by the statement naming it.
+			TArray<TSharedPtr<FJsonValue>> Anchors;
+			for (const FDreamCityAnchor& Anchor : Built->Anchors)
+			{
+				const TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+				Entry->SetStringField(TEXT("id"), Anchor.Id.ToString());
+				Entry->SetStringField(TEXT("lot"), Anchor.Lot.ToString());
+				const FVector At = Anchor.World.GetLocation() / 100.0;
+				Entry->SetArrayField(TEXT("at"), { MakeShared<FJsonValueNumber>(At.X), MakeShared<FJsonValueNumber>(At.Y), MakeShared<FJsonValueNumber>(At.Z) });
+				Entry->SetNumberField(TEXT("yaw"), Anchor.World.Rotator().Yaw);
+				Anchors.Add(MakeShared<FJsonValueObject>(Entry));
+			}
+			if (!Anchors.IsEmpty())
+			{
+				Root->SetArrayField(TEXT("anchors"), Anchors);
+			}
 		}
 		Root->SetArrayField(TEXT("diagnostics"), Said);
 		FString Text;
@@ -429,6 +445,11 @@ namespace DreamCityEditor
 			Cache = MakeUnique<FDreamCityBuildCache>();
 		}
 		const bool bBuilt = DreamCity::Project::CompileAndBuild(File, Actor.GetWorld(), Actor.Overrides, City, Built, Actor.bOffline, Cache.Get(), &Actor);
+		// Each anchor held to where the bake before put it.
+		if (bBuilt && Actor.City)
+		{
+			DreamCity::Project::KeepAnchors(City, Actor.City->Anchors, Built);
+		}
 		if (!bQuiet)
 		{
 			Log.NewPage(FText::Format(LOCTEXT("Page", "{0}"), FText::FromString(Actor.Source)));
