@@ -157,4 +157,32 @@ public:
 	virtual void SetCrowdUmbrella(UStaticMesh* Mesh, FName Socket, UAnimSequenceBase* Pose)
 	{
 	}
+
+	/** With the crowd's gait synced (FDreamCityCrowdProfile::bSyncedGait), how far anyone walking has walked by the crowd's
+	 *  shared walk clock, cm, told every step it is near; under 0, its own walk. Walking, it walks as far into its cycle as that
+	 *  says, in step with everyone (an animation blueprint reads it, as ADreamCityPerson::GetGaitPhase). */
+	virtual void SetCrowdGait(double Distance)
+	{
+	}
+
+	/** How white and how faded it is drawn, 0 to 1 each, fading from sight (Life.md, Profiles); told every step it is near.
+	 *  ADreamCityPerson gives it its materials as custom primitive data (DreamCity::Crowd::WhitenData, FadeData). */
+	virtual void SetCrowdFade(float Whiten, float Fade)
+	{
+	}
+
+	/** Whether it drops frames now (FDreamCityCrowdProfile::GlitchEvery): it stands as it was drawn, not moved, until told
+	 *  otherwise. */
+	virtual void SetCrowdGlitch(bool bGlitch)
+	{
+	}
 };
+
+namespace DreamCity::Crowd
+{
+	/** Of a person drawn near, the custom primitive data its materials read how white and how faded it is, and whether it drops
+	 *  frames, 0 or 1; of one drawn far, the instance's custom data at 3, 4 and 5. */
+	inline constexpr int32 WhitenData = 28;
+	inline constexpr int32 FadeData = 29;
+	inline constexpr int32 GlitchData = 30;
+}
