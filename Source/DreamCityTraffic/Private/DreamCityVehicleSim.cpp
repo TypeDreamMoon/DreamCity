@@ -1424,8 +1424,32 @@ double FDreamCityVehicleSim::MaxSide(const FDreamCityVehicle& Vehicle) const
 
 bool FDreamCityVehicleSim::CanPass(const FDreamCityVehicle& Passing, const FDreamCityVehicle& Ahead) const
 {
-	const double Room = FMath::Abs(Ahead.Side - Passing.Side) - 0.5 * (Kinds[Passing.Kind].Width + Kinds[Ahead.Kind].Width);
-	return Ahead.Side > Passing.Side + 1.0 && Room >= DreamCityVehicleSimPrivate::PassRoom;
+	using namespace DreamCityVehicleSimPrivate;
+	const double HalfWidths = 0.5 * (Kinds[Passing.Kind].Width + Kinds[Ahead.Kind].Width);
+	const double Room = FMath::Abs(Ahead.Side - Passing.Side) - HalfWidths;
+	if (!(Ahead.Side > Passing.Side + 1.0 && Room >= PassRoom))
+	{
+		return false;
+	}
+	// A body that has told where it is goes by where it is: told aside, it is not there yet -- a body goes over only as it
+	// drives on. Room enough to begin going by, as for any; once beside it, room at all, rather than stand beside it.
+	if (!(Passing.bExternal && Passing.bBodyAcross) && !(Ahead.bExternal && Ahead.bBodyAcross))
+	{
+		return true;
+	}
+	const double BodyRoom = FMath::Abs(SideNow(Ahead) - SideNow(Passing)) - HalfWidths;
+	const bool bBeside = Passing.Place.Distance > Ahead.Place.Distance - Kinds[Ahead.Kind].Length;
+	return SideNow(Ahead) > SideNow(Passing) && BodyRoom >= (bBeside ? 0.0 : PassRoom);
+}
+
+double FDreamCityVehicleSim::SideNow(const FDreamCityVehicle& Vehicle) const
+{
+	if (!Vehicle.bExternal || !Vehicle.bBodyAcross)
+	{
+		return Vehicle.Side;
+	}
+	const double Kerb = Settings.bKeepRight ? 1.0 : -1.0;
+	return Kerb * (Vehicle.BodyAcross - Vehicle.Offset);
 }
 
 bool FDreamCityVehicleSim::DistanceOnWay(const FDreamCityVehicle& Vehicle, const int32 Track, const double Distance, double& OutDistance) const

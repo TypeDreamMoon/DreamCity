@@ -651,8 +651,13 @@ private:
 	/** How far over towards the kerb a vehicle can be in the lane it is on, cm: as the lane's width and its own leave room. */
 	double MaxSide(const FDreamCityVehicle& Vehicle) const;
 
-	/** Whether Passing has room to go by Ahead, in the same lane, beside it. */
+	/** Whether Passing has room to go by Ahead, in the same lane, beside it. Of the two, one whose body has told where it is goes
+	 *  by where its body is (SideNow): room enough to begin going by, PassRoom; already beside it, any at all. */
 	bool CanPass(const FDreamCityVehicle& Passing, const FDreamCityVehicle& Ahead) const;
+
+	/** How far over towards the kerb a vehicle is now, cm: where its body is, for one whose body has told where it is; else its
+	 *  side in the lane. */
+	double SideNow(const FDreamCityVehicle& Vehicle) const;
 
 	/** How far on along its way a vehicle's front is from Distance along Track, cm: false where Track is not on it, near. */
 	bool DistanceOnWay(const FDreamCityVehicle& Vehicle, int32 Track, double Distance, double& OutDistance) const;

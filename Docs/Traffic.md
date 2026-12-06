@@ -206,9 +206,8 @@ in a game. Each step:
   between them, the one ahead neither pulls aside nor stops, but goes on slowly ahead of it. Going over to the kerb as far as
   it can, it cannot go by one pulled aside there, however wide the lane, unless so kept from it. That goes for those ahead in
   the lanes further along its way as well, not only those in its own; one with a lane by the kerb to move over to still does.
-  Three things it does not do: it goes round no one waiting at a junction ahead of it -- it waits behind -- ; it does not
-  free vehicles waiting for each other at a junction, itself among them; and what it goes by are the sides the traffic has
-  the vehicles at, where a body near a player may not be.
+  Two things it does not do: it goes round no one waiting at a junction ahead of it -- it waits behind -- ; and it does not
+  free vehicles waiting for each other at a junction, itself among them.
 
 The same seed and the same players make the same traffic: everything is done in slot order, from one random stream.
 Written (`FDreamCityVehicleSim::Serialize`) -- every vehicle in its slot, the stream where it is -- and read back into traffic
@@ -230,7 +229,9 @@ further one, the nearest first within each budget).
   lane -- so the body goes over too (`FDreamCityVehicleSim::WayAhead`; a point of a lane's middle is no longer what it
   gives). The body tells the traffic where it got to, and the vehicles behind keep their distance from it. Pulling over, it
   stands once its body is within 30 cm of the side it goes for, or has stood still 3 s there, as a body standing still goes
-  over no further; one pulling into a parking spot slides in from where its body is.
+  over no further; one pulling into a parking spot slides in from where its body is. Going by one ahead, it goes by where
+  the bodies are, of either that has one: 30 cm between them to begin, any room at all once beside it; else it keeps behind
+  it, its throttle off as it comes up close, and never pushes it along.
 - **Off its way** -- further than `LoseDistance` from where the traffic draws it, turned more than 60 degrees from it, or on
   its side -- a body is let go of: the traffic drives it no more and the vehicles in its lane stop behind it. Once it has
   stood still `RejoinTime` upright in a lane, facing along it, with room, it takes the lane up again; where no player sees
