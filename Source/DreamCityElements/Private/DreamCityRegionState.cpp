@@ -51,6 +51,12 @@ namespace DreamCity::Regions
 		return !State || Region.IsNone() || State->IsRegionOpen(Region);
 	}
 
+	bool IsBlockadeClosed(const UWorld& World, const FDreamCityId& Blockade)
+	{
+		const IDreamCityRegionState* State = StateOf(World);
+		return State && Blockade.IsValid() && State->IsBlockadeClosed(Blockade);
+	}
+
 	TMulticastDelegate<void(const UWorld&)>& OnChanged()
 	{
 		static TMulticastDelegate<void(const UWorld&)> Listeners;

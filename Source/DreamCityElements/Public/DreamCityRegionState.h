@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityId.h"
 #include "Engine/DeveloperSettings.h"
 #include "DreamCityRegionState.generated.h"
 
@@ -44,6 +45,15 @@ public:
 
 	/** Moved on each time any region opens or shuts: what keeps something of them checks it. */
 	virtual uint32 GetRegionsVersion() const = 0;
+
+	/** Whether the blockade Blockade (FDreamCityBlockade::Id, UDreamCityData::Blockades) is closed now, as the game keeps it:
+	 *  its props shown, its way shut on the navigation, and of a station's gates (Kind Gate) -- a station closed in a round --
+	 *  the gates locked. A state that closes no blockade by itself keeps none closed. Moved on with GetRegionsVersion, told by
+	 *  DreamCity::Regions::OnChanged. */
+	virtual bool IsBlockadeClosed(const FDreamCityId& Blockade) const
+	{
+		return false;
+	}
 };
 
 namespace DreamCity::Regions
@@ -60,6 +70,9 @@ namespace DreamCity::Regions
 
 	/** Whether Region is open in World: its state's say, open where it has none. */
 	DREAMCITYELEMENTS_API bool IsOpen(const UWorld& World, FName Region);
+
+	/** Whether the blockade Blockade is closed in World: its state's say, none closed where it has none. */
+	DREAMCITYELEMENTS_API bool IsBlockadeClosed(const UWorld& World, const FDreamCityId& Blockade);
 
 	/** Told after a world's regions open or shut, and as its state is set or cleared. Game thread. */
 	DREAMCITYELEMENTS_API TMulticastDelegate<void(const UWorld&)>& OnChanged();
