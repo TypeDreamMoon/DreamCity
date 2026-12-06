@@ -14,6 +14,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
@@ -32,6 +33,14 @@ FString FDreamCityPlaceInfo::ToString() const
 	if (!Address.IsEmpty())
 	{
 		Out += FString::Printf(TEXT("\naddress %s"), *Address);
+	}
+	if (!Region.IsNone())
+	{
+		Out += FString::Printf(TEXT("\nregion %s"), *Region.ToString());
+	}
+	if (!NearestAnchor.IsNone())
+	{
+		Out += FString::Printf(TEXT("\nnearest anchor %s, %.1f m"), *NearestAnchor.ToString(), AnchorDistance / 100.0);
 	}
 	return Out;
 }
@@ -69,6 +78,18 @@ FDreamCityPlaceInfo UDreamCityQuerySubsystem::WhereIs(const UDreamCityData& City
 	{
 		Out.BlockId = City.Blocks[Block].Id;
 		Out.Block = Out.BlockId.ToString();
+		Out.Region = City.Blocks[Block].Region;
+	}
+	double Nearest = TNumericLimits<double>::Max();
+	for (const FDreamCityAnchor& Anchor : City.Anchors)
+	{
+		const double Distance = FVector::Dist(Anchor.World.GetLocation(), Location);
+		if (Distance < Nearest)
+		{
+			Nearest = Distance;
+			Out.NearestAnchor = Anchor.Id;
+			Out.AnchorDistance = static_cast<float>(Distance);
+		}
 	}
 	if (Lot != INDEX_NONE)
 	{
@@ -108,6 +129,46 @@ FDreamCityPlaceInfo UDreamCityQuerySubsystem::WhereIs(const FVector& Location)
 		}
 	}
 	return FDreamCityPlaceInfo();
+}
+
+const FDreamCityAnchor* UDreamCityQuerySubsystem::FindAnchor(const FName Id, const UDreamCityData** OutCity) const
+{
+	UWorld* World = GetWorld();
+	for (TActorIterator<ADreamCityActor> It(World); World && It; ++It)
+	{
+		if (const UDreamCityData* City = It->City)
+		{
+			if (const FDreamCityAnchor* Anchor = DreamCity::Anchors::Find(*City, Id))
+			{
+				if (OutCity)
+				{
+					*OutCity = City;
+				}
+				return Anchor;
+			}
+		}
+	}
+	return nullptr;
+}
+
+TArray<FDreamCityAnchor> UDreamCityQuerySubsystem::AnchorsTagged(const FName Tag) const
+{
+	TArray<FDreamCityAnchor> Out;
+	UWorld* World = GetWorld();
+	for (TActorIterator<ADreamCityActor> It(World); World && It; ++It)
+	{
+		if (const UDreamCityData* City = It->City)
+		{
+			for (const FDreamCityAnchor& Anchor : City->Anchors)
+			{
+				if (Anchor.Tags.Contains(Tag))
+				{
+					Out.Add(Anchor);
+				}
+			}
+		}
+	}
+	return Out;
 }
 
 namespace DreamCity::Debug
@@ -262,6 +323,29 @@ namespace DreamCity::Debug
 		return true;
 	}
 
+	bool TeleportPawnToAnchor(APawn& Pawn, const FName Id)
+	{
+		const UDreamCityQuerySubsystem* Query = UDreamCityQuerySubsystem::Get(&Pawn);
+		const FDreamCityAnchor* Anchor = Query ? Query->FindAnchor(Id) : nullptr;
+		if (!Anchor)
+		{
+			return false;
+		}
+		const FVector At = Anchor->World.GetLocation();
+		if (!TeleportPawn(Pawn, FVector2D(At), At.Z))
+		{
+			return false;
+		}
+		// Facing as the anchor does: its yaw alone.
+		const FRotator Facing(0.0, Anchor->World.Rotator().Yaw, 0.0);
+		Pawn.SetActorRotation(Facing);
+		if (AController* Controller = Pawn.GetController())
+		{
+			Controller->SetControlRotation(Facing);
+		}
+		return true;
+	}
+
 	namespace DreamCityQueryDebugPrivate
 	{
 		APawn* PlayerPawn(UWorld* World)
@@ -299,7 +383,8 @@ namespace DreamCity::Debug
 				}
 				if (!GoTo.Place)
 				{
-					Say(Out, FString::Printf(TEXT("DreamCity.Debug.GoTo: no anchor %s: the city has none yet"), *GoTo.Anchor.ToString()), true);
+					const bool bWent = TeleportPawnToAnchor(*Pawn, GoTo.Anchor);
+					Say(Out, FString::Printf(TEXT("DreamCity.Debug.GoTo %s: %s"), *GoTo.Anchor.ToString(), bWent ? TEXT("going") : TEXT("no such anchor in the world's cities")), !bWent);
 					return;
 				}
 				const bool bWent = TeleportPawn(*Pawn, *GoTo.Place, GoTo.Height);

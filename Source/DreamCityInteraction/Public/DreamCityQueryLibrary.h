@@ -31,4 +31,17 @@ public:
 	 *  (DreamCity.Debug.GoTo). Whether it goes. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City|Query", meta = (WorldContext = "WorldContext"))
 	static bool TeleportTo(const UObject* WorldContext, FVector2D Place);
+
+	/** Where the anchor named Id of the world's cities stands and which way it faces (City.md, Anchors). Whether there is one. */
+	UFUNCTION(BlueprintPure, Category = "Dream City|Query", meta = (WorldContext = "WorldContext"))
+	static bool AnchorTransform(const UObject* WorldContext, FName Id, FTransform& Transform);
+
+	/** Every anchor of the world's cities with Tag among its tags. */
+	UFUNCTION(BlueprintPure, Category = "Dream City|Query", meta = (WorldContext = "WorldContext"))
+	static TArray<FDreamCityAnchor> AnchorsTagged(const UObject* WorldContext, FName Tag);
+
+	/** Takes the first player's pawn to the anchor named Id: stood where it is, facing as it does (DreamCity.Debug.GoTo <Id>).
+	 *  Whether there is one and it went. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Query", meta = (WorldContext = "WorldContext"))
+	static bool TeleportToAnchor(const UObject* WorldContext, FName Id);
 };

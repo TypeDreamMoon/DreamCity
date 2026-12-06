@@ -4,6 +4,8 @@
 // .dct names. And DreamCity.Debug.GoTo: what it reads, and where it stands the player -- on the ground there, or held over it
 // until the ground is there.
 
+#include "DreamCityActor.h"
+#include "DreamCityAnchors.h"
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
 #include "DreamCityLayout.h"
@@ -187,6 +189,73 @@ namespace DreamCityWhereTests
 
 		// Where it is asked to stand: there.
 		TestTrue(TEXT("a height given"), DreamCity::Debug::TeleportPawn(*Player, FVector2D(5000.0, 5000.0), 1500.0) && FMath::IsNearlyEqual(Player->GetActorLocation().Z, 1500.0 + Half, 1.0));
+		return true;
+	}
+
+	/** An anchor of Id where Location is, facing Yaw, with Tags. */
+	FDreamCityAnchor AnchorAt(const FName Id, const FVector& Location, const double Yaw, TArray<FName> Tags = {})
+	{
+		FDreamCityAnchor Anchor;
+		Anchor.Id = Id;
+		Anchor.World = FTransform(FRotator(0.0, Yaw, 0.0), Location);
+		Anchor.Tags = MoveTemp(Tags);
+		return Anchor;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWhereAnchorsTest, "DreamCity.Query.Anchors.FoundByNameAndTagNearestToAPlaceAndGoneToFacingAsTheyDo",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FDreamCityWhereAnchorsTest::RunTest(const FString& Parameters)
+	{
+		const TStrongObjectPtr<UDreamCityData> Data(BakeSmall(*this));
+		if (!Data || !TestTrue(TEXT("blocks"), Data->Blocks.Num() > 1))
+		{
+			return false;
+		}
+		// Anchors and regions as a .dct would give them, set here: the town's names none yet.
+		Data->Anchors = { AnchorAt(TEXT("CAFE"), FVector(3000.0, 3000.0, 0.0), 90.0, { TEXT("story") }),
+			AnchorAt(TEXT("PLAZA"), FVector(15000.0, 11000.0, 0.0), 180.0, { TEXT("story"), TEXT("plaza") }) };
+		Data->Anchors.Sort([](const FDreamCityAnchor& A, const FDreamCityAnchor& B) { return A.Id.LexicalLess(B.Id); });
+		for (FDreamCityBlock& Block : Data->Blocks)
+		{
+			Block.Region = Block.Centroid.X < 10000.0 ? FName(TEXT("West")) : FName(TEXT("East"));
+		}
+		DreamCityTests::FPhysicsWorld World;
+		ADreamCityActor* CityActor = World.Get().SpawnActor<ADreamCityActor>();
+		CityActor->City = Data.Get();
+		UDreamCityQuerySubsystem* Query = UDreamCityQuerySubsystem::Get(&World.Get());
+		if (!TestNotNull(TEXT("the world's query"), Query))
+		{
+			return false;
+		}
+		const UDreamCityData* Of = nullptr;
+		const FDreamCityAnchor* Cafe = Query->FindAnchor(TEXT("CAFE"), &Of);
+		TestTrue(TEXT("found by name, in its city"), Cafe && Of == Data.Get() && Cafe->World.GetLocation().Equals(FVector(3000.0, 3000.0, 0.0)));
+		TestNull(TEXT("none of a name no city has"), Query->FindAnchor(TEXT("NOWHERE")));
+		TestEqual(TEXT("by tag"), Query->AnchorsTagged(TEXT("story")).Num(), 2);
+		TestEqual(TEXT("by a tag one has"), Query->AnchorsTagged(TEXT("plaza")).Num(), 1);
+
+		// Where a place is: the region of its block, the anchor nearest it.
+		const FVector Near(3500.0, 3200.0, 0.0);
+		const FDreamCityPlaceInfo Where = Query->WhereIs(Near);
+		TestEqual(TEXT("the nearest anchor"), Where.NearestAnchor, FName(TEXT("CAFE")));
+		TestTrue(TEXT("as far as it is"), FMath::IsNearlyEqual(Where.AnchorDistance, static_cast<float>(FVector::Dist(Near, FVector(3000.0, 3000.0, 0.0))), 1.0f));
+		TestTrue(TEXT("its block's region"), !Where.bInCity || Where.Block.IsEmpty() || Where.Region == FName(TEXT("West")));
+		const FDreamCityPlaceInfo East = Query->WhereIs(FVector(18000.0, 11000.0, 0.0));
+		TestTrue(TEXT("east, east"), !East.bInCity || East.Block.IsEmpty() || East.Region == FName(TEXT("East")));
+
+		// Gone to: stood where it is, at its height, facing as it does.
+		ACharacter* Player = World.Get().SpawnActor<ACharacter>(FVector(0.0, 0.0, 300.0), FRotator::ZeroRotator);
+		if (!TestNotNull(TEXT("a player"), Player))
+		{
+			return false;
+		}
+		TestTrue(TEXT("gone to the plaza"), DreamCity::Debug::TeleportPawnToAnchor(*Player, TEXT("PLAZA")));
+		TestTrue(TEXT("stood there"), FVector2D(Player->GetActorLocation()).Equals(FVector2D(15000.0, 11000.0), 1.0)
+			&& FMath::IsNearlyEqual(Player->GetActorLocation().Z, Player->GetSimpleCollisionHalfHeight(), 1.0));
+		TestTrue(TEXT("facing as it does"), FMath::IsNearlyEqual(FRotator::NormalizeAxis(Player->GetActorRotation().Yaw), 180.0, 0.5)
+			|| FMath::IsNearlyEqual(FRotator::NormalizeAxis(Player->GetActorRotation().Yaw), -180.0, 0.5));
+		TestFalse(TEXT("nowhere for a name no city has"), DreamCity::Debug::TeleportPawnToAnchor(*Player, TEXT("NOWHERE")));
 		return true;
 	}
 }

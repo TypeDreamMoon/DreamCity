@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityAnchors.h"
 #include "DreamCityId.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "Templates/SharedPointer.h"
@@ -46,6 +47,18 @@ struct DREAMCITYINTERACTION_API FDreamCityPlaceInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
 	FString Address;
 
+	/** The region of the block it is in (FDreamCityBlock::Region; City.md, Regions): none out of every block, or of a city of no
+	 *  regions. */
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	FName Region;
+
+	/** The city's anchor nearest it (City.md, Anchors), and how far off it stands, cm: none, and under 0, in a city of none. */
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	FName NearestAnchor;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	float AnchorDistance = -1.0f;
+
 	FDreamCityId DistrictId;
 	FDreamCityId BlockId;
 	FDreamCityId LotId;
@@ -80,6 +93,12 @@ public:
 	/** City's index of where its lots and blocks are, built now if it is not, or was of an earlier bake. Game thread. */
 	const FDreamCityWhereIndex& IndexOf(const UDreamCityData& City);
 
+	/** The anchor named Id in the world's cities, the first by the order of their actors, and its city; null where none has it. */
+	const FDreamCityAnchor* FindAnchor(FName Id, const UDreamCityData** OutCity = nullptr) const;
+
+	/** Every anchor of the world's cities with Tag among its tags, in the order of the cities' actors and then of their names. */
+	TArray<FDreamCityAnchor> AnchorsTagged(FName Tag) const;
+
 private:
 	TMap<TObjectKey<UDreamCityData>, TSharedPtr<FDreamCityWhereIndex>> Indexes;
 };
@@ -112,4 +131,8 @@ namespace DreamCity::Debug
 	 * nothing looked for. Whether it went.
 	 */
 	DREAMCITYINTERACTION_API bool TeleportPawn(APawn& Pawn, const FVector2D& Place, TOptional<double> Height = {}, double MaxSeconds = 30.0);
+
+	/** Takes Pawn to the anchor named Id of its world's cities: stood where the anchor is, at its height, facing as it does. Whether
+	 *  there is such an anchor and it went. */
+	DREAMCITYINTERACTION_API bool TeleportPawnToAnchor(APawn& Pawn, FName Id);
 }
