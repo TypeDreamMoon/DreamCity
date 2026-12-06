@@ -99,7 +99,9 @@ bool FDreamCityBlockadeTest::RunTest(const FString& Parameters)
 		Park->Region == TEXT("New") && ParkBox.GetCenter().X > 0.0 && ParkBox.GetCenter().X < 10000.0 && ParkBox.GetCenter().Y < 0.0);
 
 	int32 Roads = 0;
-	int32 ParkFences = 0;
+	int32 EdgeRoads = 0;
+	double EdgeFenced = 0.0;
+	double ParkFenced = 0.0;
 	int32 Walkways = 0;
 	TSet<FDreamCityId> Ids;
 	for (const FDreamCityBlockade& Blockade : Layout.Blockades)
@@ -108,7 +110,31 @@ bool FDreamCityBlockadeTest::RunTest(const FString& Parameters)
 		bool bSeen = false;
 		Ids.Add(Blockade.Id, &bSeen);
 		TestFalse(*(What + TEXT(" is one of its own")), bSeen);
-		TestTrue(*(What + TEXT(" stands between Old and New, the way into New")), Blockade.Inside == TEXT("Old") && Blockade.Outside == TEXT("New"));
+		TestEqual(*(What + TEXT(" is the way into New")), Blockade.Outside, FName(TEXT("New")));
+		if (Blockade.Inside.IsNone())
+		{
+			// From the ground past the town's edge, open with Old: New's roads a metre in from the edge, its blocks' sides
+			// on it all along.
+			const bool bNorthSouth = FMath::IsNearlyEqual(FMath::Abs(Blockade.Location.Y), 15000.0, 110.0);
+			const bool bEast = FMath::IsNearlyEqual(Blockade.Location.X, 30000.0, 110.0);
+			TestTrue(*(What + TEXT(", from past the edge, is on it")), bNorthSouth || bEast);
+			const FVector2D Inward = bEast ? FVector2D(-1.0, 0.0) : FVector2D(0.0, Blockade.Location.Y > 0.0 ? -1.0 : 1.0);
+			TestTrue(*(What + TEXT(", from past the edge, faces in")), Blockade.Across.Equals(Inward, 0.01));
+			if (Blockade.Kind == EDreamCityBlockadeKind::Road)
+			{
+				++EdgeRoads;
+				TestTrue(*(What + TEXT(", a road's from past the edge, a metre in on the right avenue or the cross road")),
+					(bNorthSouth && FMath::IsNearlyEqual(Blockade.Location.X, 10000.0, 10.0) && FMath::IsNearlyEqual(FMath::Abs(Blockade.Location.Y), 14900.0, 10.0))
+					|| (bEast && FMath::IsNearlyEqual(Blockade.Location.X, 29900.0, 10.0) && FMath::Abs(Blockade.Location.Y) < 10.0));
+			}
+			else if (TestEqual(*(What + TEXT(", from past the edge, a road's or a fence's")), Blockade.Kind, EDreamCityBlockadeKind::Fence))
+			{
+				EdgeFenced += Blockade.Width;
+				TestTrue(*(What + TEXT(", a fence's, is no longer than a stretch")), Blockade.Width <= DreamCity::Regions::FenceStretch + 1.0);
+			}
+			continue;
+		}
+		TestEqual(*(What + TEXT(" stands from Old")), Blockade.Inside, FName(TEXT("Old")));
 		TestTrue(*(What + TEXT(" stops its way from under to over")), Blockade.MinZ < Blockade.Location.Z && Blockade.Location.Z < Blockade.MaxZ);
 		switch (Blockade.Kind)
 		{
@@ -124,10 +150,10 @@ bool FDreamCityBlockadeTest::RunTest(const FString& Parameters)
 			// Only along the middle avenue, New's side, at its street line.
 			TestTrue(*(What + TEXT(", a fence's, is on the middle avenue's street line, New's side")), FMath::IsNearlyEqual(Blockade.Location.X, StreetLine, 10.0));
 			TestTrue(*(What + TEXT(", a fence's, faces east")), Blockade.Across.Equals(FVector2D(1.0, 0.0), 0.01));
+			TestTrue(*(What + TEXT(", a fence's, is no longer than a stretch")), Blockade.Width <= DreamCity::Regions::FenceStretch + 1.0);
 			if (Blockade.Location.Y > ParkBox.Min.Y && Blockade.Location.Y < ParkBox.Max.Y)
 			{
-				++ParkFences;
-				TestTrue(FString::Printf(TEXT("%s, the park's, is as long as its front (%.0f)"), *What, Blockade.Width), Blockade.Width > 10000.0f);
+				ParkFenced += Blockade.Width;
 			}
 			break;
 		case EDreamCityBlockadeKind::Walkway:
@@ -145,7 +171,9 @@ bool FDreamCityBlockadeTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestEqual(TEXT("one road turns off into New"), Roads, 1);
-	TestEqual(TEXT("the park's front is fenced"), ParkFences, 1);
+	TestTrue(FString::Printf(TEXT("the park's front is fenced all along (%.0f)"), ParkFenced), ParkFenced > 10000.0);
+	TestEqual(TEXT("from past the edge: the right avenue at both ends and the cross road at its east end"), EdgeRoads, 3);
+	TestTrue(FString::Printf(TEXT("from past the edge: New's edge fenced all along but the roads (%.0f)"), EdgeFenced), FMath::IsNearlyEqual(EdgeFenced, 82800.0, 300.0));
 	TestEqual(TEXT("the walkway crosses into New once"), Walkways, 1);
 
 	// Kept in the asset; undressed, a city naming no profile for them.

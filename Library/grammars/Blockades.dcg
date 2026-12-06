@@ -21,10 +21,12 @@ profile RoadBlockade(Kit = "@dreamcity/kits/Blockade")
     Space(Size = 1cm, Scalable) -> nil
 }
 
-// Along a fence: a low rail the length of it, in the middle of the section.
+// Along a fence: a low rail the length of it, in the middle of the section; one shorter than a rail, one rail cut to it.
 profile FenceBlockade(Kit = "@dreamcity/kits/Blockade")
 {
+    Section when road.width < 2m -> split(Y) "[Space][Short][Space]"
     Section -> split(Y) "[Space][Line][Space]"
+    Short(Size = 10cm) -> mesh(Kit.Rail)
     Line(Size = 10cm) -> split(X) "[Rail]+"
     Rail(Size = Kit.Rail.Size.x, Scalable) -> mesh(Kit.Rail, Fit = Center)
     Space(Size = 1cm, Scalable) -> nil

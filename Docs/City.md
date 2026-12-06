@@ -248,12 +248,17 @@ region Restricted  { Outline = polygon((400m, 900m), (700m, 900m), (700m, 1200m)
 - Where a way crosses from a region into one opening later, a **blockade** stops it up (`FDreamCityBlockade`,
   `UDreamCityData::Blockades`; `DreamCity::Regions::Blockades` and `StationBlockades`): its `Inside` the region opening first,
   its `Outside` the other, `Across` the way out of `Inside`, `Width` across the way, and from 1 m under the way to 4 m over
-  it. Its identity is `H(Blockade, the way, the two regions, which)`.
+  it. Its identity is `H(Blockade, the way, the two regions, which)`. The ground of no region -- past the city's edge, a
+  block of none, not water or a wall -- counts as one region opening with the earliest of the regions beside it; a
+  blockade into a region from it has `Inside` none.
   - `Road`: at a junction on the ground, across each road of a region opening later than the earliest there, a metre past
-    the widest street line of the earliest's roads, kerb to kerb and its sidewalks too.
+    the widest street line of the earliest's roads, kerb to kerb and its sidewalks too; and at a junction on the city's
+    edge, across each road of a region opening later than the ground beyond, a metre in from the edge.
   - `Fence`: along a road of a region opening earlier than the block beside it, at the street line, in each gap of 50 cm or
-    more between the fronts of the block's lots facing it, and across the whole front of a lot of open ground -- a park, a
-    plaza, a square.
+    more the fronts of the block's lots facing it leave -- from the street lines of the roads at its ends, the whole of it
+    where none faces it -- and across the whole front of a lot of open ground (a park, a plaza, a square); and along the
+    whole of a block's side on the ground of no region opening before it, on the far street line. Each is at most 20 m
+    long; a longer stretch takes several.
   - `Walkway`: where a way on foot off the ground (a class with `Foot = true`, its `Level` not 0) crosses into a later
     region, looked at every metre; a point over a road is the road's region.
   - `Gate`: a station's, `Way` the station, `Outside` none -- a station shut is the game's to say, by its identity. One to
