@@ -132,6 +132,7 @@ namespace DreamCity::Dct
 			TMap<FString, FSourcePos> AnchorNames;
 			TMap<FString, FSourcePos> ReserveNames;
 			TMap<FString, FSourcePos> SightlineNames;
+			TMap<FString, FSourcePos> RegionNames;
 			TMap<FString, FSourcePos> DeckNames;
 			TMap<FString, FSourcePos> SkybridgeNames;
 			TMap<FString, FSourcePos> RailClassNames;
@@ -740,6 +741,10 @@ namespace DreamCity::Dct
 					{
 						DeclareName(SightlineNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("sightline"));
 					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("region"))
+					{
+						DeclareName(RegionNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("region"));
+					}
 					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("skybridge"))
 					{
 						DeclareName(SkybridgeNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("skybridge"));
@@ -1159,6 +1164,10 @@ namespace DreamCity::Dct
 						{
 							CompileSightline(Statement);
 						}
+						else if (Statement.Keyword == TEXT("region"))
+						{
+							CompileRegion(Statement);
+						}
 						else if (Statement.Keyword == TEXT("deck"))
 						{
 							CompileDeck(Statement);
@@ -1223,7 +1232,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks, anchors, reserves, sightlines, decks, megastructures, skybridges, its surfaces, its rules of play, its edits and its streets, not %s"), *Describe(Statement)));
+							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks, anchors, reserves, sightlines, regions, decks, megastructures, skybridges, its surfaces, its rules of play, its edits and its streets, not %s"), *Describe(Statement)));
 						}
 						break;
 
@@ -5775,6 +5784,70 @@ namespace DreamCity::Dct
 					}
 				}
 				City->Reserves.Add(MoveTemp(Reserve));
+			}
+
+			/** region Name { Where = <block expression> | Outline = polygon(...); Opens = <round>; } */
+			void CompileRegion(const FDctStatement& Block)
+			{
+				if (Block.Name.IsEmpty())
+				{
+					return;
+				}
+				FDreamCityRegionDefinition Region;
+				Region.Id = FName(Block.Name);
+				Region.Position = PositionOf(Block.Pos);
+				const TCHAR* const Usage = TEXT("a region takes its blocks by a Where or an Outline, and says the round it Opens in");
+				if (Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("region %s takes its values in braces"), *Block.Name));
+				}
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("%s, not %s"), Usage, *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Where"))
+					{
+						Region.Where = CompileWhere(Statement);
+					}
+					else if (Name == TEXT("Outline"))
+					{
+						FShape Shape;
+						if (ReadShape(Statement, EShapeUse::Area, Shape))
+						{
+							for (const FVector& Point : Shape.Splines[0].Points)
+							{
+								Region.Outline.Add(FVector2D(Point));
+							}
+						}
+					}
+					else if (Name == TEXT("Opens"))
+					{
+						int64 Round = 0;
+						if (ReadWhole(ExprOf(Statement, TEXT("a round, 1 the first")), TEXT("Opens"), 1, Round, 1000))
+						{
+							Region.Opens = int32(Round);
+						}
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a region has no %s: %s"), *Name, Usage));
+					}
+				}
+				if (Given.Contains(TEXT("Where")) == Given.Contains(TEXT("Outline")))
+				{
+					Error(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("region %s takes its blocks by a Where or by an Outline, one of the two: Where = inside(Core), or Outline = polygon(...)"), *Block.Name));
+				}
+				City->Regions.Add(MoveTemp(Region));
 			}
 
 			/** sightline Name { From = A; To = B; Down; Width; Margin; } */

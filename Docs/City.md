@@ -223,6 +223,26 @@ two ends and the landmarks' is held `Margin` below it where it runs lowest over 
 each time the city is laid out, before the lots' shared walls are found and their buildings grow. What it held is said, an
 info (`DCT6111`): how many lots, and the most any was cut by. One from or to an anchor bound to no lot is an error (`DCT6112`).
 
+## Regions
+
+A region is blocks a game opens to the player together -- a story's first districts, then the next -- and keeps shut until
+then. Not a zone: a zone (below) is a patch of rules over lots.
+
+```
+region Residential { Where = inside(Homes); Opens = 1; }
+region Restricted  { Outline = polygon((400m, 900m), (700m, 900m), (700m, 1200m)); Opens = 3; }
+```
+
+- Each block is of the first region whose `Where` -- a block expression, as a district's -- holds at its middle, or whose
+  `Outline` its middle lies in; a region takes its blocks by one of the two. A block of none is of no region.
+- `Opens` is the round it opens in, 1 the first; one that says none opens after all that do. A road between two regions is
+  of the one opening first, so that the player walking it in that round sees the shops of the other side -- whose doors stay
+  locked -- and the blockades stand only where a way turns off it into the other.
+- What the bake keeps (`DreamCity::Regions::Assign`, `DreamCityRegions.h`): each block's `Region`, each lot its block's --
+  none for a landmark's -- and `FacesRegions`, the regions of the stretches of road its fronts face; `RoadRegions`, the region
+  of each ground road's sub-edge; and `Regions`, each region's round, its blocks and their shapes put together between the
+  roads' centrelines. A region that takes no block is said (`DCT6121`, a warning).
+
 ## Zones
 
 A **zone** (`FDreamCityZone`) is an area laid over a city that says, where it lies, what a district says: which district a
@@ -2114,6 +2134,7 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT6106 | a level instance of a reserve the `.dct` no longer says, left where it stands (warning; the bake; Reserves) |
 | | | DCT6111 | the lots a sightline held below it, and the most it cut (info; Sightlines) |
 | | | DCT6112 | a sightline from or to an anchor bound to no lot (Sightlines) |
+| | | DCT6121 | a region that takes no block (warning; Regions) |
 | | | DCT5210 | an edit whose road or junction the city no longer makes, and that follows none, kept (warning; build; `Overrides.md`) |
 | | | DCT5211 | an edit whose road or junction is gone follows the one that stands where it stood (info; build; `Overrides.md`) |
 | | | DCT5212 | an edit left out: it would make a road cross another, leave its block, cross itself, or run less than a metre to its next junction, or it moves a junction only roads drawn by hand meet at (warning; build; `Overrides.md`) |

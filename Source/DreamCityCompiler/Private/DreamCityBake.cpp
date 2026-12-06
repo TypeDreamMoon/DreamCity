@@ -965,6 +965,9 @@ namespace DreamCity::Project
 		Out.Lots = Layout.Lots;
 		Out.Anchors = Built.Anchors;
 		Out.Reserves = Built.Reserves;
+		Out.Regions = Layout.Regions;
+		Out.RoadRegions = Layout.RoadRegions;
+		Out.Blockades = Layout.Blockades;
 		Out.Sources = City.Sources;
 		Out.LevelPaths = City.LevelPaths;
 		Out.LevelFingerprint = City.LevelFingerprint;

@@ -676,6 +676,25 @@ struct FDreamCitySightlineDefinition
 	FDreamCitySourcePosition Position;
 };
 
+/** A region a .dct names (region <Name> { ... }; City.md, Regions): blocks a game opens to the player together, each block
+ *  of the first region whose Where holds at its middle, or whose Outline its middle lies in. */
+struct FDreamCityRegionDefinition
+{
+	FName Id;
+
+	/** Which round it opens in, 1 the first: of a road between two regions, the one opening first holds it. INDEX_NONE
+	 *  where it says none, opening after all that say. */
+	int32 Opens = INDEX_NONE;
+
+	/** One of Expressions, asked at a block's middle; INDEX_NONE where it gives an Outline instead. */
+	int32 Where = INDEX_NONE;
+
+	/** World cm; empty where it gives a Where. */
+	TArray<FVector2D> Outline;
+
+	FDreamCitySourcePosition Position;
+};
+
 /** Everything a city is made from: what a .dct compiles to. */
 struct FDreamCityDefinition
 {
@@ -862,6 +881,9 @@ struct FDreamCityDefinition
 	/** The lots it reserves for levels made by hand, and the lines of sight it keeps clear. */
 	TArray<FDreamCityReserveDefinition> Reserves;
 	TArray<FDreamCitySightlineDefinition> Sightlines;
+
+	/** In declaration order: the first region whose Where holds at a block's middle, or whose Outline it lies in, takes it. */
+	TArray<FDreamCityRegionDefinition> Regions;
 
 	/** Raised floors for people on foot. */
 	TArray<FDreamCityDeckDefinition> Decks;

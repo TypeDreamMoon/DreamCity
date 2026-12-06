@@ -4204,6 +4204,26 @@ namespace DreamCity
 		Transit.Diagnostics.Append(DreamCity::Transit::CrossingsAtStations(Transit.Transit));
 		// The lots of the stations' halls that stand.
 		DreamCity::StationHallLots(Transit.Transit, City, AllLandmarks, Layout.Lots);
+		// The region each block is of: the first whose Where holds at its middle, or whose Outline its middle lies in.
+		if (!Definition.Regions.IsEmpty())
+		{
+			TArray<int32> RegionOfBlock;
+			RegionOfBlock.Reserve(Layout.Blocks.Num());
+			for (const FDreamCityBlock& Block : Layout.Blocks)
+			{
+				int32& Chosen = RegionOfBlock.Add_GetRef(INDEX_NONE);
+				for (int32 Region = 0; Region < Definition.Regions.Num() && Chosen == INDEX_NONE; ++Region)
+				{
+					const FDreamCityRegionDefinition& Each = Definition.Regions[Region];
+					FHost Host(Measures, Block.Centroid, Block.Area, nullptr, SeedFor(Root, Block.Id));
+					if (Each.Where != INDEX_NONE ? Holds(Expressions, Each.Where, Host) : Each.Outline.Num() >= 3 && DreamCityGeometry::PointInRing(Block.Centroid, Each.Outline))
+					{
+						Chosen = Region;
+					}
+				}
+			}
+			DreamCity::Regions::Assign(Layout, Definition.Regions, RegionOfBlock, Layout.Diagnostics);
+		}
 		Layout.Transit = MoveTemp(Transit.Transit);
 		Layout.Diagnostics.Append(MoveTemp(Transit.Diagnostics));
 

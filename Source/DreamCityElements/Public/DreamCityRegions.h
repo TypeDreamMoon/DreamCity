@@ -7,6 +7,10 @@
 #include "DreamCityLayoutTypes.h"
 #include "DreamCityRegions.generated.h"
 
+struct FDreamCityDiagnostic;
+struct FDreamCityLayout;
+struct FDreamCityRegionDefinition;
+
 /**
  * A region of a city (region <Id> { ... }; City.md, Regions): blocks a game opens to the player together, each block of one
  * region by where its middle lies. Not a zone: a .dct's zone is a patch of rules over lots.
@@ -95,3 +99,20 @@ struct DREAMCITYELEMENTS_API FDreamCityBlockade
 	UPROPERTY()
 	TArray<FDreamCityId> Pieces;
 };
+
+namespace DreamCity::Regions
+{
+	/** Whether region A opens before region B: the earlier round first, one that says none after all that do, the .dct's order
+	 *  among equals. */
+	DREAMCITYELEMENTS_API bool OpensBefore(TConstArrayView<FDreamCityRegionDefinition> Regions, int32 A, int32 B);
+
+	/**
+	 * The regions of a city laid out, each block of the region Of names for it -- an index into Regions, INDEX_NONE for
+	 * none: each block's Region; each lot its block's, none for a landmark's; each ground road's sub-edge the region of the
+	 * blocks either side of it, of two the one opening first (OpensBefore), in RoadRegions; each lot the regions of the
+	 * stretches of road its front edges face, each once (FacesRegions); and Layout.Regions, each region's blocks and
+	 * their shapes put together. A region taking no block is said (DCT6121, a warning).
+	 */
+	DREAMCITYELEMENTS_API void Assign(FDreamCityLayout& Layout, TConstArrayView<FDreamCityRegionDefinition> Regions, TConstArrayView<int32> Of,
+		TArray<FDreamCityDiagnostic>& OutDiagnostics);
+}
