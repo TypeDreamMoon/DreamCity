@@ -85,6 +85,59 @@ void UDreamCityTrainsComponent::SetTime(const double InTime)
 	RunClock.Pending = 0.0;
 }
 
+void UDreamCityTrainsComponent::SetStatic(const bool bInStatic)
+{
+	if (bStatic == bInStatic)
+	{
+		return;
+	}
+	bStatic = bInStatic;
+	// Made again as they are next ticked, at the clock's time as it is.
+	if (!Lines.IsEmpty())
+	{
+		ResumeAt = Time;
+		Discard();
+	}
+}
+
+int32 UDreamCityTrainsComponent::StationOf(const UDreamCityData& Data, const FDreamCityTrainStand& Stand)
+{
+	const FDreamCityTransit& Transit = Data.Transit;
+	for (int32 Index = 0; Index < Transit.Stations.Num(); ++Index)
+	{
+		const FDreamCityStation& Station = Transit.Stations[Index];
+		if (Station.Name == Stand.Station && (Stand.Line.IsNone() || (Transit.Lines.IsValidIndex(Station.Line) && Transit.Lines[Station.Line].Name == Stand.Line)))
+		{
+			return Index;
+		}
+	}
+	return INDEX_NONE;
+}
+
+void UDreamCityTrainsComponent::StandStill(const UDreamCityData& Data)
+{
+	TArray<TArray<FDreamCityTrainPlace>> Places;
+	Places.SetNum(Lines.Num());
+	for (const FDreamCityTrainStand& Stand : StandAt)
+	{
+		const int32 Station = StationOf(Data, Stand);
+		const int32 Line = Station == INDEX_NONE ? INDEX_NONE : Data.Transit.Stations[Station].Line;
+		FDreamCityTrainPlace Place;
+		if (!Lines.IsValidIndex(Line) || !Lines[Line].StandingPlace(Data.Transit, Station, Stand.Track, Place))
+		{
+			UE_LOG(LogDreamCityAgents, Warning, TEXT("DCL1018: %s stands no train at station %s%s on track %d: %s"), *GetPathName(), *Stand.Station.ToString(),
+				Stand.Line.IsNone() ? TEXT("") : *FString::Printf(TEXT(" of line %s"), *Stand.Line.ToString()), Stand.Track,
+				Station == INDEX_NONE ? TEXT("the city has no station so named") : TEXT("its line has no such track, or is too short for a train"));
+			continue;
+		}
+		Places[Line].Add(Place);
+	}
+	for (int32 Line = 0; Line < Lines.Num(); ++Line)
+	{
+		Lines[Line].Stand(MoveTemp(Places[Line]));
+	}
+}
+
 void UDreamCityTrainsComponent::SetViewers(TArray<FDreamCityViewer> InViewers)
 {
 	GivenViewers = MoveTemp(InViewers);
@@ -192,6 +245,10 @@ bool UDreamCityTrainsComponent::Prepare()
 	{
 		Lines.Emplace(Data->Transit, Line, Settings, Root);
 	}
+	if (bStatic)
+	{
+		StandStill(*Data);
+	}
 
 	Mesh = NewObject<UInstancedStaticMeshComponent>(GetOwner() ? static_cast<UObject*>(GetOwner()) : this, NAME_None, RF_Transient);
 	Mesh->SetupAttachment(this);
@@ -230,7 +287,18 @@ bool UDreamCityTrainsComponent::Prepare()
 		Time = Agents->GetTime();
 		PreparedRound = Agents->GetRound();
 	}
+	// Stood still or set going again: at the clock's time as it was.
+	if (ResumeAt.IsSet())
+	{
+		Time = *ResumeAt;
+		ResumeAt.Reset();
+	}
 	Runs.Reset(Lines, Time);
+	// Standing still, none of what a save gave back is of these trains.
+	if (bStatic)
+	{
+		Restoring.Reset();
+	}
 	if (Restoring.IsSet())
 	{
 		for (int32 Number = 0; Number < Runs.Num() && Number < Restoring->Delays.Num() && Number < Restoring->Rates.Num(); ++Number)
@@ -247,7 +315,7 @@ bool UDreamCityTrainsComponent::Prepare()
 		SerializeMoving(Ar);
 	}
 	Restoring.Reset();
-	if (HasBehaviours())
+	if (HasBehaviours() && !bStatic)
 	{
 		Brains.Begin(*this, EDreamCityAgentKind::Train, Data, Agents, Root);
 	}
@@ -278,6 +346,13 @@ void UDreamCityTrainsComponent::TickComponent(const float DeltaTime, const ELeve
 	}
 	const UWorld* World = GetWorld();
 	const TArray<FDreamCityViewer> Viewers = GivenViewers ? *GivenViewers : Agents ? Agents->GetViewers() : World ? DreamCity::Agents::ViewersOf(*World) : TArray<FDreamCityViewer>();
+	// Standing still: where they stand, the nearest as actors; no step, no behaviour, nobody on them, the crossings open.
+	if (bStatic)
+	{
+		Place(Viewers, bTeleport);
+		TendGates();
+		return;
+	}
 	// Off their timetables a fixed step at a time, as they are told; on them, where the clock says.
 	for (int32 Steps = RunClock.Advance(Moved); Steps > 0; --Steps)
 	{
@@ -296,7 +371,7 @@ void UDreamCityTrainsComponent::TickComponent(const float DeltaTime, const ELeve
 bool UDreamCityTrainsComponent::IsCrossingClosed(const int32 Index) const
 {
 	const UDreamCityData* Data = PreparedCity.Get();
-	if (!Data || !Data->Transit.Crossings.IsValidIndex(Index))
+	if (bStatic || !Data || !Data->Transit.Crossings.IsValidIndex(Index))
 	{
 		return false;
 	}
@@ -487,7 +562,7 @@ double UDreamCityTrainsComponent::DescentOf(const int32 Station, const int32 Sid
 bool UDreamCityTrainsComponent::Board(UObject* From, const int32 Kind, const FName Who, const int32 Station, const int32 Destination, const int32 OnSide)
 {
 	const UDreamCityData* Data = PreparedCity.Get();
-	if (!Data || Station == Destination || !Data->Transit.Stations.IsValidIndex(Station) || !Data->Transit.Stations.IsValidIndex(Destination))
+	if (bStatic || !Data || Station == Destination ||!Data->Transit.Stations.IsValidIndex(Station) || !Data->Transit.Stations.IsValidIndex(Destination))
 	{
 		return false;
 	}
@@ -1169,6 +1244,17 @@ void UDreamCityTrainsComponent::PostEditChangeProperty(FPropertyChangedEvent& Ev
 	Super::PostEditChangeProperty(Event);
 	// Made again, as it now says, on the next tick.
 	Discard();
+	// A station to stand a train at that the city has none of, told now.
+	if (const UDreamCityData* Data = bStatic ? SourceCity() : nullptr)
+	{
+		for (const FDreamCityTrainStand& Stand : StandAt)
+		{
+			if (!Stand.Station.IsNone() && StationOf(*Data, Stand) == INDEX_NONE)
+			{
+				UE_LOG(LogDreamCityAgents, Warning, TEXT("DCL1018: %s stands no train at station %s: the city has no station so named"), *GetPathName(), *Stand.Station.ToString());
+			}
+		}
+	}
 }
 #endif
 
