@@ -219,6 +219,26 @@ It is the world's region state (`DreamCity::Regions`, `IDreamCityRegionState`): 
 of a region shut (Interaction.md), its blockades -- asks it, and is told as it changes (`DreamCity::Regions::OnChanged`), its
 version (`GetRegionsVersion`) moved on first; told nothing where the same regions are said open again.
 
+**Its blockades.** A city's blockades (`UDreamCityData::Blockades`, City.md, Regions) each stand where a way crosses from one
+region into another. One is closed unless both its regions are open -- on the way into a region shut, and between two shut,
+lest a way round goes through them -- as `IsBlockadeClosed(Id)` says, which a blockade's props, a station's gates and the
+crowd ask (`DreamCity::Regions::IsBlockadeClosed`; `GetClosedBlockades` lists them). Each closed is marked on the world's
+navigation (below), marked anew as the regions change and as the world begins (`Remark` for a city come later); and its city's
+crowd shuts the walk edges across its line where they cross it (Crowd.md, Ways shut), unless the project lets the city's people
+through what stops the player (`UDreamCityRegionSettings::bBlockadesStopCrowd`, on by default).
+
+**How far is open.** `GetOpenOutline` is the ground open: the outlines of the regions open, each as its city keeps it, two
+regions next to each other apart. `FarthestOpenFrom(Point)` is how far the farthest of it lies from a place, level: where a
+round's sweep closes in from. `IsOpenAt(Point, Anchor)` is whether a place is in a block of a region open and, where what
+reaches what is worked out, reaches the anchor named (`CLOCK_TOWER` unless said) as the public walks.
+
+**Leaks.** `DreamCity::Navigation::FindLeaks(Mesh, City, IsOpen)` finds where a mesh lets a way out of the regions open into one
+shut, nothing stopping it: what of the mesh joins what, a blockade's and a locked door's polygons joined to none, and of each
+piece that joins the ground of a lot of a region open with that of a lot of one shut, the way the public would walk between
+them, and the gap where it comes onto the shut one's ground (`FDreamCityNavLeak`). Only lots' ground is judged: roads and
+pavements join, belonging to no lot. A city's regions with no leak have every way out stopped by a blockade or a locked door
+(`DreamCityHost.Navigation.Leaks.*`).
+
 ## Blockades
 
 A way between regions shut for a while -- a blockade -- is marked over the mesh as the game runs

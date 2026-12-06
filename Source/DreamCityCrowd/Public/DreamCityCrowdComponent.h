@@ -764,6 +764,10 @@ private:
 	TMap<TObjectKey<UObject>, TArray<FDreamCityShutEdge>> ShutBySource;
 	TBitArray<> ShutNow;
 	void ApplyShut();
+
+	/** Its city's closed blockades' walk edges shut, for the world's zones (UDreamCityZonesSubsystem), as the regions change. */
+	void ShutBlockades();
+	FDelegateHandle RegionsHearing;
 	TSharedPtr<IDreamCityCrowdPolicy> Policy;
 	FDreamCityFixedStep Clock;
 	bool bPopulated = false;
