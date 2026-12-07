@@ -162,6 +162,118 @@ namespace DreamCityZonesTests
 		TestEqual(TEXT("all open again: unmarked"), MarksOf(Of, Area), 0);
 		return true;
 	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityZonesNoneTest, "DreamCity.Navigation.Regions.TheGroundOfNoRegionOpensInItsRoundAndWhatStandsOnItKeepsToIt",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FDreamCityZonesNoneTest::RunTest(const FString& Parameters)
+	{
+		const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Doors::BakeDoorTown(*this));
+		if (!Data || !TestTrue(TEXT("blocks and lots"), Data->Blocks.Num() > 2 && !Data->Lots.IsEmpty()))
+		{
+			return false;
+		}
+		// West opening in round 1, East in round 2, the easternmost block of none; the ground of no region opening in round 2,
+		// with East, as the bake keeps it of a .dct whose East alone is beside it.
+		double MiddleX = 0.0;
+		int32 Easternmost = 0;
+		for (int32 Index = 0; Index < Data->Blocks.Num(); ++Index)
+		{
+			MiddleX += Data->Blocks[Index].Centroid.X / Data->Blocks.Num();
+			Easternmost = Data->Blocks[Index].Centroid.X > Data->Blocks[Easternmost].Centroid.X ? Index : Easternmost;
+		}
+		FDreamCityRegion West;
+		West.Id = TEXT("West");
+		West.Opens = 1;
+		FDreamCityRegion East;
+		East.Id = TEXT("East");
+		East.Opens = 2;
+		for (int32 Index = 0; Index < Data->Blocks.Num(); ++Index)
+		{
+			FDreamCityBlock& Block = Data->Blocks[Index];
+			if (Index == Easternmost)
+			{
+				Block.Region = NAME_None;
+				continue;
+			}
+			FDreamCityRegion& Of = Block.Centroid.X < MiddleX ? West : East;
+			Block.Region = Of.Id;
+			Of.Blocks.Add(Block.Id);
+			Of.Outline.Append(Block.Shape);
+		}
+		Data->Regions = { East, West };
+		Data->NoneOpens = 2;
+		// Three blockades on the ground of no region where the first lot stands: into East from it, as a .dct would give one;
+		// into West, which none would, to tell the ground's own round apart; and a station's gates out of West, whose none is
+		// the paid side, not the ground.
+		FVector2D LotMiddle = FVector2D::ZeroVector;
+		for (const FVector2D& Point : Data->Lots[0].Polygon)
+		{
+			LotMiddle += Point / Data->Lots[0].Polygon.Num();
+		}
+		const auto Make = [&Data, &LotMiddle](const TCHAR* Name, const EDreamCityBlockadeKind Kind, const FName Inside, const FName Outside)
+		{
+			FDreamCityBlockade Blockade;
+			Blockade.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lot, Data->Lots[0].Id).Text(Name).Build();
+			Blockade.Kind = Kind;
+			Blockade.Inside = Inside;
+			Blockade.Outside = Outside;
+			Blockade.Location = FVector(LotMiddle, Data->Lots[0].BaseZ);
+			Blockade.Across = FVector2D(1.0, 0.0);
+			Blockade.Width = 800.0f;
+			Blockade.MinZ = Data->Lots[0].BaseZ - 50.0f;
+			Blockade.MaxZ = Data->Lots[0].BaseZ + 250.0f;
+			return Blockade;
+		};
+		const FDreamCityBlockade IntoEast = Make(TEXT("into-east"), EDreamCityBlockadeKind::Fence, NAME_None, TEXT("East"));
+		const FDreamCityBlockade IntoWest = Make(TEXT("into-west"), EDreamCityBlockadeKind::Road, NAME_None, TEXT("West"));
+		const FDreamCityBlockade Gates = Make(TEXT("gates"), EDreamCityBlockadeKind::Gate, TEXT("West"), NAME_None);
+		Data->Blockades = { IntoEast, IntoWest, Gates };
+
+		DreamCityTests::FPhysicsWorld World;
+		ADreamCityActor* CityActor = World.Get().SpawnActor<ADreamCityActor>();
+		CityActor->City = Data.Get();
+		CityActor->Redraw();
+		UDreamCityZonesSubsystem* Zones = UDreamCityZonesSubsystem::Get(&World.Get());
+		if (!TestNotNull(TEXT("the world's zones"), Zones))
+		{
+			return false;
+		}
+		const UWorld& Of = World.Get();
+		const auto Closed = [&Of](const FDreamCityBlockade& Blockade) { return DreamCity::Regions::IsBlockadeClosed(Of, Blockade.Id); };
+		const FVector OnNone(FVector2D(Data->Blocks[Easternmost].Centroid), 0.0);
+		TestTrue(TEXT("every region open: the ground of none open"), Zones->IsNoneOpen(*Data));
+		TestFalse(TEXT("every region open: none closed"), Closed(IntoEast) || Closed(IntoWest) || Closed(Gates));
+
+		// Round 1, West alone: the ground of none not yet open, what stands on it closed; a station's gates out of West open.
+		Zones->SetOpenZones({ TEXT("West") });
+		TestFalse(TEXT("round 1: the ground of none shut"), Zones->IsNoneOpen(*Data));
+		TestTrue(TEXT("round 1: into West from it closed"), Closed(IntoWest));
+		TestTrue(TEXT("round 1: into East from it closed"), Closed(IntoEast));
+		TestFalse(TEXT("round 1: West's gates open"), Closed(Gates));
+		TestFalse(TEXT("round 1: a place on it shut"), Zones->IsOpenAt(OnNone, NAME_None));
+		TestTrue(TEXT("round 1: a world's block of no region still open to its doors"), DreamCity::Regions::IsOpen(Of, NAME_None));
+
+		// Round 2, both: open, and every blockade with it.
+		Zones->SetOpenZones({ TEXT("West"), TEXT("East") });
+		TestTrue(TEXT("round 2: the ground of none open"), Zones->IsNoneOpen(*Data));
+		TestFalse(TEXT("round 2: none closed"), Closed(IntoEast) || Closed(IntoWest) || Closed(Gates));
+		TestTrue(TEXT("round 2: a place on it open"), Zones->IsOpenAt(OnNone, NAME_None));
+
+		// East alone, West shut again: the rounds have come to it, it is open; into West from it closed by West.
+		Zones->SetOpenZones({ TEXT("East") });
+		TestTrue(TEXT("East alone: the ground of none open"), Zones->IsNoneOpen(*Data));
+		TestTrue(TEXT("East alone: into West closed, by West"), Closed(IntoWest) && Closed(Gates));
+		TestFalse(TEXT("East alone: into East open"), Closed(IntoEast));
+
+		// A city baked before the round was kept: its ground of none open from the first, as before.
+		Data->NoneOpens = INDEX_NONE;
+		Zones->SetOpenZones({ TEXT("West") });
+		TestTrue(TEXT("no round kept: the ground of none open"), Zones->IsNoneOpen(*Data));
+		TestFalse(TEXT("no round kept: into West from it open"), Closed(IntoWest));
+		Zones->OpenAllZones();
+		return true;
+	}
 }
 
 #endif
