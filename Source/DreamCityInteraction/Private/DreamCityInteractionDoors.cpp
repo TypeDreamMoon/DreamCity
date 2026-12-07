@@ -313,6 +313,26 @@ bool UDreamCityInteractionSubsystem::SetDoorAccess(const UDreamCityData& City, c
 	return true;
 }
 
+bool UDreamCityInteractionSubsystem::SetGateOpen(const UDreamCityData& City, const int32 Item, const bool bOpen, const FName Owner)
+{
+	check(IsInGameThread());
+	if (!IsDoor(City, Item))
+	{
+		UE_LOG(LogDreamCityInteraction, Warning, TEXT("DCI1013: %s has no door at item %d to open or shut as a gate"), *City.City, Item);
+		return false;
+	}
+	const FDreamCitySpotUser By = FDreamCitySpotUser::OfCast(Owner);
+	if (bOpen)
+	{
+		SetDoorAccess(City, Item, TOptional<EDreamCityDoorAccess>(), Owner);
+		OpenDoor(City, Item, By, EDreamCityDoorSide::Outside, /*bForce*/ true);
+		return true;
+	}
+	CloseDoor(City, Item, By);
+	SetDoorAccess(City, Item, EDreamCityDoorAccess::Locked, Owner);
+	return true;
+}
+
 void UDreamCityInteractionSubsystem::TellDoorChanged(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCityPieceState& Was, const FDreamCityPieceState& Is)
 {
 	// Its lock set or let go, or it now open where it was shut or shut where it was open -- not as it swings between.

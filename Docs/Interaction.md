@@ -368,6 +368,11 @@ baked and a snapshot taken back sets it as the snapshot had it, kept still eithe
 it go, as it stands, to be put back as any piece is. Being kept is a game's to set, as a door's lock is: no snapshot takes
 it; a save does.
 
+A gate a story opens and shuts is a door of a kit, its react `Knock = Fixed; Kick = Fixed;` where nothing should break it
+open: `SetGateOpen(City, Item, bOpen)` opens it -- the story's lock let go, opened as if forced -- or shuts it and locks it,
+`Owner` the story's (`"Story"` unsaid), so that nobody opens it, the navigation as a door locked, until the story opens it.
+The lock is let go as a new round begins, as every game's is: a story sets it each round.
+
 ## Seen and counted
 
 `DreamCity.Interact.Report` says how many pieces are moved, hidden, drawn with another mesh, drawn moved or changed and with a

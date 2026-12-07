@@ -330,6 +330,13 @@ public:
 	bool SetPieceKept(const UDreamCityData& City, const FDreamCityId& Piece, bool bKept);
 	bool IsPieceKept(const UDreamCityData& City, const FDreamCityId& Piece) const;
 
+	/**
+	 * A gate a story opens and shuts (Interaction.md, A story's pieces): opened, the lock Owner set on it let go and it opened as if forced, by
+	 * Owner; shut, it shut and locked by Owner, so that nobody opens it -- the player, a game's characters, the crowd, the
+	 * navigation -- until Owner opens it. Owner's lock is let go as a new round begins, as any game's: set it each round. False,
+	 * and said (DCI1013), where Item is no door.
+	 */
+	bool SetGateOpen(const UDreamCityData& City, int32 Item, bool bOpen, FName Owner = TEXT("Story"));
 
 	/** Puts back every piece Owner hid or drew another in place of, of every city; how many. */
 	int32 RestoreOwned(FName Owner);

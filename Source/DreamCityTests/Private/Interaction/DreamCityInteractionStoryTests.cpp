@@ -1,7 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // A story's pieces: one kept as it is over rounds -- a kiosk broken that stays broken -- whatever a new round, nobody having
-// seen it or its block put back as baked would do, a snapshot taken back setting how it stands, kept still.
+// seen it or its block put back as baked would do, a snapshot taken back setting how it stands, kept still; and a gate the
+// story shuts that nobody opens until the story does.
 
 #include "DreamCityActor.h"
 #include "DreamCityAgentsSubsystem.h"
@@ -199,6 +200,60 @@ bool FDreamCityStoryKeptBlockTest::RunTest(const FString& Parameters)
 	Interaction.SetPieceKept(*Data, Kiosk, false);
 	Interaction.RestorePieces(*Data, Saved);
 	TestTrue(TEXT("a save taken back: kept, broken"), IsBroken(Interaction, *Data, Kiosk) && Interaction.IsPieceKept(*Data, Kiosk));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStoryGateTest, "DreamCity.Interact.Story.AGateTheStoryShutsStaysShutUntilItOpensIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStoryGateTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Doors::BakeDoorTown(*this));
+	if (!Data)
+	{
+		return false;
+	}
+	FTown Town(*Data);
+	const TArray<int32> Gates = DreamCityTests::Doors::ItemsOf(*Data, TEXT("Slider"));
+	if (!TestNotNull(TEXT("the world's interaction"), Town.Interaction) || !TestTrue(TEXT("a sliding gate"), !Gates.IsEmpty()))
+	{
+		return false;
+	}
+	UDreamCityInteractionSubsystem& Interaction = *Town.Interaction;
+	const int32 Gate = Gates[0];
+	const FDreamCitySpotUser Player = FDreamCitySpotUser::OfPlayer(0);
+	const FDreamCitySpotUser Npc = FDreamCitySpotUser::OfNpc(TEXT("Guard"));
+	const auto LockedTo = [&](const FDreamCitySpotUser& User)
+	{
+		EDreamCityDoorLayer By = EDreamCityDoorLayer::Default;
+		return Interaction.IsDoorLocked(*Data, Gate, User, EDreamCityDoorSide::Outside, &By) == EDreamCityDoorAccess::Locked && By == EDreamCityDoorLayer::Game;
+	};
+
+	// Opened by the player, then shut by the story: shut, and locked to the player, a game's character and the crowd.
+	TestTrue(TEXT("the player opens it"), Interaction.OpenDoor(*Data, Gate, Player, EDreamCityDoorSide::Outside));
+	Town.Tick(1.0);
+	TestTrue(TEXT("open"), Interaction.DoorOpenOf(*Data, Gate) != 0.0f);
+	TestTrue(TEXT("the story shuts it"), Interaction.SetGateOpen(*Data, Gate, false));
+	Town.Tick(1.0);
+	TestEqual(TEXT("shut"), Interaction.DoorOpenOf(*Data, Gate), 0.0f);
+	TestTrue(TEXT("locked to the player"), LockedTo(Player));
+	TestTrue(TEXT("to a game's character"), LockedTo(Npc));
+	TestTrue(TEXT("to the crowd"), LockedTo(FDreamCitySpotUser::OfPerson(GetTransientPackage(), 3)));
+	TestFalse(TEXT("the player opens it no more"), Interaction.OpenDoor(*Data, Gate, Player, EDreamCityDoorSide::Outside));
+	Town.Tick(1.0);
+	TestEqual(TEXT("shut still"), Interaction.DoorOpenOf(*Data, Gate), 0.0f);
+	const FDreamCityPieceState* Shut = Interaction.PieceStateOf(*Data, Data->Interaction.Items.Pieces[Gate]);
+	TestTrue(TEXT("the story's lock"), Shut && Shut->Owner == TEXT("Story"));
+
+	// Opened by the story: open, nobody's lock on it.
+	TestTrue(TEXT("the story opens it"), Interaction.SetGateOpen(*Data, Gate, true));
+	Town.Tick(1.0);
+	TestTrue(TEXT("open"), Interaction.DoorOpenOf(*Data, Gate) != 0.0f);
+	TestFalse(TEXT("locked to nobody"), LockedTo(Player));
+
+	// No door: said.
+	AddExpectedMessage(TEXT("DCI1013"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
+	TestFalse(TEXT("no door, no gate"), Interaction.SetGateOpen(*Data, INDEX_NONE, true));
 	return true;
 }
 }
