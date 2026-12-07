@@ -257,8 +257,9 @@ region Restricted  { Outline = polygon((400m, 900m), (700m, 900m), (700m, 1200m)
   `UDreamCityData::Blockades`; `DreamCity::Regions::Blockades` and `StationBlockades`): its `Inside` the region opening first,
   its `Outside` the other, `Across` the way out of `Inside`, `Width` across the way, and from 1 m under the way to 4 m over
   it. Its identity is `H(Blockade, the way, the two regions, which)`. The ground of no region -- past the city's edge, a
-  block of none, not water or a wall -- counts as one region opening with the earliest of the regions beside it; a
-  blockade into a region from it has `Inside` none.
+  block of none, not water or a wall -- counts as one region opening with the earliest of the regions beside it, a
+  region's block on it or a road of the region running along it with its kerb beyond (not only meeting it at a junction);
+  a blockade into a region from it has `Inside` none.
   - `Road`: at a junction on the ground, across each road of a region opening later than the earliest there, a metre past
     the widest street line of the earliest's roads -- where it meets one aslant, past where its own street lines cross
     theirs -- kerb to kerb and its sidewalks too, short of the street lines at its other end, or at its middle where it is
@@ -280,8 +281,10 @@ region Restricted  { Outline = polygon((400m, 900m), (700m, 900m), (700m, 1200m)
     fenced or stopped up there, its street line nearer the block or farther from it, the step between the two closed --
     and across the whole front of a lot of open ground (a park, a plaza, a square);
     and along the whole of a block's side on the ground of no region opening before it, half a metre past the far street
-    line, on the ground beyond whatever stands along the edge. A bank stopped up is fenced from its corners as a road is, on
-    the shore. Each is straight and at most 20 m long; a longer stretch
+    line, on the ground beyond whatever stands along the edge; and along the whole of a road of a region opening after the
+    ground of no region, its kerb out past the city's edge, half a metre past that kerb, on past either end to where it
+    meets the one along the road going on round a bend. A bank stopped up is fenced from its corners as a road is, on the
+    shore. Each is straight and at most 20 m long; a longer stretch
     takes several, and round a bend in the road two meet where the lines of its street line either side of it do.
   - `Walkway`: where a way on foot off the ground (a class with `Foot = true`, its `Level` not 0) crosses into a later
     region, looked at every metre; a point over a road is the road's region.

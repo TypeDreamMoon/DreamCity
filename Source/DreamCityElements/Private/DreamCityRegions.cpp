@@ -538,6 +538,94 @@ namespace DreamCity::Regions
 				NoneOpens = FMath::Min(NoneOpens, RoundOf(Regions[*Index]));
 			}
 		}
+		const auto StreetLineOf = [&Network](const int32 SubEdge)
+		{
+			return Network.SubEdges[SubEdge].Width * 0.5 + Network.SubEdges[SubEdge].Sidewalk;
+		};
+		// Or whose roads reach it, no block between: a road with its street line out past the city's edge or a road no block of
+		// a region holds, running along it with its kerb beyond -- not only meeting it at a node, a junction on it. Water and
+		// walls are no ground. Of each such road, on which side of its way the ground of no region is: 1 its left, -1 its right.
+		TMap<int32, double> OnNone;
+		{
+			TArray<TPair<int32, FBox2D>> NoneSides;
+			for (int32 SubEdge = 0; SubEdge < Network.SubEdges.Num(); ++SubEdge)
+			{
+				const FDreamCitySubEdge& Side = Network.SubEdges[SubEdge];
+				const EDreamCityRoadKind Kind = KindOf(SubEdge);
+				if (Side.Layer == 0 && Kind != EDreamCityRoadKind::Water && Kind != EDreamCityRoadKind::Wall
+					&& (RoadOf(SubEdge).IsNone() || Held.FindRef(SubEdge) < 2))
+				{
+					FBox2D Box(ForceInit);
+					for (const FVector& Point : Side.Points)
+					{
+						Box += FVector2D(Point);
+					}
+					NoneSides.Add({ SubEdge, Box });
+				}
+			}
+			// How near two ways come, from the points of each to the other but the ends of either at a node of both -- ways of a
+			// network meet at their nodes alone -- and on which side of the first's way the other is there: 1 its left, -1 its
+			// right.
+			const auto Apart = [&Network](const int32 A, const int32 B, double& OutSide)
+			{
+				double Least = TNumericLimits<double>::Max();
+				const TArray<FVector>& Along = Network.SubEdges[A].Points;
+				for (const bool bFromA : { true, false })
+				{
+					const FDreamCitySubEdge& From = Network.SubEdges[bFromA ? A : B];
+					const FDreamCitySubEdge& To = Network.SubEdges[bFromA ? B : A];
+					for (int32 Point = 0; Point < From.Points.Num(); ++Point)
+					{
+						const int32 Node = Point == 0 ? From.StartNode : Point == From.Points.Num() - 1 ? From.EndNode : INDEX_NONE;
+						if (Node != INDEX_NONE && (Node == To.StartNode || Node == To.EndNode))
+						{
+							continue;
+						}
+						const FVector2D Here(From.Points[Point]);
+						const DreamCityGeometry::FPolylineHit Hit = DreamCityGeometry::ClosestOnPolyline(Here, To.Points, false);
+						if (Hit.Distance >= Least || !To.Points.IsValidIndex(Hit.Segment + 1))
+						{
+							continue;
+						}
+						Least = Hit.Distance;
+						const FVector2D There = FMath::Lerp(FVector2D(To.Points[Hit.Segment]), FVector2D(To.Points[Hit.Segment + 1]), Hit.T);
+						// A's way there, and the way from it to B.
+						const int32 Segment = bFromA ? FMath::Min(Point, Along.Num() - 2) : Hit.Segment;
+						const FVector2D Way(Along[Segment + 1] - Along[Segment]);
+						OutSide = FVector2D::CrossProduct(Way, bFromA ? There - Here : Here - There) >= 0.0 ? 1.0 : -1.0;
+					}
+				}
+				return Least;
+			};
+			for (int32 SubEdge = 0; SubEdge < Network.SubEdges.Num(); ++SubEdge)
+			{
+				const FDreamCitySubEdge& Road = Network.SubEdges[SubEdge];
+				const int32* Index = IndexOf.Find(RoadOf(SubEdge));
+				const double Line = StreetLineOf(SubEdge);
+				if (!Index || Road.Layer != 0 || KindOf(SubEdge) != EDreamCityRoadKind::Road || Line <= 0.0)
+				{
+					continue;
+				}
+				FBox2D Box(ForceInit);
+				for (const FVector& Point : Road.Points)
+				{
+					Box += FVector2D(Point);
+				}
+				Box = Box.ExpandBy(Line);
+				double Nearest = Line - 1.0;
+				for (const TPair<int32, FBox2D>& Side : NoneSides)
+				{
+					double Beyond = 0.0;
+					const double Distance = Side.Key != SubEdge && Box.Intersect(Side.Value) ? Apart(SubEdge, Side.Key, Beyond) : Nearest;
+					if (Distance < Nearest)
+					{
+						Nearest = Distance;
+						NoneOpens = FMath::Min(NoneOpens, RoundOf(Regions[*Index]));
+						OnNone.Add(SubEdge, Beyond);
+					}
+				}
+			}
+		}
 		const auto AfterNone = [&IndexOf, Regions, NoneOpens](const FName Region)
 		{
 			const int32* Index = IndexOf.Find(Region);
@@ -550,10 +638,6 @@ namespace DreamCity::Regions
 			const bool bStart = Network.SubEdges[Edge].StartNode == From;
 			return Points.Num() < 2 ? FVector2D::ZeroVector
 				: FVector2D(bStart ? Points[1] - Points[0] : Points[Points.Num() - 2] - Points.Last()).GetSafeNormal();
-		};
-		const auto StreetLineOf = [&Network](const int32 SubEdge)
-		{
-			return Network.SubEdges[SubEdge].Width * 0.5 + Network.SubEdges[SubEdge].Sidewalk;
 		};
 		// How far along a road from a node at one of its ends its street lines are clear of those of the node's other
 		// roads: past where its street line on the side of each meets that one's -- far out in a sharp corner, near the middle
@@ -976,6 +1060,47 @@ namespace DreamCity::Regions
 					}
 				}
 			}
+		}
+
+		// Fence: along a road of a region opening after the ground of no region, its kerb out past the city's edge, the whole of
+		// it on that ground, half a blockade's depth past its street line -- at either end on past the node to where it meets the
+		// one along the road going on there, round a bend away from it: no gap on the outside of the bend.
+		for (const TPair<int32, double>& Each : OnNone)
+		{
+			const FName Region = RoadOf(Each.Key);
+			if (!AfterNone(Region))
+			{
+				continue;
+			}
+			const FDreamCitySubEdge& Way = Network.SubEdges[Each.Key];
+			const double Offset = StreetLineOf(Each.Key) + BlockadeDepth * 0.5;
+			const auto Past = [&](const int32 NodeIndex)
+			{
+				if (!Network.Nodes.IsValidIndex(NodeIndex))
+				{
+					return 0.0;
+				}
+				// Out to the ground of no region from the road there, and from the road going on.
+				const FVector2D U = Leaving(Each.Key, NodeIndex);
+				const FVector2D Forward = Way.StartNode == NodeIndex ? U : -U;
+				const FVector2D Out = FVector2D(-Forward.Y, Forward.X) * Each.Value;
+				for (const FDreamCityNodeLink& Link : Network.Nodes[NodeIndex].Links)
+				{
+					if (Link.SubEdge == Each.Key || !Network.SubEdges.IsValidIndex(Link.SubEdge)
+						|| Network.SubEdges[Link.SubEdge].ParentIndex != Way.ParentIndex)
+					{
+						continue;
+					}
+					const FVector2D V = Leaving(Link.SubEdge, NodeIndex);
+					FVector2D On(-V.Y, V.X);
+					On = FVector2D::DotProduct(On, Out) < 0.0 ? -On : On;
+					const double Meet = 1.0 + FVector2D::DotProduct(Out, On);
+					return Meet > 0.2 ? FMath::Clamp(FVector2D::DotProduct((Out + On) * (Offset / Meet) - Out * Offset, -U), 0.0, Offset) : 0.0;
+				}
+				return 0.0;
+			};
+			FenceAlong(Layout.Blockades, Way, -Past(Way.StartNode), LengthOf(Way.Points) + Past(Way.EndNode), Each.Value * Offset, -Each.Value,
+				NAME_None, Region, int64(1) << 40);
 		}
 
 		// Walkway: where a way on foot off the ground crosses from a region into a later one.
