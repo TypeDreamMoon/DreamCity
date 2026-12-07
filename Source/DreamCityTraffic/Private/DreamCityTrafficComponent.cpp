@@ -3962,8 +3962,8 @@ void UDreamCityTrafficComponent::TendTrips(const TConstArrayView<FDreamCityViewe
 				break;
 			}
 			// Parked near, where it can be -- in a spot no player sees, or one beside its way, sliding in; else on until no one sees
-			// it, and gone.
-			if (!Park(Handle, Place.Location, Viewers) && !ParkVehicle(int32(Number), Place.Location))
+			// it, and gone. Out of the active areas (Agents.md, Active areas) no spot is looked for: on, and gone.
+			if (Vehicle->Every > 1 || (!Park(Handle, Place.Location, Viewers) && !ParkVehicle(int32(Number), Place.Location)))
 			{
 				Sim->ClearGoal(Handle);
 				if (!Brains.Find(int32(Number)))
