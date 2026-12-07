@@ -240,8 +240,11 @@ further one, the nearest first within each budget).
   10 cm short of the edge, and towards the kerb no steeper than 8 degrees for how fast it goes (as at 1 m/s at least), else its front corner meets
   the kerb, cannot be steered off it and, pressed there, is let go of. The one with the way going by a body pulled aside on
   the far side takes the room it does not give over the centre line instead -- as far again as the body is kept from its
-  gutter, 90 cm over the line at most, where an oncoming one is not told to make way for it -- so the room beside is as
-  it was. The body tells the traffic where it got to, and the vehicles behind keep their distance from it. It moves over to
+  gutter, 90 cm over the line at most -- so the room beside is as it was. Not while something comes the other way there,
+  heading against it ahead of it as near as 30 m and as far again as both go in 4 s, beside the centre where it would go:
+  then it goes no further over than its gutter, as a vehicle does, and where the room beside is too little for that the one
+  ahead goes on, slowly, and is followed till the other is by (`FDreamCityVehicleSim::IsOncomingBeside`). Beside it already,
+  it keeps the room it took; the one coming the other way is not told to make way for it. The body tells the traffic where it got to, and the vehicles behind keep their distance from it. It moves over to
   another lane as any vehicle does -- of its own choosing, because its way says, to make way -- once its body is within 60
   cm across of where the traffic draws it, and the traffic eases it over no faster than the body follows: while the body is
   more than 80 cm behind across, the lane change waits for it. Pulling over, it
