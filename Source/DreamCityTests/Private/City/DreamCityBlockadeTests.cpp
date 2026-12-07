@@ -142,6 +142,7 @@ bool FDreamCityBlockadeTest::RunTest(const FString& Parameters)
 	int32 EdgeRoads = 0;
 	double EdgeFenced = 0.0;
 	double ParkFenced = 0.0;
+	double CornerFenced = 0.0;
 	int32 Walkways = 0;
 	TSet<FDreamCityId> Ids;
 	for (const FDreamCityBlockade& Blockade : Layout.Blockades)
@@ -187,10 +188,23 @@ bool FDreamCityBlockadeTest::RunTest(const FString& Parameters)
 			TestEqual(*(What + TEXT(", a road's, is kerb to kerb and its sidewalks")), Blockade.Width, 1800.0f, 1.0f);
 			break;
 		case EDreamCityBlockadeKind::Fence:
-			// Only along the middle avenue, New's side, at its street line.
+			TestTrue(*(What + TEXT(", a fence's, is no longer than a stretch")), Blockade.Width <= DreamCity::Regions::FenceStretch + 1.0);
+			if (FMath::IsNearlyEqual(FMath::Abs(Blockade.Location.Y), StreetLine, 10.0) && Blockade.Location.X > StreetLine)
+			{
+				// Round the corner from the middle avenue, along the cross road's street line on to the road's blockade:
+				// across the park's front where it has no lot's front, and the lots' gaps north of it.
+				const double From = Blockade.Location.X - Blockade.Width * 0.5;
+				const double To = Blockade.Location.X + Blockade.Width * 0.5;
+				TestTrue(*(What + TEXT(", a fence's along the cross road, is between the corner and the road's blockade")),
+					From >= StreetLine - 10.0 && To <= StreetLine + DreamCity::Regions::RoadBlockadeIn + DreamCity::Regions::BlockadeDepth * 0.5 + 10.0);
+				TestTrue(*(What + TEXT(", a fence's along the cross road, faces away from it")),
+					Blockade.Across.Equals(FVector2D(0.0, FMath::Sign(Blockade.Location.Y)), 0.01));
+				CornerFenced += Blockade.Location.Y < 0.0 ? Blockade.Width : 0.0;
+				break;
+			}
+			// Otherwise along the middle avenue, New's side, at its street line.
 			TestTrue(*(What + TEXT(", a fence's, is on the middle avenue's street line, New's side")), FMath::IsNearlyEqual(Blockade.Location.X, StreetLine, 10.0));
 			TestTrue(*(What + TEXT(", a fence's, faces east")), Blockade.Across.Equals(FVector2D(1.0, 0.0), 0.01));
-			TestTrue(*(What + TEXT(", a fence's, is no longer than a stretch")), Blockade.Width <= DreamCity::Regions::FenceStretch + 1.0);
 			if (Blockade.Location.Y > ParkBox.Min.Y && Blockade.Location.Y < ParkBox.Max.Y)
 			{
 				ParkFenced += Blockade.Width;
@@ -212,6 +226,8 @@ bool FDreamCityBlockadeTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("one road turns off into New"), Roads, 1);
 	TestTrue(FString::Printf(TEXT("the park's front is fenced all along (%.0f)"), ParkFenced), ParkFenced > 10000.0);
+	TestEqual(TEXT("the park fenced round the corner along the cross road, from the middle avenue's street line on to the road's blockade"),
+		CornerFenced, DreamCity::Regions::RoadBlockadeIn + DreamCity::Regions::BlockadeDepth * 0.5, 10.0);
 	TestEqual(TEXT("from past the edge: the right avenue at both ends and the cross road at its east end"), EdgeRoads, 3);
 	TestTrue(FString::Printf(TEXT("from past the edge: New's edge fenced all along but the roads (%.0f)"), EdgeFenced), FMath::IsNearlyEqual(EdgeFenced, 82800.0, 300.0));
 	TestEqual(TEXT("the walkway crosses into New once"), Walkways, 1);

@@ -482,6 +482,8 @@ namespace DreamCity::Regions
 		// Road: at each junction, across each road of a region opening later than the earliest of its roads there, or than
 		// the ground of no region where the junction is on it; and so across a bank, the promenade along a shore, as the
 		// block beside it is.
+		// Of each road stopped up at a junction, how far along it from there.
+		TMap<TPair<int32, int32>, double> Stops;
 		for (int32 NodeIndex = 0; NodeIndex < Network.Nodes.Num(); ++NodeIndex)
 		{
 			const FDreamCityNode& Node = Network.Nodes[NodeIndex];
@@ -555,6 +557,7 @@ namespace DreamCity::Regions
 				// Past the earlier roads' street lines, and where it meets one aslant, past where its own cross theirs: kerb to
 				// kerb all of it beyond the junction.
 				const double Stopped = FMath::Min(FMath::Max(bAfterFirst ? Reach : NoneReach, StreetLineAt(NodeIndex, Link.SubEdge)) + RoadBlockadeIn, Length * 0.5);
+				Stops.Add({ NodeIndex, Link.SubEdge }, Stopped);
 				const FVector Location = PointAlong(Road.Points, Stopped, !Link.bLeaves, Away);
 				Add(Layout.Blockades, EDreamCityBlockadeKind::Road, Road.Id, bAfterFirst ? First : NAME_None, Region, Link.bLeaves ? 0 : 1, Location, Away,
 					Road.Width + 2.0 * Road.Sidewalk);
@@ -711,24 +714,73 @@ namespace DreamCity::Regions
 				const FCorner AtEnd = CornerAt(Side, /*bAtEnd*/ true);
 				const double Start = FMath::Min(AtStart.Along, Length * 0.5);
 				const double End = FMath::Max(Length - AtEnd.Along, Start);
-				// Where the next side runs on straight from it, along a road whose street line is nearer the block's middle,
-				// fenced too, the step between the two street lines.
+				// Where the next side is along a road stopped up at the corner, on along its street line to the blockade across
+				// it, in the gaps the fronts of the block's lots along it leave, open ground's no front: whatever is beside it,
+				// the block's lots, kept from the earlier road.
+				for (const FCorner* Corner : { &AtStart, &AtEnd })
+				{
+					const int32 NodeIndex = Corner == &AtStart ? Way.StartNode : Way.EndNode;
+					const double* Stop = Network.SubEdges.IsValidIndex(Corner->Next) ? Stops.Find({ NodeIndex, Corner->Next }) : nullptr;
+					if (!Stop)
+					{
+						continue;
+					}
+					const FDreamCitySubEdge& Next = Network.SubEdges[Corner->Next];
+					const double NextLine = StreetLineOf(Corner->Next);
+					const bool bFromEnd = Next.EndNode == NodeIndex && Next.StartNode != NodeIndex;
+					const double NextLength = LengthOf(Next.Points);
+					const double To = *Stop + BlockadeDepth * 0.5;
+					TArray<FStretch> NextFronts;
+					TArray<FStretch> NextOpen;
+					FrontsAlong(Lots, Next, NextLine, NextFronts, NextOpen);
+					// Its fronts as stretches from the corner's node.
+					for (FStretch& Front : NextFronts)
+					{
+						Front = bFromEnd ? FStretch{ NextLength - Front.To, NextLength - Front.From, Front.Lot } : Front;
+					}
+					NextFronts.Sort([](const FStretch& A, const FStretch& B) { return A.From < B.From; });
+					const auto AlongNext = [&](const double From, const double Until)
+					{
+						FVector2D Away;
+						const FVector OnRoad = PointAlong(Next.Points, (From + Until) * 0.5, bFromEnd, Away);
+						const FVector2D Out = FVector2D::DotProduct(FVector2D(-Away.Y, Away.X), Corner->Out) >= 0.0 ? FVector2D(-Away.Y, Away.X) : FVector2D(Away.Y, -Away.X);
+						const int64 Which = int64(GetTypeHash(Way.Id)) + (Corner == &AtStart ? 0 : 1) + FMath::RoundToInt64(From / 100.0) * 2;
+						Add(Layout.Blockades, EDreamCityBlockadeKind::Fence, Next.Id, Road, Block.Region, Which, FVector(FVector2D(OnRoad) - Out * NextLine, OnRoad.Z), -Out,
+							Until - From);
+					};
+					double Reached = Corner->NextAlong;
+					for (const FStretch& Front : NextFronts)
+					{
+						if (FMath::Min(Front.From, To) - Reached >= LeastGap)
+						{
+							AlongNext(Reached, FMath::Min(Front.From, To));
+						}
+						Reached = FMath::Max(Reached, Front.To);
+					}
+					if (To - Reached >= LeastGap)
+					{
+						AlongNext(Reached, To);
+					}
+				}
+				// Where the next side runs on straight from it, along a road fenced too whose street line is nearer the block's
+				// middle, or one stopped up at the corner, the step between the two street lines.
 				for (const FCorner* Corner : { &AtStart, &AtEnd })
 				{
 					if (!Corner->bStraight || !Network.SubEdges.IsValidIndex(Corner->Next))
 					{
 						continue;
 					}
+					const int32 NodeIndex = Corner == &AtStart ? Way.StartNode : Way.EndNode;
 					const double NextLine = StreetLineOf(Corner->Next);
 					const FName NextRoad = RoadOf(Corner->Next);
-					if (StreetLine - NextLine >= LeastGap && !NextRoad.IsNone() && Earlier(NextRoad, Block.Region))
+					const bool bNextFenced = !NextRoad.IsNone() && Earlier(NextRoad, Block.Region);
+					if ((bNextFenced && StreetLine - NextLine >= LeastGap) || (Stops.Contains({ NodeIndex, Corner->Next }) && FMath::Abs(StreetLine - NextLine) >= LeastGap))
 					{
-						const int32 NodeIndex = Corner == &AtStart ? Way.StartNode : Way.EndNode;
 						const FVector2D In = -Corner->Out;
 						const FVector2D Across = Leaving(Side.SubEdge, NodeIndex);
 						const FVector2D At = FVector2D(Network.Nodes[NodeIndex].Position) + In * ((StreetLine + NextLine) * 0.5);
 						Add(Layout.Blockades, EDreamCityBlockadeKind::Fence, Way.Id, Road, Block.Region, Corner == &AtStart ? -1 : -2,
-							FVector(At, Network.Nodes[NodeIndex].Position.Z), Across, StreetLine - NextLine + BlockadeDepth);
+							FVector(At, Network.Nodes[NodeIndex].Position.Z), Across, FMath::Abs(StreetLine - NextLine) + BlockadeDepth);
 					}
 				}
 				TArray<FStretch> Fronts;
