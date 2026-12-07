@@ -381,7 +381,8 @@ public:
 
 	/** Told as a piece of a city stands other than it did, the box it stood in before and the box it stands in now -- either
 	 *  empty where it stood or stands nowhere: what the navigation is made again round. Not a door's: its opening and lock are
-	 *  told by OnDoorAccessChanged. */
+	 *  told by OnDoorAccessChanged. Blocks taken back or put back as baked are told once as all their pieces are set: each
+	 *  place where pieces changed as one box, Before, After empty. */
 	TMulticastDelegate<void(const UDreamCityData& City, const FBox& Before, const FBox& After)> OnAreaChanged;
 
 	/**
@@ -785,6 +786,20 @@ private:
 	/** The pieces moved of every city told to the world's agents as what stands in the way (UDreamCityAgentsSubsystem::
 	 *  SetBlockers): each as the box of its mesh where it lies, and the mesh. */
 	void TellBlockers();
+
+	/**
+	 * Many pieces set at once -- blocks taken back or put back as baked: while held, where pieces stand changed and what stands
+	 * in the way are gathered rather than told; as the last hold is let go, told once -- the boxes that overlap, or come within
+	 * HeldAreaGap of each other, as one (OnAreaChanged) -- so that the navigation is made again round each place once and not
+	 * once for each piece there.
+	 */
+	void HoldTelling();
+	void LetGoTelling();
+	void TellAreaChanged(const UDreamCityData& City, const FBox& Before, const FBox& After);
+	static constexpr double HeldAreaGap = 200.0;
+	int32 TellingHeld = 0;
+	bool bBlockersOwed = false;
+	TMap<TObjectKey<UDreamCityData>, TArray<FBox>> HeldAreas;
 
 	/** An item's own lights (its Links that are lights) put off at the city's night, or on again; whether it has any. */
 	bool SetLightsOff(const UDreamCityData& City, int32 Item, bool bOff);

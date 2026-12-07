@@ -260,6 +260,9 @@ FDreamCityBlockSnapshot UDreamCityInteractionSubsystem::CaptureBlocks(const UDre
 FDreamCityBlockRestoreReport UDreamCityInteractionSubsystem::RestoreBlocks(const UDreamCityData& City, const FDreamCityBlockSnapshot& Snapshot)
 {
 	check(IsInGameThread());
+	// The navigation made again round where its pieces changed once, as all are set.
+	HoldTelling();
+	ON_SCOPE_EXIT { LetGoTelling(); };
 	FDreamCityBlockRestoreReport Report;
 	// Its blocks as the city has them now: by identity, else found again by their prints.
 	TMap<FDreamCityId, int32> EntryOf;
@@ -368,6 +371,8 @@ FDreamCityBlockRestoreReport UDreamCityInteractionSubsystem::RestoreBlocks(const
 int32 UDreamCityInteractionSubsystem::ResetBlocks(const UDreamCityData& City, const TConstArrayView<FDreamCityId> Blocks)
 {
 	check(IsInGameThread());
+	HoldTelling();
+	ON_SCOPE_EXIT { LetGoTelling(); };
 	const TSet<FDreamCityId> Scope(Blocks);
 	TArray<FDreamCityId> Changed;
 	ChangedOfBlocks(City, Blocks.IsEmpty() ? nullptr : &Scope, Changed);

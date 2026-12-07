@@ -340,7 +340,8 @@ snapshot as it was taken, all in that frame, its pieces that stand otherwise and
 block left as it is. Or it puts some blocks back as baked, `ResetBlocks(City, Blocks)`. Each piece is of the block it was
 baked in, by where it was baked: a bench on a road's sidewalk of the block on that side of the road, and one knocked into
 the next block of its own still. Blocks given none, every block's and what stands on none; `NumChangedIn` counts a block's
-changed.
+changed. Where pieces changed is told once as all are set, each place one box (`OnAreaChanged`), and what stands in the way
+once: the navigation is made again round each place once, not once for each piece there.
 
 A snapshot (`FDreamCityBlockSnapshot`) keeps what a save keeps of each piece that stands other than baked -- knocked over,
 broken, bent, moved, a door open, a game's flags; one going where it is now, one carried put down where it is, taken from
@@ -365,7 +366,7 @@ A blueprint asks the same of a city (`UDreamCityBlocksLibrary`: `BlockAt`, `Bloc
 `RegionOfBlock`) and takes, puts back and resets blocks through the city's interaction component (`CaptureBlocks`,
 `RestoreBlocks`, `ResetBlocks`, `NumChangedIn`), each block named by its identity as text. A name that is no block's is said
 (`DCI1026`) and left out; of names none of which is a block's, nothing is taken or reset -- not the whole city, as none named
-is.
+is. How long taking back 200 pieces takes is timed by `CityPerf.Interact.Blocks`.
 
 ## A story's pieces
 

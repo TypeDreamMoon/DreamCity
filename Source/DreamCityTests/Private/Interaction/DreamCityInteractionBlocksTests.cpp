@@ -611,4 +611,119 @@ bool FDreamCityBlocksBlueprintTest::RunTest(const FString& Parameters)
 }
 }
 
+namespace DreamCityInteractionBlocksTests
+{
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBlocksTimingTest, "CityPerf.Interact.Blocks.RestoringTwoHundredPiecesTakesAMillisecond",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBlocksTimingTest::RunTest(const FString& Parameters)
+{
+	constexpr int32 Wanted = 200;
+	constexpr int32 Rounds = 15;
+	constexpr double BudgetMs = 1.0;
+	// The test town's sidewalks dressed closer, for as many pieces.
+	const FString Closer = FString(DreamCityTests::Interaction::Profiles).Replace(TEXT("Gap(Size = 6m, Scalable)"), TEXT("Gap(Size = 1m, Scalable)"));
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this, /*bBoxes*/ true, *Closer));
+	if (!Data)
+	{
+		return false;
+	}
+	FTown Town(*Data);
+	if (!TestNotNull(TEXT("the world's interaction"), Town.Interaction))
+	{
+		return false;
+	}
+	UDreamCityInteractionSubsystem& Interaction = *Town.Interaction;
+	const FDreamCityInteractionData& Used = Data->Interaction;
+
+	// Up to 200 pieces of the town's blocks, those of a slot, block by block; every other one knocked over, the rest broken.
+	const TMap<FDreamCityId, TArray<int32>> By = Town.ItemsByBlock(*Data);
+	TArray<FDreamCityId> Blocks;
+	By.GetKeys(Blocks);
+	Blocks.Sort();
+	TArray<int32> Chosen;
+	TArray<FDreamCityId> Taken;
+	for (const FDreamCityId& Block : Blocks)
+	{
+		const int32 Before = Chosen.Num();
+		for (const int32 Item : By[Block])
+		{
+			if (Chosen.Num() < Wanted && !Used.Templates[Used.Items.Templates[Item]].Slot.IsNone())
+			{
+				Chosen.Add(Item);
+			}
+		}
+		if (Chosen.Num() > Before)
+		{
+			Taken.Add(Block);
+		}
+	}
+	if (Chosen.Num() < Wanted)
+	{
+		AddWarning(FString::Printf(TEXT("the town has %d pieces of a slot in its blocks, not %d: timed with those"), Chosen.Num(), Wanted));
+	}
+	const auto Mess = [&](const double Aside)
+	{
+		for (int32 Each = 0; Each < Chosen.Num(); ++Each)
+		{
+			Interaction.SetPieceState(*Data, Used.Items.Pieces[Chosen[Each]], Each % 2 == 0 ? Knocked(*Data, Chosen[Each], Aside) : Broken());
+		}
+	};
+	Mess(50.0);
+
+	double Started = FPlatformTime::Seconds();
+	const FDreamCityBlockSnapshot Snapshot = Interaction.CaptureBlocks(*Data, Taken);
+	const double CaptureMs = (FPlatformTime::Seconds() - Started) * 1000.0;
+	TestEqual(TEXT("every chosen piece in the snapshot"), Snapshot.Pieces.Num(), Chosen.Num());
+
+	// Taken back over the town as baked, and over the same pieces changed otherwise; and put back as baked.
+	TArray<double> FromBaked;
+	TArray<double> FromChanged;
+	TArray<double> Reset;
+	int32 Set = 0;
+	for (int32 Round = 0; Round < Rounds; ++Round)
+	{
+		Interaction.RestoreAll();
+		Started = FPlatformTime::Seconds();
+		Set = Interaction.RestoreBlocks(*Data, Snapshot).Direct;
+		FromBaked.Add((FPlatformTime::Seconds() - Started) * 1000.0);
+
+		Mess(120.0);
+		Started = FPlatformTime::Seconds();
+		Interaction.RestoreBlocks(*Data, Snapshot);
+		FromChanged.Add((FPlatformTime::Seconds() - Started) * 1000.0);
+
+		Started = FPlatformTime::Seconds();
+		Interaction.ResetBlocks(*Data, Taken);
+		Reset.Add((FPlatformTime::Seconds() - Started) * 1000.0);
+	}
+	TestEqual(TEXT("every chosen piece set"), Set, Chosen.Num());
+
+	const auto Median = [](TArray<double> Times)
+	{
+		Times.Sort();
+		return Times.IsEmpty() ? 0.0 : Times[Times.Num() / 2];
+	};
+	const auto Worst = [](const TArray<double>& Times)
+	{
+		double Most = 0.0;
+		for (const double Time : Times)
+		{
+			Most = FMath::Max(Most, Time);
+		}
+		return Most;
+	};
+	AddInfo(FString::Printf(TEXT("%d pieces in %d blocks, %d rounds; ms, median / worst"), Chosen.Num(), Taken.Num(), Rounds));
+	AddInfo(FString::Printf(TEXT("capture: %.3f"), CaptureMs));
+	AddInfo(FString::Printf(TEXT("restore over the town as baked: %.3f / %.3f"), Median(FromBaked), Worst(FromBaked)));
+	AddInfo(FString::Printf(TEXT("restore over the pieces changed otherwise: %.3f / %.3f"), Median(FromChanged), Worst(FromChanged)));
+	AddInfo(FString::Printf(TEXT("reset as baked: %.3f / %.3f"), Median(Reset), Worst(Reset)));
+	if (Median(FromBaked) > BudgetMs || Median(FromChanged) > BudgetMs)
+	{
+		AddWarning(FString::Printf(TEXT("restoring %d pieces takes over %.1f ms"), Chosen.Num(), BudgetMs));
+	}
+	return true;
+}
+}
+
 #endif
