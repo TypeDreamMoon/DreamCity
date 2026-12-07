@@ -102,6 +102,22 @@ namespace DreamCityBlockadeTests
     region New { Where = block.area > 0m2; Opens = 2; }
 }
 )DCT");
+
+	/** Two avenues north to south, the middle one bending to the west at its middle, Old's: Old the blocks west of it, with
+	 *  lots; New the one east of it, round the outside of the bend, with none. */
+	const TCHAR* const BentTown = TEXT(R"DCT(city Bent(Seed = 7)
+{
+    Boundary = rect(Size = (600m, 300m), Center = (0m, 0m));
+    network {
+        Left   = line((-150m, -160m), (-150m, 160m), Class = Avenue);
+        Middle = line((0m, -160m), (0m, 0m), (-40m, 160m), Class = Avenue);
+        class Avenue { Width = 12m; Sidewalk = 3m; Lanes = (1, 1); Crossing = 3m; }
+    }
+    district West { Where = block.x < -20m; Fill = none; Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m); Use = Shop; }
+    region Old { Where = block.x < -20m; Opens = 1; }
+    region New { Where = block.area > 0m2; Opens = 2; }
+}
+)DCT");
 }
 
 namespace DreamCityBlockadeTests
@@ -391,6 +407,60 @@ bool FDreamCitySkewBlockadeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("the middle avenue fenced, south of the junction, up to where its street line meets the one aslant's"), SouthTo, -Wide, 20.0);
 	TestEqual(TEXT("north of it, on to the town's edge"), NorthFenced, 15000.0 - Narrow, 50.0);
 	TestEqual(TEXT("south of it, on to the town's edge"), SouthFenced, 15000.0 - Wide, 50.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBentBlockadeTest, "DreamCity.Regions.Blockades.AFenceRoundTheOutsideOfABendLeavesNoGap",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBentBlockadeTest::RunTest(const FString& Parameters)
+{
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts.Add(TEXT("Cities/Bent.dct"), BentTown);
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Bent.dct"), DreamCityTests::SmallSources(Files));
+	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+	{
+		if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+		{
+			AddError(Diagnostic.ToString());
+		}
+	}
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	// The fence along the middle avenue, New's side: the ends of its pieces.
+	TArray<FVector2D> Ends;
+	for (const FDreamCityBlockade& Blockade : Built.Layout.Blockades)
+	{
+		if (Blockade.Kind == EDreamCityBlockadeKind::Fence && Blockade.Inside == TEXT("Old"))
+		{
+			const FVector2D Along(-Blockade.Across.Y, Blockade.Across.X);
+			Ends.Add(FVector2D(Blockade.Location) - Along * (Blockade.Width * 0.5));
+			Ends.Add(FVector2D(Blockade.Location) + Along * (Blockade.Width * 0.5));
+		}
+	}
+	// Where the two lines of its street line meet round the bend: east of the avenue going north, and of it going on
+	// north-west from the bend.
+	const FVector2D South(1.0, 0.0);
+	const FVector2D North = FVector2D(160.0, 40.0).GetSafeNormal();
+	const FVector2D Bend = (South + North) * (StreetLine / (1.0 + FVector2D::DotProduct(South, North)));
+	int32 AtBend = 0;
+	int32 Loose = 0;
+	for (int32 Index = 0; Index < Ends.Num(); ++Index)
+	{
+		AtBend += FVector2D::Distance(Ends[Index], Bend) < 5.0 ? 1 : 0;
+		bool bMet = false;
+		for (int32 Other = 0; Other < Ends.Num() && !bMet; ++Other)
+		{
+			bMet = Other != Index && (Other / 2 != Index / 2) && FVector2D::Distance(Ends[Index], Ends[Other]) < 5.0;
+		}
+		Loose += bMet ? 0 : 1;
+	}
+	TestTrue(FString::Printf(TEXT("the fence along the middle avenue, in pieces (%d)"), Ends.Num() / 2), Ends.Num() >= 4);
+	TestEqual(FString::Printf(TEXT("two of its pieces meet where its street lines do round the bend (%s)"), *Bend.ToString()), AtBend, 2);
+	TestEqual(TEXT("each of its pieces meets the next: no ends loose but at the town's edge"), Loose, 2);
 	return true;
 }
 

@@ -164,7 +164,8 @@ namespace DreamCity::Regions
 	 *   lots' fronts along it leave; where the next side runs on straight along a road fenced too with its street line
 	 *   nearer the block, or one stopped up there, the step between the two closed -- and across the whole front of a lot
 	 *   of open ground there (a park, a plaza, a square); and along the whole of a block's side on the ground of no region
-	 *   opening before it, half BlockadeDepth past the far street line; each in pieces of at most FenceStretch;
+	 *   opening before it, half BlockadeDepth past the far street line; each in straight pieces of at most
+	 *   FenceStretch, two round a bend in the way meeting where the lines either side of it do;
 	 * - Walkway: where a way on foot off the ground -- of a class on foot, its Layer not 0 -- crosses from a region into one
 	 *   opening later, looked at every WalkwayStep: a point over a road is the road's region, any other the region its
 	 *   outline holds it in.

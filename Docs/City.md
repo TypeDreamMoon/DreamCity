@@ -267,7 +267,8 @@ region Restricted  { Outline = polygon((400m, 900m), (700m, 900m), (700m, 1200m)
     side runs on straight along a road fenced or stopped up there, its street line nearer the block or farther from it,
     the step between the two closed -- and across the whole front of a lot of open ground (a park, a plaza, a square);
     and along the whole of a block's side on the ground of no region opening before it, half a metre past the far street
-    line, on the ground beyond whatever stands along the edge. Each is at most 20 m long; a longer stretch takes several.
+    line, on the ground beyond whatever stands along the edge. Each is straight and at most 20 m long; a longer stretch
+    takes several, and round a bend in the road two meet where the lines of its street line either side of it do.
   - `Walkway`: where a way on foot off the ground (a class with `Foot = true`, its `Level` not 0) crosses into a later
     region, looked at every metre; a point over a road is the road's region.
   - `Gate`: a station's, `Way` the station, `Outside` none -- a station shut is the game's to say, by its identity. One to

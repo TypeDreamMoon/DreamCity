@@ -89,6 +89,107 @@ namespace DreamCityRegionsPrivate
 		return Blockade;
 	}
 
+	/** A straight run of a polyline's line offset to one side, from A to B, and the left of the polyline's way there. */
+	struct FOffsetRun
+	{
+		FVector A;
+		FVector B;
+		FVector2D Left;
+	};
+
+	/** A polyline's line Offset to the left of its points' way, from From to To along it -- before its start or past its end
+	 *  on along its first or last segment -- as straight runs, one along each segment it passes, each meeting the next
+	 *  where their lines do: round a bend, no gap on its outside and no overlap on its inside. */
+	void OffsetRuns(const TArray<FVector>& Points, const double From, const double To, const double Offset, TArray<FOffsetRun>& OutRuns)
+	{
+		TArray<FVector, TInlineAllocator<16>> Kept;
+		for (const FVector& Point : Points)
+		{
+			if (Kept.IsEmpty() || FVector2D::Distance(FVector2D(Kept.Last()), FVector2D(Point)) > 1.0)
+			{
+				Kept.Add(Point);
+			}
+		}
+		const int32 Segments = Kept.Num() - 1;
+		if (Segments < 1 || To <= From)
+		{
+			return;
+		}
+		TArray<FVector2D, TInlineAllocator<16>> Ways;
+		TArray<FVector2D, TInlineAllocator<16>> Lefts;
+		TArray<double, TInlineAllocator<16>> Starts;
+		double Run = 0.0;
+		for (int32 Segment = 0; Segment < Segments; ++Segment)
+		{
+			const FVector2D Way(Kept[Segment + 1] - Kept[Segment]);
+			Starts.Add(Run);
+			Run += Way.Size();
+			Ways.Add(Way.GetSafeNormal());
+			Lefts.Add(FVector2D(-Ways.Last().Y, Ways.Last().X));
+		}
+		Starts.Add(Run);
+		// Where the offset lines of the segments either side of a point meet; turning nearly back on itself, none: the
+		// segment's own line there.
+		const auto Joint = [&Kept, &Lefts, Segments, Offset](const int32 Point, const int32 Segment)
+		{
+			if (Point > 0 && Point < Segments)
+			{
+				const double Meet = 1.0 + FVector2D::DotProduct(Lefts[Point - 1], Lefts[Point]);
+				if (Meet > 0.2)
+				{
+					return FVector2D(Kept[Point]) + (Lefts[Point - 1] + Lefts[Point]) * (Offset / Meet);
+				}
+			}
+			return FVector2D(Kept[Point]) + Lefts[Segment] * Offset;
+		};
+		for (int32 Segment = 0; Segment < Segments; ++Segment)
+		{
+			const double Low = Segment == 0 ? From : FMath::Max(From, Starts[Segment]);
+			const double High = Segment + 1 == Segments ? To : FMath::Min(To, Starts[Segment + 1]);
+			if (High <= Low)
+			{
+				continue;
+			}
+			const double Long = Starts[Segment + 1] - Starts[Segment];
+			const auto On = [&](const double Along)
+			{
+				return FVector2D(Kept[Segment]) + Ways[Segment] * (Along - Starts[Segment]) + Lefts[Segment] * Offset;
+			};
+			const FVector2D A = Segment > 0 && Low <= Starts[Segment] ? Joint(Segment, Segment) : On(Low);
+			const FVector2D B = Segment + 1 < Segments && High >= Starts[Segment + 1] ? Joint(Segment + 1, Segment) : On(High);
+			// Turned back on itself, shorter than a centimetre: none.
+			if (FVector2D::DotProduct(B - A, Ways[Segment]) <= 1.0)
+			{
+				continue;
+			}
+			const auto ZAt = [&](const double Along)
+			{
+				return FMath::Lerp(Kept[Segment].Z, Kept[Segment + 1].Z, Long > 0.0 ? FMath::Clamp((Along - Starts[Segment]) / Long, 0.0, 1.0) : 0.0);
+			};
+			OutRuns.Add({ FVector(A, ZAt(Low)), FVector(B, ZAt(High)), Lefts[Segment] });
+		}
+	}
+
+	/** A fence along a way's line Offset to the left of its points' way, from From to To along it, as OffsetRuns lays it, in
+	 *  pieces of at most FenceStretch, each facing Facing times the left there; Which the first's, the rest's on from it. */
+	void FenceAlong(TArray<FDreamCityBlockade>& Out, const FDreamCitySubEdge& Way, const double From, const double To, const double Offset,
+		const double Facing, const FName Inside, const FName Outside, const int64 Which)
+	{
+		TArray<FOffsetRun> Runs;
+		OffsetRuns(Way.Points, From, To, Offset, Runs);
+		int64 Count = 0;
+		for (const FOffsetRun& Run : Runs)
+		{
+			const double Length = FVector2D::Distance(FVector2D(Run.A), FVector2D(Run.B));
+			const int32 Pieces = FMath::Max(1, FMath::CeilToInt32(Length / DreamCity::Regions::FenceStretch));
+			for (int32 Piece = 0; Piece < Pieces; ++Piece)
+			{
+				Add(Out, EDreamCityBlockadeKind::Fence, Way.Id, Inside, Outside, Which + Count++, FMath::Lerp(Run.A, Run.B, (Piece + 0.5) / Pieces),
+					Run.Left * Facing, Length / Pieces);
+			}
+		}
+	}
+
 	/** Of the water's edges, the point nearest Point, and how far it is; none nearer than Within, Within. */
 	double ToWater(const TConstArrayView<FDreamCityArea> Water, const FVector2D& Point, const double Within, FVector2D& OutEdge)
 	{
@@ -671,32 +772,17 @@ namespace DreamCity::Regions
 				const FDreamCitySubEdge& Way = Network.SubEdges[Side.SubEdge];
 				const double StreetLine = StreetLineOf(Side.SubEdge);
 				const double Length = LengthOf(Way.Points);
-				const FVector2D Into = [&Way, &Side]()
-				{
-					const FVector2D Along = FVector2D(Way.Points.Last() - Way.Points[0]).GetSafeNormal();
-					const FVector2D Right(-Along.Y, Along.X);
-					return Side.bRight ? Right : -Right;
-				}();
-				// A fence from From to To along the road, in pieces of at most FenceStretch: on the block's street line, or
-				// half a blockade's depth past the far one, on the ground beyond whatever stands along the edge.
+				// The block's side of the road: to the left of its points' way, or to their right.
+				const double Facing = Side.bRight ? 1.0 : -1.0;
+				// A fence from From to To along the road, facing the block: on the block's street line, or half a blockade's
+				// depth past the far one, on the ground beyond whatever stands along the edge.
 				const auto FenceAt = [&](const double From, const double To, const FDreamCityLot* Before, const FDreamCityLot* After)
 				{
-					const int32 Pieces = FMath::Max(1, FMath::CeilToInt32((To - From) / FenceStretch));
-					for (int32 Piece = 0; Piece < Pieces; ++Piece)
-					{
-						const double PieceFrom = From + (To - From) * Piece / Pieces;
-						const double PieceTo = From + (To - From) * (Piece + 1) / Pieces;
-						FVector2D Away;
-						const FVector OnRoad = PointAlong(Way.Points, (PieceFrom + PieceTo) * 0.5, false, Away);
-						const FVector2D Right(-Away.Y, Away.X);
-						const FVector2D Out = Side.bRight ? Right : -Right;
-						const FVector Location(FVector2D(OnRoad) + Out * (bOnNone ? -(StreetLine + BlockadeDepth * 0.5) : StreetLine), OnRoad.Z);
-						// The lots either side of it and where along the road it starts, to the metre: one of its own.
-						const int64 Which = (int64(GetTypeHash(Before ? Before->Id : FDreamCityId())) ^ (int64(GetTypeHash(After ? After->Id : FDreamCityId())) << 32))
-							+ FMath::RoundToInt64(PieceFrom / 100.0);
-						Add(Layout.Blockades, EDreamCityBlockadeKind::Fence, Way.Id, bOnNone ? NAME_None : Road, Block.Region, Which, Location, Out.IsNearlyZero() ? Into : Out,
-							PieceTo - PieceFrom);
-					}
+					// The lots either side of it and where along the road it starts, to the metre, and which piece: one of its own.
+					const int64 Which = (int64(GetTypeHash(Before ? Before->Id : FDreamCityId())) ^ (int64(GetTypeHash(After ? After->Id : FDreamCityId())) << 32))
+						+ FMath::RoundToInt64(From / 100.0) * 4096;
+					FenceAlong(Layout.Blockades, Way, From, To, Facing * (bOnNone ? -(StreetLine + BlockadeDepth * 0.5) : StreetLine), Facing,
+						bOnNone ? NAME_None : Road, Block.Region, Which);
 				};
 				if (bOnNone)
 				{
@@ -739,14 +825,14 @@ namespace DreamCity::Regions
 						Front = bFromEnd ? FStretch{ NextLength - Front.To, NextLength - Front.From, Front.Lot } : Front;
 					}
 					NextFronts.Sort([](const FStretch& A, const FStretch& B) { return A.From < B.From; });
+					// The block's side of it: to the left of its points' way there, or to their right.
+					const FVector2D NearWay = Leaving(Corner->Next, NodeIndex) * (bFromEnd ? -1.0 : 1.0);
+					const double NextFacing = FVector2D::DotProduct(FVector2D(-NearWay.Y, NearWay.X), Corner->Out) > 0.0 ? -1.0 : 1.0;
 					const auto AlongNext = [&](const double From, const double Until)
 					{
-						FVector2D Away;
-						const FVector OnRoad = PointAlong(Next.Points, (From + Until) * 0.5, bFromEnd, Away);
-						const FVector2D Out = FVector2D::DotProduct(FVector2D(-Away.Y, Away.X), Corner->Out) >= 0.0 ? FVector2D(-Away.Y, Away.X) : FVector2D(Away.Y, -Away.X);
-						const int64 Which = int64(GetTypeHash(Way.Id)) + (Corner == &AtStart ? 0 : 1) + FMath::RoundToInt64(From / 100.0) * 2;
-						Add(Layout.Blockades, EDreamCityBlockadeKind::Fence, Next.Id, Road, Block.Region, Which, FVector(FVector2D(OnRoad) - Out * NextLine, OnRoad.Z), -Out,
-							Until - From);
+						const int64 Which = int64(GetTypeHash(Way.Id)) + (FMath::RoundToInt64(From / 100.0) * 2 + (Corner == &AtStart ? 0 : 1)) * 4096;
+						FenceAlong(Layout.Blockades, Next, bFromEnd ? NextLength - Until : From, bFromEnd ? NextLength - From : Until, NextFacing * NextLine, NextFacing,
+							Road, Block.Region, Which);
 					};
 					double Reached = Corner->NextAlong;
 					for (const FStretch& Front : NextFronts)
