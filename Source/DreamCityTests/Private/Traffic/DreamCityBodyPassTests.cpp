@@ -3,7 +3,8 @@
 // Making way where the bodies are (Traffic.md, Making way; Near the players): one with the way behind a car, both with bodies in
 // the physics scene near a player, played here by the test -- each goes at the speed the traffic asks of it, and over towards
 // the side the traffic draws it at only as it drives on, as a body steered does. The one with the way goes by only once the
-// bodies are apart, never pushing the car along; the car told to stop keeps going aside, slowly, till its body is over; a car
+// bodies are apart, never pushing the car along; the car pulls aside short of its lane's edge, off the gutter, and is told to
+// stop only once the body of the one with the way is over too; the car told to stop keeps going aside, slowly, till its body is over; a car
 // whose body cannot go over is not gone by, and the one with the way, standing behind it, is made way for no more after ten
 // seconds. Without bodies, as it was. On a straight road of one lane each way, no junction, line, light or crossing on it.
 
@@ -143,10 +144,13 @@ namespace DreamCityBodyPassTests
 		uint32 Digest = 0;
 	};
 
-	/** As far over as the lane has room for one Width wide, cm. */
+	/** How far short of its lane's edge a body pulled aside is kept, off the gutter, cm -- as the traffic's own. */
+	constexpr double KerbClear = 10.0;
+
+	/** As far over as a body Width wide pulls aside: its lane's edge, KerbClear short of it, cm. */
 	double MostOf(const double Width)
 	{
-		return LaneWidth * 0.5 - Width * 0.5 + Overhang;
+		return LaneWidth * 0.5 - Width * 0.5 - KerbClear;
 	}
 
 	FRun Run(FAutomationTestBase& Test, const FDreamCityTraffic& Straight, const FCase& Case)
