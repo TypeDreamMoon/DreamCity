@@ -76,6 +76,10 @@ namespace DreamCityVehicleSimPrivate
 	 *  goes for: a body standing still goes over no further. As long as one let go of waits to be taken back (RejoinTime). */
 	constexpr double BodyStandWait = 3.0;
 
+	/** Room spare past the room to pass, cm, that lets one with the way go by one with a body, or as one: each body a half of
+	 *  it over from where it goes for, at most. With less, the bodies never have the room to pass between them. */
+	constexpr double BodySpareLeast = 5.0;
+
 	/** Slower than this, cm/s, one close behind a vehicle waiting to go back into its lane is waiting on it: it goes ahead. */
 	constexpr double CreepingSpeed = 150.0;
 
@@ -110,9 +114,10 @@ namespace DreamCityVehicleSimPrivate
 	/** How far ahead in time the speed a body is told to go is, s. */
 	constexpr double CommandAhead = 1.0;
 
-	/** A place to keep clear: what is ahead past it slower than this stands, for one waiting short of it, cm/s; one waits this
-	 *  far short of it, cm; and the place that begins where a track does begins no further along it than this, cm. */
-	constexpr double KeepClearSpeed = 200.0;
+	/** A place to keep clear: what is ahead past it slower than this is taken to stand where it would, braking, for one waiting
+	 *  short of it, cm/s; one waits this far short of it, cm; and the place that begins where a track does begins no further
+	 *  along it than this, cm. */
+	constexpr double KeepClearSpeed = 500.0;
 	constexpr double KeepClearShort = 100.0;
 	constexpr double KeepClearAtStart = 100.0;
 
@@ -1126,14 +1131,7 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 		}
 		// Coming up to a junction one with the way is about to cross its way at: stopped short of it, at the lane's end where
 		// no line is drawn -- on a road with the way over the others as on any (Traffic.md, Emergency).
-		bool bAcrossPriority = false;
-		if (bFront && !Vehicle.Orders.bPriority && Crossings.IsValidIndex(Vehicle.NextMovement))
-		{
-			for (const int32 Theirs : PriorityMovements)
-			{
-				bAcrossPriority |= Theirs != Vehicle.NextMovement && Crossings[Vehicle.NextMovement].Contains(Theirs);
-			}
-		}
+		const bool bAcrossPriority = bFront && HeldForPriority(Vehicle);
 		if (Vehicle.NextMovement == INDEX_NONE)
 		{
 			// A lane that leaves the city is driven off; one that leads nowhere is stopped at.
@@ -1204,18 +1202,21 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 	}
 
 	// Where what it must stop for stands too near past a place to keep clear -- a crossing -- for it to get over the place: it
-	// waits short of it, rather than stand on it. Moving on, what is ahead takes it over. Pulling over short of what is ahead,
-	// its place is where it stands: one found off the place to keep clear is off it here.
+	// waits short of it, rather than stand on it. What is ahead and still going slowly is taken to stand where it would,
+	// braking as it means to now: gone into the place behind it, one would stand on it once it stopped. Going on faster, what
+	// is ahead takes it over. Pulling over short of what is ahead, its place is where it stands: one found off the place to
+	// keep clear is off it here.
 	if (Best.Gap < TNumericLimits<double>::Max() && Best.Speed < DreamCityVehicleSimPrivate::KeepClearSpeed && !KeepClear.IsEmpty())
 	{
 		TArray<int32, TInlineAllocator<4>> Way;
 		WayOf(Vehicle, Way);
-		const bool bAtPlace = ToStand < Best.Gap;
-		const double Stand = bAtPlace ? ToStand : Best.Gap;
+		const double Stopped = Best.Gap + FMath::Square(FMath::Max(Best.Speed, 0.0)) / (2.0 * Settings.ComfortableBraking);
+		const bool bAtPlace = ToStand < Stopped;
+		const double Stand = bAtPlace ? ToStand : Stopped;
 		const double Rounding = bAtPlace ? DreamCityVehicleSimPrivate::StopRounding : 0.0;
 		double Short = TNumericLimits<double>::Max();
 		double Offset = -Here;
-		for (int32 Index = 0; Index < Way.Num() && Offset < Best.Gap; ++Index)
+		for (int32 Index = 0; Index < Way.Num() && Offset < Stopped; ++Index)
 		{
 			if (const TArray<TPair<double, double>>* On = KeepClear.Find(Way[Index]))
 			{
@@ -1318,7 +1319,9 @@ bool FDreamCityVehicleSim::WaitsForWay(const int32 Slot, const double ToLine) co
 				ComingSlot = FirstSlot;
 			}
 		}
-		if (!Coming)
+		// One stopped for a vehicle with the way goes nowhere till that one has come through -- which may be behind this, waiting
+		// on it: not waited for.
+		if (!Coming || HeldForPriority(*Coming))
 		{
 			continue;
 		}
@@ -1466,7 +1469,7 @@ double FDreamCityVehicleSim::SideNow(const FDreamCityVehicle& Vehicle) const
 	return Kerb * (Vehicle.BodyAcross - Vehicle.Offset);
 }
 
-bool FDreamCityVehicleSim::IsBodyAside(const int32 Slot) const
+bool FDreamCityVehicleSim::IsBodyAside(const int32 Slot, const double Within) const
 {
 	using namespace DreamCityVehicleSimPrivate;
 	const FDreamCityVehicle& Vehicle = Vehicles[Slot];
@@ -1474,11 +1477,11 @@ bool FDreamCityVehicleSim::IsBodyAside(const int32 Slot) const
 	{
 		return true;
 	}
-	// Within half the room to pass of the side it goes for making way (TendSide: as far over as its lane has room, where none
-	// beside it keeps it) -- the other half the one with the way's, so that both off by so much still leave it room to go by --
+	// Within its share of the room spare of the side it goes for making way (TendSide: as far over as its lane has room, where
+	// none beside it keeps it) -- the rest the one with the way's, so that both off by so much still leave it room to go by --
 	// or standing still long enough that it would go no further.
 	const double Wanted = SideHeldBy(Slot, MaxSide(Vehicle));
-	return FMath::Abs(SideNow(Vehicle) - Wanted) <= 0.5 * PassRoom || Vehicle.Standing >= BodyStandWait;
+	return FMath::Abs(SideNow(Vehicle) - Wanted) <= Within || Vehicle.Standing >= BodyStandWait;
 }
 
 bool FDreamCityVehicleSim::DistanceOnWay(const FDreamCityVehicle& Vehicle, const int32 Track, const double Distance, double& OutDistance) const
@@ -1720,13 +1723,24 @@ void FDreamCityVehicleSim::TendYield()
 						const double Most = MaxSideOf(Track, Priority.Kind);
 						Apart = MaxSide(Other) - SideHeldBy(Slot, FMath::Clamp(Priority.Orders.PullOver.Side, -Most, Most));
 					}
-					const bool bPassable = Apart - 0.5 * (Kinds[Other.Kind].Width + Kinds[Priority.Kind].Width) >= PassRoom;
+					// Bodies are never quite where they go for: what room is spare past the room to pass is shared between the two,
+					// each body over within half of it -- and within half the room to pass however much is spare. With too little
+					// spare for that, the bodies never have the room to pass between them: as with no room at all, the one ahead
+					// goes on and is followed, rather than stand to be waited on.
+					const double Spare = Apart - 0.5 * (Kinds[Other.Kind].Width + Kinds[Priority.Kind].Width) - PassRoom;
+					const bool bBodies = (Other.bExternal && Other.bBodyAcross) || (Priority.bExternal && Priority.bBodyAcross);
+					const bool bPassable = Spare >= (bBodies ? BodySpareLeast : 0.0);
+					const double Within = FMath::Min(0.5 * PassRoom, 0.5 * Spare);
 					// Stopped only once it comes on behind in the same lane, where it can go by: from a junction, or the lane before,
 					// it could not, and the one stopped would stand in its way. One whose body is not over yet keeps going aside,
 					// slowly, till it is: a body goes over only as it drives on, and stopped first it would stand in the middle.
 					const bool bSameLane = Track == Priority.Place.Track;
 					How = KerbSide != INDEX_NONE && !Graph->GetTrack(KerbSide).bBus ? EDreamCityYield::MoveOver
-						: !bPassable ? EDreamCityYield::Slow : Ahead < YieldStopNear && bSameLane && IsBodyAside(OtherSlot) ? EDreamCityYield::Stop : EDreamCityYield::Aside;
+						: !bPassable ? EDreamCityYield::Slow
+						// Nor stopped where it would stand on a place to keep clear -- a crossing: it goes on over it, aside and slowly,
+						// and stops past it.
+						: Ahead < YieldStopNear && bSameLane && IsBodyAside(OtherSlot, Within) && !StopsOnKeepClear(Other) ? EDreamCityYield::Stop
+						: EDreamCityYield::Aside;
 					Priority.bByCentre |= How == EDreamCityYield::Aside || How == EDreamCityYield::Stop;
 				}
 				Other.Yield = FMath::Max(Other.Yield, How);
@@ -1809,6 +1823,52 @@ bool FDreamCityVehicleSim::PriorityWaits(const int32 Slot, const double ToLine) 
 			{
 				return true;
 			}
+		}
+	}
+	return false;
+}
+
+bool FDreamCityVehicleSim::StopsOnKeepClear(const FDreamCityVehicle& Vehicle) const
+{
+	using namespace DreamCityVehicleSimPrivate;
+	if (KeepClear.IsEmpty())
+	{
+		return false;
+	}
+	// Where its front would come to stand, braking as it means to from here, and its back.
+	const double Front = FMath::Square(Vehicle.Speed) / (2.0 * Settings.ComfortableBraking);
+	const double Length = Kinds[Vehicle.Kind].Length;
+	TArray<int32, TInlineAllocator<4>> Way;
+	WayOf(Vehicle, Way);
+	double Offset = -Vehicle.Place.Distance;
+	for (int32 Index = 0; Index < Way.Num() && Offset < Front; ++Index)
+	{
+		if (const TArray<TPair<double, double>>* On = KeepClear.Find(Way[Index]))
+		{
+			for (const TPair<double, double>& Span : *On)
+			{
+				if (StandsOn(Front, Length, Offset + Span.Key, Offset + Span.Value))
+				{
+					return true;
+				}
+			}
+		}
+		Offset += Graph->GetTrack(Way[Index]).Length;
+	}
+	return false;
+}
+
+bool FDreamCityVehicleSim::HeldForPriority(const FDreamCityVehicle& Vehicle) const
+{
+	if (Vehicle.Orders.bPriority || !Crossings.IsValidIndex(Vehicle.NextMovement))
+	{
+		return false;
+	}
+	for (const int32 Theirs : PriorityMovements)
+	{
+		if (Theirs != Vehicle.NextMovement && Crossings[Vehicle.NextMovement].Contains(Theirs))
+		{
+			return true;
 		}
 	}
 	return false;
