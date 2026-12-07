@@ -557,10 +557,16 @@ bool FDreamCityPlotReshapeTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("reshaping its lot"), Plot->IsReshaping() && Plot->ClaimedLot == Was.Id && Plot->Shape == EDreamCityPlotShape::Spline);
 	const FDreamCityLotOverride* Override = Town->Overrides->FindLot(Was.Id);
-	TestTrue(TEXT("the lot's outline in the overrides, not claimed"), Override && Override->Outline == Was.Polygon && !Override->bClaimed);
+	// The lot's outline as a shape: a corner on a straight edge of it is no corner of the plot's.
+	const auto SameShape = [&Was](const TArray<FVector2D>& Ring)
+	{
+		return Ring.Num() >= 3 && Ring.Num() <= Was.Polygon.Num() && FMath::IsNearlyEqual(RingArea(Ring), RingArea(Was.Polygon), 1.0)
+			&& !Ring.ContainsByPredicate([&Was](const FVector2D& Corner) { return !Was.Polygon.ContainsByPredicate([&Corner](const FVector2D& Each) { return Each.Equals(Corner, 0.5); }); });
+	};
+	TestTrue(TEXT("the lot's outline in the overrides, not claimed"), Override && SameShape(Override->Outline) && !Override->bClaimed);
 	double BaseZ = 0;
 	const TArray<FVector2D> Drawn = Plot->GetFootprint(BaseZ);
-	TestTrue(TEXT("the plot drawn as the lot"), Drawn.Num() == Was.Polygon.Num() && FMath::IsNearlyEqual(RingArea(Drawn), RingArea(Was.Polygon), 1.0));
+	TestTrue(TEXT("the plot drawn as the lot"), SameShape(Drawn));
 
 	// Its first corner dragged 2 m out: the lot's outline follows, and the city grows the lot on it.
 	const FVector Corner = Plot->Spline->GetLocationAtSplinePoint(0, ESplineCoordinateSpace::World);

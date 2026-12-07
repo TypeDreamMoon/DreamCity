@@ -49,4 +49,7 @@ namespace DreamCity::KitMeshes
 	 *  stools, shelving, tables, chairs, racks and displays -- and the room: its panels, its front's lining, its floor, its
 	 *  ceiling, its lamps and its staff door. */
 	TArray<FKitPiece> InteriorPieces();
+
+	/** @dreamcity/kits/Transit: a station hall's fare gates -- a cabinet and the flap that slides shut between two. */
+	TArray<FKitPiece> TransitPieces();
 }

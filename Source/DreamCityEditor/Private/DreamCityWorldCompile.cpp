@@ -13,6 +13,7 @@
 #include "DreamCityDctCodes.h"
 #include "DreamCityLog.h"
 #include "DreamCityOverrides.h"
+#include "DreamCityReserves.h"
 #include "DreamCityProject.h"
 #include "DreamCityZoneActor.h"
 #include "Engine/DirectionalLight.h"
@@ -43,6 +44,10 @@ namespace DreamCityWorldCompilePrivate
 	/** What each city's builds keep for the next: compiled again as its level or sources change, it does again only
 	 *  what changed. A compile asked for by hand starts afresh. */
 	TMap<TObjectKey<ADreamCityActor>, TUniquePtr<FDreamCityBuildCache>> Caches;
+
+	/** The level instances of each city's reserves a partitioned map loaded to stand them where the bake puts them: kept loaded
+	 *  till the next compile, so that they are saved as moved. */
+	TMap<TObjectKey<ADreamCityActor>, TArray<FWorldPartitionReference>> ReservesLoaded;
 
 	/** How many warnings the message log lists before it only counts them. */
 	constexpr int32 WarningsListed = 500;
@@ -313,6 +318,22 @@ namespace DreamCityEditor
 				StreetPieces += Street.Output.Instances.Num();
 			}
 			Root->SetNumberField(TEXT("streetPieces"), StreetPieces);
+			// Where each anchor stands, m, and which way it faces, degrees: what a tool shows by the statement naming it.
+			TArray<TSharedPtr<FJsonValue>> Anchors;
+			for (const FDreamCityAnchor& Anchor : Built->Anchors)
+			{
+				const TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+				Entry->SetStringField(TEXT("id"), Anchor.Id.ToString());
+				Entry->SetStringField(TEXT("lot"), Anchor.Lot.ToString());
+				const FVector At = Anchor.World.GetLocation() / 100.0;
+				Entry->SetArrayField(TEXT("at"), { MakeShared<FJsonValueNumber>(At.X), MakeShared<FJsonValueNumber>(At.Y), MakeShared<FJsonValueNumber>(At.Z) });
+				Entry->SetNumberField(TEXT("yaw"), Anchor.World.Rotator().Yaw);
+				Anchors.Add(MakeShared<FJsonValueObject>(Entry));
+			}
+			if (!Anchors.IsEmpty())
+			{
+				Root->SetArrayField(TEXT("anchors"), Anchors);
+			}
 		}
 		Root->SetArrayField(TEXT("diagnostics"), Said);
 		FString Text;
@@ -428,7 +449,13 @@ namespace DreamCityEditor
 		{
 			Cache = MakeUnique<FDreamCityBuildCache>();
 		}
-		const bool bBuilt = DreamCity::Project::CompileAndBuild(File, Actor.GetWorld(), Actor.Overrides, City, Built, Actor.bOffline, Cache.Get(), &Actor);
+		bool bBuilt = DreamCity::Project::CompileAndBuild(File, Actor.GetWorld(), Actor.Overrides, City, Built, Actor.bOffline, Cache.Get(), &Actor, Actor.City);
+		// Anchors that moved too far or are bound to nothing stop it, the city left as it was, unless the actor accepts them.
+		if (bBuilt && Actor.bAcceptAnchorMoves)
+		{
+			DreamCity::Project::AcceptAnchorMoves(Built);
+		}
+		const bool bAnchorsStop = bBuilt && DreamCity::Project::AnchorsStopTheBake(Built);
 		if (!bQuiet)
 		{
 			Log.NewPage(FText::Format(LOCTEXT("Page", "{0}"), FText::FromString(Actor.Source)));
@@ -452,6 +479,23 @@ namespace DreamCityEditor
 		}
 		TellZones(Actor, Record.Diagnostics);
 		WriteReport(ReportPathOf(Actor.Source), Actor.Source, File, City.Sources, Record.Diagnostics, bBuilt ? &Built : nullptr);
+		if (bAnchorsStop)
+		{
+			if (!bQuiet)
+			{
+				ToMessageLog(Log, Built.Diagnostics);
+				Log.Error(LOCTEXT("AnchorsStop", "Not baked: its anchors moved farther than their Tolerance or are bound to no lot, as said above. To bake them where they stand now, tick Accept Anchor Moves on the city actor and compile again."));
+			}
+			for (const FDreamCityDiagnostic& Diagnostic : Built.Diagnostics)
+			{
+				if (bQuiet && Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+				{
+					UE_LOG(LogDreamCity, Error, TEXT("%s: %s"), *Diagnostic.Code, *Diagnostic.Message);
+				}
+			}
+			bBuilt = false;
+			Record.bBuilt = false;
+		}
 		if (!bBuilt)
 		{
 			Record.Seconds = FPlatformTime::Seconds() - Started;
@@ -488,6 +532,16 @@ namespace DreamCityEditor
 		if (Actor.Overrides && DreamCity::Project::AnchorOverrides(Built, *Actor.Overrides) > 0)
 		{
 			Actor.Overrides->MarkPackageDirty();
+		}
+		// The level instances of the lots it reserves, where the bake puts them.
+		if (UWorld* World = Actor.GetWorld())
+		{
+			FDreamCityReservesPlaced Reserves = PlaceReserves(*World, *Data);
+			ReservesLoaded.FindOrAdd(&Actor) = MoveTemp(Reserves.Loaded);
+			if (!bQuiet && Reserves.Placed + Reserves.Moved > 0)
+			{
+				Log.Info(FText::Format(LOCTEXT("Reserves", "Level instances of its reserves: {0} put in, {1} moved"), Reserves.Placed, Reserves.Moved));
+			}
 		}
 		Actor.Modify();
 		Actor.City = Data;

@@ -209,6 +209,25 @@ that suits them -- with two budgets (`DreamCity::Navigation::FilterFor`):
   (`UDreamCityNavigationSubsystem::OnMarksChanged`), or the seconds are up.
 - **A game's own characters'**: the mesh's whole, 65535 nodes (`Navigation.md`, The map), their ways as long as they go.
 
+## Ways shut
+
+A way can be shut to the crowd for a while -- a blockade between regions, a stage kept clear -- by the walk edges it shuts,
+each told by whoever shuts it (`UDreamCityCrowdComponent::SetClosedWalkEdges(Source, Edges)`): each source's in place of
+what it shut before, none given opening them, and what any source shuts is shut (`GetClosedWalkEdges`,
+`OnClosedWalkEdgesChanged`). Each edge is all of it, or shut at a point along it (`FDreamCityShutEdge::At`): a blockade's
+line. They are of the walk graph as the city is baked; a source tells its own again after a bake. Shut, an edge
+(`FDreamCityCrowdSim::SetShut`):
+
+- **is on no way found** (`FDreamCityWalkGraph::FindRoute`, its `Shut`): whoever is going somewhere finds their way again
+  round it, and, with none, goes on as they will;
+- **is walked onto by none**: at the end of a walkway each goes on along another, and back the way they came only where there
+  is no other; none crosses a road away from the crossings onto it or from it;
+- **is left by whoever is on it** away from where it is shut -- by its nearer end, where all of it is -- never past it; someone
+  over a road away from its crossings, or at a point someone uses, is left to it;
+- **is come on by none**: no one new comes on it.
+
+What is shut is told to the crowd as it is made again, and not written with it: whoever shuts a way tells it again.
+
 ## Drawing
 
 Each kind is drawn with instances of its mesh, one instance a person for as long as they live; one whose person went is

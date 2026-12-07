@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityAddresses.h"
+#include "DreamCityAnchors.h"
 #include "DreamCityBlocks.h"
 #include "DreamCityConnections.h"
 #include "DreamCityCrowdLevels.h"
@@ -21,6 +22,7 @@
 #include "DreamCityNightLight.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityRaised.h"
+#include "DreamCityRegions.h"
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityRooms.h"
 #include "DreamCityTraffic.h"
@@ -653,6 +655,9 @@ namespace DreamCity::PointTags
 	inline const FName Wire(TEXT("wire"));
 	/** A street light's lamp: where light falls from at night (UDreamCityNightComponent). */
 	inline const FName Light(TEXT("light"));
+	/** A fare gate's way through, on a station hall's lot: the station keeps it (FDreamCityStation::Gates), as wide as its
+	 *  Size. */
+	inline const FName Gate(TEXT("gate"));
 
 	/** A tree, at its root: where its leaves fall from in their season (UDreamCityLeavesComponent), the point's other tag its
 	 *  kind (DreamCity::Season::Looks) and its Size its crown's width and height, cm. The bake marks every piece of a mesh a
@@ -824,6 +829,26 @@ public:
 	UPROPERTY()
 	TArray<FDreamCityLot> Lots;
 
+	/** The places its .dct names for a game to find, each bound to a lot (City.md, Anchors; DreamCity::Anchors::Find). */
+	UPROPERTY()
+	TArray<FDreamCityAnchor> Anchors;
+
+	/** The lots it reserves for levels made by hand, each with where its level instance stands (City.md, Reserves). */
+	UPROPERTY()
+	TArray<FDreamCityReserve> Reserves;
+
+	/** Its regions, as a game opens them to the player one after another, and the blockades where a way crosses from one
+	 *  into another (City.md, Regions). None where its .dct names no region. */
+	UPROPERTY()
+	TArray<FDreamCityRegion> Regions;
+
+	UPROPERTY()
+	TArray<FDreamCityBlockade> Blockades;
+
+	/** The region each road's sub-edge is of, by identity: of a road between two regions, the one opening first. */
+	UPROPERTY()
+	TMap<FDreamCityId, FName> RoadRegions;
+
 	UPROPERTY()
 	TArray<FDreamCitySurfaceMesh> Surfaces;
 
@@ -919,6 +944,15 @@ public:
 	 *  (DreamCityNamedStreets.h; City.md, Streets and names). Empty for a city made before data version 49. */
 	UPROPERTY()
 	TArray<FDreamCityNamedStreet> Streets;
+
+	/** Its districts' names, as its .dct declares them, in order: what a lot's District -- H(District, city, name), DreamCity::
+	 *  DistrictId -- is called (DistrictName). Empty for a city baked before they were kept. */
+	UPROPERTY()
+	TArray<FName> DistrictNames;
+
+	/** What the district District is called, by DistrictNames; none for one not declared -- a patch's, an infill's -- or a city
+	 *  baked before they were kept. */
+	FName DistrictName(const FDreamCityId& District) const;
 
 	/** Its doors' addresses, and those of its lots with no door meeting a street (DreamCityAddresses.h; City.md, Addresses):
 	 *  sorted by street -- an index into Streets -- then number, then sub; each lot's is its Address. Empty for a city made

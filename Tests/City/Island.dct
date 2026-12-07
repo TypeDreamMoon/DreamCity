@@ -47,7 +47,7 @@ city Island(Seed = 7)
 
         // Where the noise field is high: mid-rise blocks, and the odd square.
         patch Dense {
-            Where   = noise(200m, 2) > 0.5;
+            Where   = noise(200m, 2) > 0.4;
             Fill    = grid(Cell = (60m, 45m), Turn = 4deg, Jitter = 0.1, Merge = 10%, Class = Local);
             Lots    = subdivide(Frontage = 14m .. 24m, MaxDepth = 26m, MinArea = 100m2);
             Height  = lerp(24m, 70m, noise(120m));

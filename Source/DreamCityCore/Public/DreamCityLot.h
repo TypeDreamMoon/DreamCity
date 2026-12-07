@@ -90,6 +90,17 @@ struct DREAMCITYCORE_API FDreamCityLot
 	UPROPERTY()
 	FDreamCityId District;
 
+	/** The region its block is of (City.md, Regions): what keeps its doors locked to the player while the region is shut
+	 *  (DreamCity::Regions). None for a lot of no region, a landmark's. */
+	UPROPERTY()
+	FName Region;
+
+	/** The regions of the roads its front edges face, each once, as the stretch of road it faces is of: where one of them is
+	 *  open while its own is shut, its ways out are stopped up (DreamCity::Interaction::ForEachBlockedOpening). None for a
+	 *  landmark's lot, or one facing no road. */
+	UPROPERTY()
+	TArray<FName> FacesRegions;
+
 	/** The parent road edge the ordinal counts along; invalid for an inner lot. */
 	UPROPERTY()
 	FDreamCityId FrontageEdge;
@@ -215,6 +226,14 @@ namespace DreamCity::LotValues
 	/** 1 for a lot claimed for a building made by hand (FDreamCityLotOverride::bClaimed): it keeps its place and grows
 	 *  nothing. Written by the project build, from the overrides. */
 	inline const FName Claimed = TEXT("claimed");
+
+	/** 1 for a lot a .dct reserves for a level made by hand (reserve; City.md, Reserves): it keeps its place and grows nothing,
+	 *  its height the reserve's. Written by the project build. */
+	inline const FName Staged = TEXT("staged");
+
+	/** 1 for a lot whose height a sightline held down below it (sightline; City.md, Sightlines). Written by the project
+	 *  build. */
+	inline const FName Capped = TEXT("capped");
 
 	/** 1 for a field: a lot of farmland a fields() fill made. Written by zoning. */
 	inline const FName Field = TEXT("field");

@@ -377,6 +377,44 @@ namespace DreamCityCityPrivate
 		/** The axis of the fill's frame a Turn or an Orient is asked for: what follow() turns from. */
 		FVector2D FrameAxis = FVector2D(1, 0);
 
+		/** The block asked about, where touches() measures from its shape: a region's Where. */
+		const FDreamCityBlock* Shape = nullptr;
+
+		/** How far the block's shape comes to a named thing at its nearest: its middle and every ReachStep along its rings.
+		 *  A point inside a named area is no distance from it. */
+		double ReachOf(const FName Name) const
+		{
+			constexpr double ReachStep = 500.0;
+			const bool bArea = City.Areas && City.Areas->Contains(Name);
+			const auto Measure = [this, Name, bArea](const FVector2D& Point)
+			{
+				return bArea && City.Inside(Name, Point) ? 0.0 : City.DistanceTo(Name, Point);
+			};
+			double Least = Measure(Position);
+			const auto Along = [&Measure, &Least](const TArray<FVector2D>& Ring)
+			{
+				for (int32 Index = 0; Index < Ring.Num() && Least > 0.0; ++Index)
+				{
+					const FVector2D& A = Ring[Index];
+					const FVector2D& B = Ring[(Index + 1) % Ring.Num()];
+					const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(A, B) / ReachStep));
+					for (int32 Step = 0; Step < Steps; ++Step)
+					{
+						Least = FMath::Min(Least, Measure(FMath::Lerp(A, B, double(Step) / Steps)));
+					}
+				}
+			};
+			for (const FDreamCityArea& Area : Shape->Shape)
+			{
+				Along(Area.Outer.Points);
+				for (const FDreamCityRing& Hole : Area.Holes)
+				{
+					Along(Hole.Points);
+				}
+			}
+			return Least;
+		}
+
 		FHost(const FMeasures& InCity, const FVector2D& InPosition, const double InBlockArea, const FDreamCityLot* InLot, const uint64 Seed)
 			: City(InCity)
 			, Position(InPosition)
@@ -408,6 +446,8 @@ namespace DreamCityCityPrivate
 			}
 			case EDreamCityExprOp::Distance:
 				return City.DistanceTo(Node.Name, Position);
+			case EDreamCityExprOp::Reach:
+				return Shape ? ReachOf(Node.Name) : City.DistanceTo(Node.Name, Position);
 			case EDreamCityExprOp::Inside:
 				return City.Inside(Node.Name, Position) ? 1.0 : 0.0;
 			case EDreamCityExprOp::East:
@@ -3456,6 +3496,7 @@ namespace DreamCity
 		// come to and the platforms.
 		const bool bStairsInTheWay = LeaveOutStairsInTheWay(Input.Roads) > 0;
 		const TArray<FDreamCityStationStair> StationStairs = DreamCity::StationStairs(Transit.Transit, Definition.RailClasses, Definition.Classes, Input.Roads, Definition.Kerb);
+		DreamCity::StationExits(Transit.Transit, StationStairs);
 		if (!StationStairs.IsEmpty())
 		{
 			int32 Highest = 0;
@@ -4201,6 +4242,31 @@ namespace DreamCity
 		// Where the roads on the ground cross the lines on the ground.
 		Transit.Transit.Crossings = DreamCity::Transit::LevelCrossings(Transit.Transit, Layout.Network, FieldAt);
 		Transit.Diagnostics.Append(DreamCity::Transit::CrossingsAtStations(Transit.Transit));
+		// The lots of the stations' halls that stand.
+		DreamCity::StationHallLots(Transit.Transit, City, AllLandmarks, Layout.Lots);
+		// The region each block is of: the first whose Where holds at its middle, or whose Outline its middle lies in.
+		if (!Definition.Regions.IsEmpty())
+		{
+			TArray<int32> RegionOfBlock;
+			RegionOfBlock.Reserve(Layout.Blocks.Num());
+			for (const FDreamCityBlock& Block : Layout.Blocks)
+			{
+				int32& Chosen = RegionOfBlock.Add_GetRef(INDEX_NONE);
+				const FVector2D Middle = DreamCity::Regions::MiddleOf(Block);
+				for (int32 Region = 0; Region < Definition.Regions.Num() && Chosen == INDEX_NONE; ++Region)
+				{
+					const FDreamCityRegionDefinition& Each = Definition.Regions[Region];
+					FHost Host(Measures, Middle, Block.Area, nullptr, SeedFor(Root, Block.Id));
+					Host.Shape = &Block;
+					if (Each.Where != INDEX_NONE ? Holds(Expressions, Each.Where, Host) : Each.Outline.Num() >= 3 && DreamCityGeometry::PointInRing(Middle, Each.Outline))
+					{
+						Chosen = Region;
+					}
+				}
+			}
+			DreamCity::Regions::Assign(Layout, Definition.Regions, RegionOfBlock, Layout.Diagnostics);
+			DreamCity::Regions::Blockades(Layout, Definition.Regions, Definition.Classes);
+		}
 		Layout.Transit = MoveTemp(Transit.Transit);
 		Layout.Diagnostics.Append(MoveTemp(Transit.Diagnostics));
 

@@ -188,6 +188,39 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 		const bool bTraffic = Save(CreateFarTrafficMaster(PackageFor(FarTrafficMaster), FName(FPackageName::GetShortName(FarTrafficMaster)), Kept));
 		return bBuildings && bGround && bLights && bTraffic ? 0 : 1;
 	}
+	// -FacesOnly: the faces' master and the street surfaces made from it alone (FacesMasterPath), of the collection and the
+	// functions as they are.
+	if (FParse::Param(*Params, TEXT("FacesOnly")))
+	{
+		const auto Load = [](const TCHAR* Path) { return LoadObject<UMaterialFunction>(nullptr, *(FString(Path) + TEXT(".") + FPackageName::GetShortName(Path))); };
+		UMaterialParameterCollection* Kept = LoadObject<UMaterialParameterCollection>(nullptr, DreamCity::Night::CollectionPath);
+		UMaterialFunction* KeptWeather = Load(WeatherFunctionPath);
+		UMaterialFunction* KeptSeason = Load(SeasonFunctionPath);
+		if (!Kept || !KeptWeather || !KeptSeason)
+		{
+			UE_LOG(LogDreamCity, Error, TEXT("the collection, the weather's or the season's function is not there: make them all again"));
+			return 1;
+		}
+		UMaterial* Faces = CreateFacesMaster(PackageFor(FacesMasterPath), FName(FPackageName::GetShortName(FacesMasterPath)), false, Kept, KeptWeather, KeptSeason);
+		Failed += Save(Faces) ? 0 : 1;
+		UMaterial* RoofFaces = CreateFacesMaster(PackageFor(RoofFacesMasterPath), FName(FPackageName::GetShortName(RoofFacesMasterPath)), true, Kept, KeptWeather, KeptSeason);
+		Failed += Save(RoofFaces) ? 0 : 1;
+		for (const TPair<FString, FSurfaceLook>& Each : StreetLooks())
+		{
+			if (IsFaceStreet(Each.Key))
+			{
+				Failed += Save(CreateInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), Faces, Each.Value)) ? 0 : 1;
+			}
+		}
+		for (const TPair<FString, FRoofLook>& Each : StreetPatterns())
+		{
+			if (IsFaceStreet(Each.Key))
+			{
+				Failed += Save(CreateRoofInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), RoofFaces, Each.Value)) ? 0 : 1;
+			}
+		}
+		return Failed == 0 ? 0 : 1;
+	}
 	// The functions as they are now, read before anything is made again: each made again keeps its inputs' and outputs'
 	// identities, so what calls it -- the masters, a pack's own materials -- still finds them.
 	TMap<FString, FFunctionIds> Ids;
@@ -229,6 +262,8 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	Failed += Save(Kept(CreateNatureFunction(PackageFor(NatureFunctionPath), FName(FPackageName::GetShortName(NatureFunctionPath)), Season, Weather), Ids, NatureFunctionPath)) ? 0 : 1;
 	UMaterial* Master = CreateMaster(PackageFor(MasterPath), FName(FPackageName::GetShortName(MasterPath)), Parameters, Weather, Season);
 	Failed += Save(Master) ? 0 : 1;
+	UMaterial* FacesMaster = CreateFacesMaster(PackageFor(FacesMasterPath), FName(FPackageName::GetShortName(FacesMasterPath)), false, Parameters, Weather, Season);
+	Failed += Save(FacesMaster) ? 0 : 1;
 	// How the masters light a window, for a pack's own window material.
 	Failed += Save(Kept(CreateWindowFunction(PackageFor(WindowFunctionPath), FName(FPackageName::GetShortName(WindowFunctionPath)), Parameters), Ids, WindowFunctionPath)) ? 0 : 1;
 	// How a city's words are read from its atlas, with none of its own an atlas of nothing; and the master of a sign's
@@ -337,7 +372,7 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	}
 	for (const TPair<FString, FSurfaceLook>& Each : StreetLooks())
 	{
-		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), Master, Each.Value);
+		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), IsFaceStreet(Each.Key) ? FacesMaster : Master, Each.Value);
 		Failed += Save(Instance) ? 0 : 1;
 	}
 	// A sign's letters of the letters' master, which reads them from a city's atlas of words; an ad's words written as
@@ -368,10 +403,13 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 		UMaterialInstanceConstant* Instance = CreateRoofInstance(PackageFor(Roof.Key), FName(FPackageName::GetShortName(Roof.Key)), RoofMaster, Roof.Value);
 		Failed += Save(Instance) ? 0 : 1;
 	}
-	// And the street surfaces laid in blocks.
+	// And the street surfaces laid in blocks, a face of them (a retaining wall's stone) of the master answering no decal.
+	UMaterial* RoofFacesMaster = CreateFacesMaster(PackageFor(RoofFacesMasterPath), FName(FPackageName::GetShortName(RoofFacesMasterPath)), true, Parameters, Weather, Season);
+	Failed += Save(RoofFacesMaster) ? 0 : 1;
 	for (const TPair<FString, FRoofLook>& Street : StreetPatterns())
 	{
-		UMaterialInstanceConstant* Instance = CreateRoofInstance(PackageFor(Street.Key), FName(FPackageName::GetShortName(Street.Key)), RoofMaster, Street.Value);
+		UMaterialInstanceConstant* Instance = CreateRoofInstance(PackageFor(Street.Key), FName(FPackageName::GetShortName(Street.Key)), IsFaceStreet(Street.Key) ? RoofFacesMaster : RoofMaster,
+			Street.Value);
 		Failed += Save(Instance) ? 0 : 1;
 	}
 
@@ -380,6 +418,7 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	Pieces.Append(MedievalPieces());
 	Pieces.Append(StreetPieces());
 	Pieces.Append(InteriorPieces());
+	Pieces.Append(TransitPieces());
 	for (const FKitPiece& Piece : Pieces)
 	{
 		int32 Triangles = 0;

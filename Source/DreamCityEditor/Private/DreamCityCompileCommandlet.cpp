@@ -12,6 +12,7 @@
 #include "DreamCityOverrides.h"
 #include "DreamCityPolygon.h"
 #include "DreamCityProject.h"
+#include "DreamCityReserves.h"
 #include "DreamCityWorldCompile.h"
 #include "EditorWorldUtils.h"
 #include "EngineUtils.h"
@@ -283,7 +284,9 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 			Atlas->Set(false);
 		}
 	}
-	if (!DreamCity::Project::CompileAndBuild(File, World, Overrides, City, Built, bOffline, nullptr, Placed))
+	// The bake before, for its anchors to be held to where it put them.
+	const UDreamCityData* Before = FPackageName::DoesPackageExist(AssetPath) ? DreamCity::Project::LoadOrCreateData(AssetPath) : nullptr;
+	if (!DreamCity::Project::CompileAndBuild(File, World, Overrides, City, Built, bOffline, nullptr, Placed, Before))
 	{
 		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
 		{
@@ -316,7 +319,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 				Styled->FindOrAddLot(Lot.Id).Grammar = StyleName;
 			}
 		}
-		if (!DreamCity::Project::CompileAndBuild(File, World, Styled, City, Built, bOffline, nullptr, Placed))
+		if (!DreamCity::Project::CompileAndBuild(File, World, Styled, City, Built, bOffline, nullptr, Placed, Before))
 		{
 			return 1;
 		}
@@ -325,6 +328,12 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	}
 	UE_LOG(LogDreamCity, Display, TEXT("Built %d blocks and %d lots in %.1f s: laid out in %.1f s, buildings grown in %.1f s, streets dressed in %.1f s"),
 		Built.Layout.Blocks.Num(), Built.Layout.Lots.Num(), FPlatformTime::Seconds() - Started, Built.LayoutSeconds, Built.BuildingsSeconds, Built.StreetsSeconds);
+	// -AcceptAnchorMoves: anchors that moved farther than their Tolerance, or are bound to no lot, baked where they stand now,
+	// said as warnings; without it they are errors and nothing is written.
+	if (FParse::Param(*Params, TEXT("AcceptAnchorMoves")))
+	{
+		DreamCity::Project::AcceptAnchorMoves(Built);
+	}
 	TArray<FDreamCityDiagnostic> Diagnostics = City.Diagnostics;
 	Diagnostics.Append(Built.Diagnostics);
 	DreamCityEditor::LogDiagnostics(Diagnostics, WarningsShown);
@@ -345,6 +354,12 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 		const bool bErrors = Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error; });
 		UE_LOG(LogDreamCity, Display, TEXT("Verified %s: %s"), *File, bErrors ? TEXT("it has errors") : TEXT("it builds"));
 		return bErrors ? 1 : 0;
+	}
+
+	if (DreamCity::Project::AnchorsStopTheBake(Built))
+	{
+		UE_LOG(LogDreamCity, Error, TEXT("Not baked, nothing written: its anchors moved farther than their Tolerance or are bound to no lot, as said above. Pass -AcceptAnchorMoves to bake them where they stand now."));
+		return 1;
 	}
 
 	// Bake into the asset, and draw it in the map.
@@ -414,6 +429,12 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	UWorld* NewWorld = World ? nullptr : CreateMap(MapPath, *Data);
 	UWorld& Target = World ? *World : *NewWorld;
 	ADreamCityActor& Actor = DreamCityEditor::PlaceCity(Target, *Data, CityArgument);
+	// The level instances of the lots it reserves, where the bake puts them: held loaded till the map is saved.
+	const FDreamCityReservesPlaced Reserves = DreamCityEditor::PlaceReserves(Target, *Data);
+	if (Reserves.Placed + Reserves.Moved > 0)
+	{
+		UE_LOG(LogDreamCity, Display, TEXT("Level instances of its reserves: %d put in, %d moved"), Reserves.Placed, Reserves.Moved);
+	}
 	Actor.bOffline = bOffline;
 	FDreamCityBakeResult Baked;
 	if (bPreview)

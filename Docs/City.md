@@ -127,6 +127,160 @@ moving the plot moves the building it holds and the city is made again round it 
 editor a plot is drawn as an outline, a light fill, the ground its `Setback` keeps clear and its label with its story; none
 of it is in a game.
 
+## Anchors
+
+A place a game finds by name -- the apartment of a story, the top of a clock tower, where a round starts -- is an anchor,
+named in the `.dct` and bound to a lot by the lot's identity (`FDreamCityAnchor`, `UDreamCityData::Anchors`). The lot is
+found again by its identity each time the city is made, so the anchor stays with it as the city round it changes.
+
+```
+anchor RIN_APARTMENT   { At = (-762m, 440m); Tags = (Story, Home); }
+anchor RIN_WINDOW      { Lot = RIN_APARTMENT; Offset = (0m, 6m, 15m); Facing = toward(CLOCK_TOWER_TOP); }
+anchor CLOCK_TOWER_TOP { Landmark = ClockTower; Offset = (0m, 0m, 96m); }
+anchor STREET_START    { Street = InnerRing; Near = (-433m, 250m); Facing = toward(CLOCK_TOWER_TOP); }
+```
+
+Each is bound one way:
+
+| Property | Bound to |
+| --- | --- |
+| `At = (x, y)` | the lot the point falls in; a point on a street, the lot nearest it within 30 m |
+| `Landmark = <name>` | a landmark's lot, the anchor at the middle of its footprint; a plot drawn in the level is `Plot-<its PlotId>` |
+| `Lot = <anchor>` | the lot another anchor is bound to, where that one stands in it |
+| `Street = <road>; Near = (x, y)` | the lot fronting the road where it comes nearest the point, the anchor on that lot's front |
+
+| Property | |
+| --- | --- |
+| `Offset = (x, y, z)` | from where it is bound, in the lot's frame |
+| `Facing` | an angle in the lot's frame, or `toward(<anchor>)`: turned each time the city is made to face where that one stands |
+| `Tags = (...)` | words a game finds it by besides its name |
+| `Tolerance` | how far it may stand from where the bake before put it, 2 m unless it says |
+
+A lot's frame has its origin at the middle of its first edge -- its front, where it fronts a street -- on its ground, X along
+that edge, Y into the lot, Z up: a lot cut again a little differently keeps its anchors against its front. An anchor keeps
+where it stands in its lot's frame (`InLot`) and where the bake put it in the world (`World`).
+
+A game asks for one by name, `DreamCity::Anchors::Find(Data, Name)`: its lot (`Lot`) and where it stands (`World`).
+
+Made again, a city binds each anchor anew from what the `.dct` says, then holds it to the bake before (`DreamCity::Project::
+KeepAnchors`, the compile commandlet and the editor alike):
+
+- its lot still made, it stays on that lot where it stood in it, wherever the point it was bound by falls now;
+- its lot gone, it stands on the lot it is bound to now, said (`DCT6101`, a warning) with the lot it left, the one it is on
+  and how far it moved;
+- farther than its `Tolerance` from where the bake before put it, it is an error (`DCT6102`): a place in a story does not
+  drift quietly.
+
+An anchor whose statement changed is bound as it says now, not held. One bound to no lot -- `At` with no lot near, a landmark
+the city does not make, a road no lot fronts near `Near` -- is an error (`DCT6103`).
+
+Either error stops the bake, and so does a reserve's or a sightline's of an anchor bound to none (`DCT6104`, `DCT6112`):
+nothing is written, the city's asset and its map left as they were (`DreamCity::Project::AnchorsStopTheBake`), the compile
+commandlet exiting 1, the editor's compile saying so. To bake them where they stand now -- the move meant -- accept it: the
+commandlet's `-AcceptAnchorMoves`, or **Accept Anchor Moves** ticked on the city actor (`bAcceptAnchorMoves`) for the one
+compile; each is then a warning (`DreamCity::Project::AcceptAnchorMoves`)
+(`DreamCity.Editor.Anchors.ACompileWhoseAnchorMovedTooFarWritesNothingUnlessTheMoveIsAccepted`).
+
+## Reserves
+
+A lot kept for a level made by hand -- the apartment of a story, a bar, a lab's inside -- is a reserve: the lot an anchor is
+bound to, nothing grown on it, and a level instance of the level standing on it (`FDreamCityReserve`,
+`UDreamCityData::Reserves`). It is in the `.dct`, not in the overrides, so that a story's places are in the sources and
+show in their history.
+
+```
+reserve RIN_APARTMENT {
+    Anchor = RIN_APARTMENT;                   // whose lot
+    Height = 26m;                             // how tall what stands there is
+    Level  = "/Game/Ring/Levels/LI_RinApartment";
+    Offset = (0m, 0m, 0m);                    // where the level instance stands in the lot's frame
+    Facing = 0deg;
+}
+```
+
+- Its lot grows nothing (`lot.staged` is 1) and is `Height` tall to the lots beside it, their shared walls, the far view and
+  the sightlines: as tall as the building in the level. It keeps its ground, its roads and its door numbers.
+- The bake stands a level instance of `Level` on it, in the lot's frame (`DreamCity::Anchors::LotFrame`) times `Offset` and
+  `Facing`, in the city's map -- the compile commandlet and the editor alike. It is tagged for the city and the reserve, and
+  found by the tag again, loaded first in a partitioned map: baked again, it is moved where its lot puts it now, and nothing
+  else of it is touched, not the level it is an instance of, not what is in that.
+- None is ever deleted. One whose reserve the `.dct` no longer says is left where it stands, said (`DCT6106`): delete it by
+  hand if it is not wanted. A `Level` that is not there stands nothing on the lot, said (`DCT6105`).
+- A reserve whose anchor is bound to no lot, or to a landmark's, is an error (`DCT6104`); two reserves of one anchor's lot are
+  too.
+
+## Sightlines
+
+A line of sight a story needs kept clear -- from an apartment's window to a clock tower's crown -- is a sightline: every lot
+it crosses is held below it.
+
+```
+sightline RIN_WINDOW_TO_TOWER { From = RIN_WINDOW; To = CLOCK_TOWER_TOP; Down = 20m; Width = 6m; Margin = 1m; }
+```
+
+The line runs from where `From` stands to `Down` below where `To` stands, `Width` wide. Every lot it crosses but those of its
+two ends and the landmarks' is held `Margin` below it where it runs lowest over the lot -- its height cut, `lot.capped` 1 --
+each time the city is laid out, before the lots' shared walls are found and their buildings grow. What it held is said, an
+info (`DCT6111`): how many lots, and the most any was cut by. One from or to an anchor bound to no lot is an error (`DCT6112`).
+
+## Regions
+
+A region is blocks a game opens to the player together -- a story's first districts, then the next -- and keeps shut until
+then. Not a zone: a zone (below) is a patch of rules over lots.
+
+```
+region Residential { Where = inside(Homes); Opens = 1; }
+region Restricted  { Outline = polygon((400m, 900m), (700m, 900m), (700m, 1200m)); Opens = 3; }
+```
+
+- Each block is of the first region whose `Where` -- a block expression, as a district's -- holds at its middle, or whose
+  `Outline` its middle lies in; a region takes its blocks by one of the two. A block of none is of no region. Its middle
+  is its centroid where that lies in it; where it does not -- a ring of a block between a road round the city and the
+  boundary, a block round a hole -- it is a point well inside it (`DreamCity::Regions::MiddleOf`), so `block.x` and the
+  rest are of that point too.
+- `Opens` is the round it opens in, 1 the first; one that says none opens after all that do. A road between two regions is
+  of the one opening first, so that the player walking it in that round sees the shops of the other side -- whose doors stay
+  locked -- and the blockades stand only where a way turns off it into the other.
+- What the bake keeps (`DreamCity::Regions::Assign`, `DreamCityRegions.h`): each block's `Region`, each lot its block's --
+  none for a landmark's -- and `FacesRegions`, the regions of the stretches of road its fronts face; `RoadRegions`, the region
+  of each ground road's sub-edge; and `Regions`, each region's round, its blocks and their shapes put together between the
+  roads' centrelines. A region that takes no block is said (`DCT6121`, a warning).
+- Where a way crosses from a region into one opening later, a **blockade** stops it up (`FDreamCityBlockade`,
+  `UDreamCityData::Blockades`; `DreamCity::Regions::Blockades` and `StationBlockades`): its `Inside` the region opening first,
+  its `Outside` the other, `Across` the way out of `Inside`, `Width` across the way, and from 1 m under the way to 4 m over
+  it. Its identity is `H(Blockade, the way, the two regions, which)`. The ground of no region -- past the city's edge, a
+  block of none, not water or a wall -- counts as one region opening with the earliest of the regions beside it; a
+  blockade into a region from it has `Inside` none.
+  - `Road`: at a junction on the ground, across each road of a region opening later than the earliest there, a metre past
+    the widest street line of the earliest's roads, kerb to kerb and its sidewalks too; and at a junction on the city's
+    edge, across each road of a region opening later than the ground beyond, a metre in from the edge.
+  - `Fence`: along a road of a region opening earlier than the block beside it, at the street line, in each gap of 50 cm or
+    more the fronts of the block's lots facing it leave -- from the street lines of the roads at its ends, the whole of it
+    where none faces it -- and across the whole front of a lot of open ground (a park, a plaza, a square); and along the
+    whole of a block's side on the ground of no region opening before it, half a metre past the far street line, on the
+    ground beyond whatever stands along the edge. Each is at most 20 m long; a longer stretch takes several.
+  - `Walkway`: where a way on foot off the ground (a class with `Foot = true`, its `Level` not 0) crosses into a later
+    region, looked at every metre; a point over a road is the road's region.
+  - `Gate`: a station's, `Way` the station, `Outside` none -- a station shut is the game's to say, by its identity. One to
+    each row of its fare gates (Transit.md, Stations' halls), its `Pieces` the flap of each way through the row; a station
+    with no gates has one at the foot of each of its ways out instead, across it.
+- Each blockade is dressed with the street profile its city names for its kind -- `RoadBlockade = Name`,
+  `WalkwayBlockade`, `FenceBlockade`, `GateBlockade` -- none where it names none: a piece of street straight along its way
+  through it, 1 m long, as wide as it, X from its right to its left as one goes out of `Inside`, Y from `Inside` out
+  (`DreamCity::Regions::BlockadePiece`). The profile reads `road.width`, its width, `road.length`, 1 m, and `road.lanes`, the
+  ways through a `Gate`'s row of fare gates, 0 for any other. Every piece it places is one of the blockade's `Pieces` and a
+  street piece of the asset's under the blockade's identity, its identity hanging off the blockade's. The library's
+  `@dreamcity/grammars/Blockades.dcg`, over `@dreamcity/kits/Blockade` -- boxes in the library's materials until a project
+  gives them meshes -- has `RoadBlockade`, barriers across with a gap a person wide in the middle and a board saying the
+  way is shut, for a walkway too; `FenceBlockade`, a low rail along it; and `GateBlockade`, a board on a row of fare gates'
+  middle cabinet, or barriers across the foot of a way out:
+
+  ```
+  import "@dreamcity/grammars/Blockades.dcg";
+  ...
+      RoadBlockade = RoadBlockade; WalkwayBlockade = RoadBlockade; FenceBlockade = FenceBlockade; GateBlockade = GateBlockade;
+  ```
+
 ## Zones
 
 A **zone** (`FDreamCityZone`) is an area laid over a city that says, where it lies, what a district says: which district a
@@ -211,6 +365,7 @@ city's names, measured at the block's or patch's centroid, or the lot's:
 | `noise(Scale, Octaves, Seed)` | the city's noise field there, in [0, 1] |
 | `dist(Name)` | cm to the nearest road of that class in plan, raised, sunken or on the ground, or to the named line or area |
 | `near(Name, d)` | 1 within d of it: `dist(Name) < d` |
+| `touches(Name, d)` | in a region's `Where`, 1 where the block's shape comes within d of it at its nearest -- a block a road crosses, or reaching into a corridor along it; inside a named area counts as reaching it; elsewhere `near(Name, d)` |
 | `inside(Name)`, `outside(Name)` | 1 inside the named area, or a named line that closes on itself; and the opposite |
 | `east(Name)`, `west(Name)` | 1 on that side of the named line or area (below) |
 | `highest` | how high the ground is there, from 0 at the city's lowest street to 1 at its highest: the height of the nearest point of a street on the ground -- where the city gives its ground as an expression (`Ground = Height(...)`), the ground's height there, which the streets are laid on; 0 everywhere on level ground, and in the ground's own expression |
@@ -293,7 +448,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 
 | Where | What it takes |
 | --- | --- |
-| `city Name(Seed = n, Paint = "Folder/Label")` | `field Name = amount(...)` or `kinds(...)` ([below](#fields)); `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`, `Outskirts = length` ([below](#outskirts)), `Kerb = length` ([below](#kerb)), `StopWord = "..."` ([below](#junctions)), `BusWord = "..."` ([below](#bus-lanes)), `SignWords = ("...", ...)` (the words the signs its buildings and its dressing mark are written with: [Grammar.md](Grammar.md#signs)), `DistanceFields = Full \| Half \| Off` (how finely the meshes a bake makes of its cells build their distance fields: [Project.md](Project.md)), `PierLights = true` (a panel of light on each face of every pier holding a raised road or rail line up: [Roads.md](Roads.md#a-raised-roads-structure----placepiers-bakeviaducts)), `ParkTerraces = length` (on ground of its own, each park on a slope cut into level terraces that far apart in height, walls, steps and ramps between them: [below](#terraced-parks)), `PlazaGrammar = Name` and `ParkGrammar = Name` (the grammars each plaza and square, and each park or terrace of one, is dressed with as a lot of its own: [below](#dressing-open-ground)), `Settle = Name` (the settle table its dressing is settled by: [below](#settling)), `Night = night(Shops = 1, Windows = 1, Lamps = 1, ShopLights = 8)` (how brightly its shops, windows and street lamps give light at night, and how many of the lights near the view are the shops': [Runtime.md](Runtime.md#by-night)), `Crowd = crowd(Main = 2, ShopDoors = 0.08, HomeDoors = 0.02, Station = 1.5, Crossing = 0.3, Night = 0.6)` (how busy its sidewalks are one to the next: [Agents.md](Agents.md#where-and-when)), `Brands = Name` (the brands table its shops are of: [below](#shops-and-brands)), `Preset = Name` (the preset it takes what it does not say itself from: [below](#presets)), `Season = Spring | Summer | Autumn | Winter` (the season it is dressed for: [below](#seasons)), `DropHidden = true` (the bake leaves out what no one can see: [Project.md](Project.md#auditing-a-city)); `area Name = shape`; one `network`; `district`s; one `surfaces`; `rule`s of play ([below](#rules-of-play)) |
+| `city Name(Seed = n, Paint = "Folder/Label")` | `field Name = amount(...)` or `kinds(...)` ([below](#fields)); `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`, `Outskirts = length` ([below](#outskirts)), `Kerb = length` ([below](#kerb)), `StopWord = "..."` ([below](#junctions)), `BusWord = "..."` ([below](#bus-lanes)), `SignWords = ("...", ...)` (the words the signs its buildings and its dressing mark are written with: [Grammar.md](Grammar.md#signs)), `DistanceFields = Full \| Half \| Off` (how finely the meshes a bake makes of its cells build their distance fields: [Project.md](Project.md)), `PierLights = true` (a panel of light on each face of every pier holding a raised road or rail line up: [Roads.md](Roads.md#a-raised-roads-structure----placepiers-bakeviaducts)), `ParkTerraces = length` (on ground of its own, each park on a slope cut into level terraces that far apart in height, walls, steps and ramps between them: [below](#terraced-parks)), `PlazaGrammar = Name` and `ParkGrammar = Name` (the grammars each plaza and square, and each park or terrace of one, is dressed with as a lot of its own: [below](#dressing-open-ground)), `RoadBlockade = Name`, `WalkwayBlockade = Name`, `FenceBlockade = Name` and `GateBlockade = Name` (the street profiles each kind of its blockades is dressed with: [below](#regions)), `Settle = Name` (the settle table its dressing is settled by: [below](#settling)), `Night = night(Shops = 1, Windows = 1, Lamps = 1, ShopLights = 8)` (how brightly its shops, windows and street lamps give light at night, and how many of the lights near the view are the shops': [Runtime.md](Runtime.md#by-night)), `Crowd = crowd(Main = 2, ShopDoors = 0.08, HomeDoors = 0.02, Station = 1.5, Crossing = 0.3, Night = 0.6)` (how busy its sidewalks are one to the next: [Agents.md](Agents.md#where-and-when)), `Brands = Name` (the brands table its shops are of: [below](#shops-and-brands)), `Preset = Name` (the preset it takes what it does not say itself from: [below](#presets)), `Season = Spring | Summer | Autumn | Winter` (the season it is dressed for: [below](#seasons)), `DropHidden = true` (the bake leaves out what no one can see: [Project.md](Project.md#auditing-a-city)); `area Name = shape`; one `network`; `district`s; one `surfaces`; `rule`s of play ([below](#rules-of-play)) |
 | `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel`, `Retaining`, `Lamp`, `Cable`, `Kerb`, `Glazing`, `Lettering`, `BusLane`, `MarkingYellow`, `BikeLane`, `ColourPaving`, `Tactile`, `Hump`, `LightPanel`, `HumpYellow` -- as `"path"` or `material("path", Tile = 4m)`; the plugin's own for the paint are decals ([Roads.md](Roads.md#paint----dreamcityroadpaint)) |
 | `network` | roads, `Name = shape(..., Class = C, Level = n, Title = "...")` -- `Title` what its name plates say ([Grammar.md](Grammar.md#name-plates)), none unless it says; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `underground Name { ... }` ([below](#underground-streets)); `walkway Name { ... }` ([below](#walkways)); `junction Name { ... }` ([below](#junctions)); `roundabout Name { ... }` ([below](#roundabouts)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Clearance` (how far past its sidewalks lots keep from a raised road of the class: 3 m), `Through` (`true`, a raised road of the class passes through the buildings along it: [below](#ways-through-buildings)), `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Control` (`Signals`, `Stop`, `Yield`, `None` or `Auto`: how its traffic comes into a junction, [below](#junctions)), `BusLane` (`true`, the lane by the kerb each way for buses alone: [below](#bus-lanes)), `Guides` (`true`, dashed guide lines through its junctions for the lanes turning across the oncoming: [Roads.md](Roads.md)), `Midblock` (a length: a crossing over its roads every so far between their junctions, 10 m at the least: [Roads.md](Roads.md)), `CentreLine` (`White`, `Yellow`, `DoubleYellow` or `Dashed`: how its centre line is painted, [Roads.md](Roads.md)), `LaneLine` (`Solid` or `Dashed`, broken but for the last 30 m before a stop line: the lines between its lanes, [Roads.md](Roads.md)), `EdgeLine` and `BikeLane` (lengths: a white line that far in from each kerb, a shoulder outside it, and a painted lane for bicycles inside that, [Roads.md](Roads.md)), `Diamonds` (`true`, a diamond in each lane before a crossing it comes to: [Roads.md](Roads.md)), `JunctionPaving` (`true`, the junctions its roads come into paved in colour: [Roads.md](Roads.md)), `Channelize` (`true`, what no traffic crosses of the junctions its roads come into hatched in yellow: [Roads.md](Roads.md#hatched-zones----dreamcityhatching)), `Tactile` (a length: tactile paving on its sidewalks, a guiding strip that far in from the kerb and tiles warning of each crossing: [Roads.md](Roads.md)), `Humps` (`true`, a hump across its carriageway before each stop line: [Roads.md](Roads.md)), `NoParking` (`Solid` or `Dashed`: a yellow line along each kerb of its roads nobody parks by, [Roads.md](Roads.md)), `KeepClear` (`Grid` or `Cross`: a box in the middle of the junctions its roads come into nobody stops in, painted in yellow: [Roads.md](Roads.md#hatched-zones----dreamcityhatching)), `CornerPosts` (`true`, a row of short posts along the kerb round the corners of those junctions, where their corner profile stands them: [Grammar.md](Grammar.md#corner-profiles)), `Directions` (`true`, a sign before each junction its roads come into showing which way leads where: [Grammar.md](Grammar.md#direction-signs)), `Foot` (`true`, a way for people on foot alone: below), `Profile`, `Corners` (the corner profile its junctions' corners are dressed with: below), `Gores` (the gore profile the gores where its roads part are dressed with: below), and a value for each of the city's fields |
@@ -495,6 +650,18 @@ the ground -- surfaces of the `Tunnel` kind. The ground is drawn without the lan
 those kinds with the city's own materials; the others keep the plugin's, `/DreamCity/Materials/Streets/MI_<Kind>`. A
 street surface's texture coordinates are its position over `Tile` (1 m when not given), along the road for its strips,
 so a material made for the pack's own floors, one texture repeat per tile, lies as it does on them.
+
+The decals a game lays over the ground -- frost, puddles, tracks -- are DBuffer decals, drawn on what answers them
+(`DreamCity::Decals::OfKind`, `DreamCityDecals.h`). What is walked and driven on takes them: `Ground`, `Carriageway`,
+`Sidewalk` (the platforms' floors are of it), `Plaza`, `Park`, `ColourPaving`, `Tactile`, the humps, and the kinds of paint.
+A face standing up from the ground or hanging over it refuses them, so one laid over the ground does not run down it:
+`Kerb` (a kerb's face; its top is the sidewalk's), `Viaduct`, `Retaining`, `Tunnel`. The rest are neither. The plugin's own
+are so -- those that refuse them are of `/DreamCity/Materials/M_SurfaceFaces`, the master as `M_Surface` is but answering
+none, a retaining wall's stone of `M_RoofTilesFaces` as `M_RoofTiles` is -- and a city's own material for a kind that does the
+other is said when the city is compiled: one that should take
+them whose master answers no DBuffer decal (its `MaterialDecalResponse` None) or that is not opaque or masked (`DCT8008`),
+a face whose master answers them (`DCT8009`); warnings. The streets' paint is itself drawn as mesh decals, which the engine
+draws before any decal of a game's in the same pass: a game's frost lies over the lines, whatever its decals' sort order.
 
 Open public ground (`Layout.md`, Open ground) is drawn as surfaces of its own over the ground of its block, a centimetre
 above it as back alleys are: `Plaza`, paving, where a landmark's `Setback` keeps ground clear round it and over a block
@@ -1992,10 +2159,21 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT8005 | no ground to stand on (project compile) |
 | | | DCT8006 | no paint where the city names it, or no level to read it from |
 | | | DCT8007 | a small road drawn by hand whose spline gives it a width, lanes, a median or a level: as wide as its class, on the ground (warning) |
+| | | DCT8008 | a kind of street surface that takes decals, drawn with a material that answers none or is not opaque or masked (warning) |
+| | | DCT8009 | a face that refuses decals, drawn with a material whose master answers them (warning) |
 | | | DCT6001 / 6002 | an overridden lot / piece the city no longer makes (warning; `Overrides.md`) |
 | | | DCT6003 | a lot claimed for a building made by hand that the city no longer makes (warning; `Overrides.md`) |
 | | | DCT6004 | a station moved by hand that the city no longer has (warning; `Transit.md`) |
 | | | DCT6005 | an override whose lot or piece is gone follows one like it where it stood (info; `Overrides.md`) |
+| | | DCT6101 | an anchor's lot the city no longer makes: it stands on the lot it is bound to now (warning; Anchors) |
+| | | DCT6102 | an anchor farther than its `Tolerance` from where the bake before put it: nothing baked unless accepted (Anchors) |
+| | | DCT6103 | an anchor bound to no lot: nothing baked unless accepted (Anchors) |
+| | | DCT6104 | a reserve whose anchor is bound to no lot, or to a landmark's (Reserves) |
+| | | DCT6105 | a reserve's level that is not there: no level instance stands on its lot (warning; the bake; Reserves) |
+| | | DCT6106 | a level instance of a reserve the `.dct` no longer says, left where it stands (warning; the bake; Reserves) |
+| | | DCT6111 | the lots a sightline held below it, and the most it cut (info; Sightlines) |
+| | | DCT6112 | a sightline from or to an anchor bound to no lot (Sightlines) |
+| | | DCT6121 | a region that takes no block (warning; Regions) |
 | | | DCT5210 | an edit whose road or junction the city no longer makes, and that follows none, kept (warning; build; `Overrides.md`) |
 | | | DCT5211 | an edit whose road or junction is gone follows the one that stands where it stood (info; build; `Overrides.md`) |
 | | | DCT5212 | an edit left out: it would make a road cross another, leave its block, cross itself, or run less than a metre to its next junction, or it moves a junction only roads drawn by hand meet at (warning; build; `Overrides.md`) |

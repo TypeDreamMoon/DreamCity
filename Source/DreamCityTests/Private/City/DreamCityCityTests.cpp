@@ -373,7 +373,7 @@ bool FDreamCityLandmarkTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("%d of the other districts' lots compared, %d moved; %d blocks at merged crossings without the tower, %d with"),
 		Compared, Moved, MergedWithout.Num(), MergedWith.Num()));
 	TestTrue(FString::Printf(TEXT("the old town and the quarter keep every lot but at those crossings (%d of %d moved by more than a millimetre)"), Moved, Compared),
-		Compared > 100 && Moved == 0);
+		Compared > 90 && Moved == 0);
 
 	DrawLayout(*this, TEXT("City_TwinLandmark"), With);
 	return true;

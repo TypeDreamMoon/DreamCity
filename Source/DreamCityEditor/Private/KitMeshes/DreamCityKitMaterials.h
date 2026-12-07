@@ -81,6 +81,14 @@ namespace DreamCity::KitMeshes
 	/** The master every library material instance is made from. */
 	constexpr const TCHAR* MasterPath = TEXT("/DreamCity/Materials/M_Surface");
 
+	/** The master the library's street surfaces standing up from the ground are made from -- a kerb's face, a deck's edges,
+	 *  a pier, a tunnel's wall (DreamCity::Decals::OfKind, Refuses): the master as it is, answering no DBuffer decal, so frost
+	 *  or a puddle a game lays over the ground does not run down them. */
+	constexpr const TCHAR* FacesMasterPath = TEXT("/DreamCity/Materials/M_SurfaceFaces");
+
+	/** The same of the roof tiles' master, for a face drawn in courses -- a retaining wall's stone (StreetPatterns). */
+	constexpr const TCHAR* RoofFacesMasterPath = TEXT("/DreamCity/Materials/M_RoofTilesFaces");
+
 	/** The parameters every library material reads the time of day from (DreamCity::Night::CollectionPath). */
 	UMaterialParameterCollection* CreateParameters(UObject* Outer, FName Name);
 
@@ -392,6 +400,13 @@ namespace DreamCity::KitMeshes
 	 * SnowColour and the rest say, none while it is 0, drawn as it was to the pixel.
 	 */
 	UMaterial* CreateMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Season = nullptr);
+
+	/** The master as CreateMaster makes it, or CreateRoofMaster with bRoofTiles, answering no DBuffer decal (FacesMasterPath,
+	 *  RoofFacesMasterPath). */
+	UMaterial* CreateFacesMaster(UObject* Outer, FName Name, bool bRoofTiles, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Season);
+
+	/** Whether a street surface of StreetLooks, by its path, is of a kind that refuses decals, made from the faces master. */
+	bool IsFaceStreet(const FString& Path);
 
 	/** The master as above, with a roof's tiles drawn into it: its normals from their waves and courses, its colour
 	 *  shaded by them. */

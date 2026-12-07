@@ -167,37 +167,75 @@ bool FDreamCityLayoutBoundaryTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutTiedBlocksTest, "DreamCity.Layout.Blocks.BlocksWithTheSameRoadsAreToldApartByPosition",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutTiedBlocksTest, "DreamCity.Layout.Blocks.BlocksWithTheSameRoadsAreToldApartByTheirCorners",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityLayoutTiedBlocksTest::RunTest(const FString& Parameters)
 {
-	// B zigzags across A four times: three lenses, each bounded by A and B alone.
-	const FBlocks Result = BuildBlocks(*this, {
-		MakeRoad(TEXT("A"), { FVector2D(0, 0), FVector2D(300, 0) }),
-		MakeRoad(TEXT("B"), { FVector2D(20, 40), FVector2D(80, -40), FVector2D(140, 40), FVector2D(200, -40), FVector2D(260, 40) }),
-	});
+	// B zigzags across A four times: three lenses, each bounded by A and B alone, each turning at two crossings of its
+	// own -- told apart by those, not by where they lie, so moving B's points, its crossings the same, names each as before.
+	const auto Lenses = [this](const double Swing, const double Shift)
+	{
+		return BuildBlocks(*this, {
+			MakeRoad(TEXT("A"), { FVector2D(0, 0), FVector2D(300, 0) }),
+			MakeRoad(TEXT("B"), { FVector2D(20 + Shift, Swing), FVector2D(80 + Shift, -Swing), FVector2D(140 + Shift, Swing), FVector2D(200 + Shift, -Swing), FVector2D(260 + Shift, Swing) }),
+		});
+	};
+	const FBlocks Result = Lenses(40, 0);
+	const FBlocks Moved = Lenses(55, 12);
 	const TArray<FDreamCityId> Pair = { ParentOf(TEXT("A")), ParentOf(TEXT("B")) };
-	if (!TestEqual(TEXT("three lenses"), Result.Blocks.Blocks.Num(), 3))
+	if (!TestEqual(TEXT("three lenses"), Result.Blocks.Blocks.Num(), 3) || !TestEqual(TEXT("three lenses, B moved"), Moved.Blocks.Blocks.Num(), 3))
 	{
 		return false;
 	}
-	TArray<const FDreamCityBlock*> ByX;
+	const auto WestToEast = [](const FBlocks& Of)
+	{
+		TArray<const FDreamCityBlock*> ByX;
+		for (const FDreamCityBlock& Block : Of.Blocks.Blocks)
+		{
+			ByX.Add(&Block);
+		}
+		ByX.Sort([](const FDreamCityBlock& A, const FDreamCityBlock& B) { return A.Centroid.X < B.Centroid.X; });
+		return ByX;
+	};
+	const TArray<const FDreamCityBlock*> Before = WestToEast(Result);
+	const TArray<const FDreamCityBlock*> After = WestToEast(Moved);
+	TSet<FDreamCityId> Ids;
+	for (int32 Index = 0; Index < Before.Num(); ++Index)
+	{
+		TestFalse(TEXT("not position-anchored"), Before[Index]->bPositionAnchored);
+		TestEqual(TEXT("bounded by A and B"), Before[Index]->Parents, Pair[0] < Pair[1] ? Pair : TArray<FDreamCityId>{ Pair[1], Pair[0] });
+		TestEqual(TEXT("no ordinal: H(Face, {A, B}, {its corners})"), Before[Index]->Ordinal, INDEX_NONE);
+		Ids.Add(Before[Index]->Id);
+		TestEqual(FString::Printf(TEXT("lens %d, west to east, keeps its identity as B moves"), Index), After[Index]->Id, Before[Index]->Id);
+	}
+	TestEqual(TEXT("each its own identity"), Ids.Num(), 3);
+	TestFalse(TEXT("nothing is told apart by position"), Result.Blocks.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == TEXT("DCT5105"); }));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutTiedJunctionsTest, "DreamCity.Layout.Blocks.BlocksWithTheSameRoadsAndCornersAreToldApartByPosition",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLayoutTiedJunctionsTest::RunTest(const FString& Parameters)
+{
+	// A ring road cut in two by one road across it: two halves bounded by the ring and the road, turning at the same two
+	// crossings -- only where they lie tells them apart.
+	const FBlocks Result = BuildBlocks(*this, {
+		MakeRoad(TEXT("Ring"), { FVector2D(-100, -100), FVector2D(100, -100), FVector2D(100, 100), FVector2D(-100, 100) }, 10.0, 2.0, true),
+		MakeRoad(TEXT("Across"), { FVector2D(0, -100), FVector2D(0, 100) }),
+	});
+	if (!TestEqual(TEXT("two halves"), Result.Blocks.Blocks.Num(), 2))
+	{
+		return false;
+	}
 	for (const FDreamCityBlock& Block : Result.Blocks.Blocks)
 	{
-		ByX.Add(&Block);
 		TestTrue(TEXT("position-anchored"), Block.bPositionAnchored);
-		TestEqual(TEXT("bounded by A and B"), Block.Parents, Pair[0] < Pair[1] ? Pair : TArray<FDreamCityId>{ Pair[1], Pair[0] });
-	}
-	ByX.Sort([](const FDreamCityBlock& A, const FDreamCityBlock& B) { return A.Centroid.X < B.Centroid.X; });
-	for (int32 Index = 0; Index < ByX.Num(); ++Index)
-	{
-		TestEqual(FString::Printf(TEXT("lens %d, west to east, has ordinal %d"), Index, Index), ByX[Index]->Ordinal, Index);
-		TestEqual(TEXT("H(Face, {A, B}, k)"), ByX[Index]->Id, FaceOf(Pair, Index));
 	}
 	TestTrue(TEXT("the tie is reported"), Result.Blocks.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == TEXT("DCT5105"); }));
-	const FDreamCityIdentityRecord* Record = Result.Blocks.Identities.FindByPredicate([&ByX](const FDreamCityIdentityRecord& Candidate) { return Candidate.Id == ByX[0]->Id; });
-	TestTrue(TEXT("and each lens is recorded as position-anchored"), Record && Record->bPositionAnchored);
+	const FDreamCityIdentityRecord* Record = Result.Blocks.Identities.FindByPredicate([&Result](const FDreamCityIdentityRecord& Candidate) { return Candidate.Id == Result.Blocks.Blocks[0].Id; });
+	TestTrue(TEXT("and recorded as position-anchored"), Record && Record->bPositionAnchored);
 	return true;
 }
 }

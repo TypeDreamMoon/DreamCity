@@ -9,6 +9,7 @@
 #include "DreamCityWeather.h"
 #include "DreamCityVehicleLook.h"
 #include "DreamCityBuildings.h"
+#include "DreamCityDecals.h"
 #include "DreamCityWords.h"
 #include "DreamCityFarComponent.h"
 #include "DreamCityFarFacades.h"
@@ -16,6 +17,7 @@
 #include "DreamCityFarTraffic.h"
 #include "DreamCityGrammarVM.h"
 #include "MaterialEditingLibrary.h"
+#include "Misc/PackageName.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
@@ -3808,6 +3810,25 @@ namespace DreamCity::KitMeshes
 	UMaterial* CreateMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Season)
 	{
 		return MakeMaster(Outer, Name, false, Parameters, Weather, nullptr, nullptr, Season);
+	}
+
+	UMaterial* CreateFacesMaster(UObject* Outer, const FName Name, const bool bRoofTiles, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Season)
+	{
+		UMaterial* Material = MakeMaster(Outer, Name, bRoofTiles, Parameters, Weather, nullptr, nullptr, Season);
+		Material->MaterialDecalResponse = MDR_None;
+		Material->PostEditChange();
+		return Material;
+	}
+
+	bool IsFaceStreet(const FString& Path)
+	{
+		const FString Name = FPackageName::GetShortName(Path);
+		if (!Name.StartsWith(TEXT("MI_")))
+		{
+			return false;
+		}
+		const int64 Value = StaticEnum<EDreamCitySurfaceKind>()->GetValueByNameString(Name.RightChop(3));
+		return Value != INDEX_NONE && DreamCity::Decals::OfKind(static_cast<EDreamCitySurfaceKind>(Value)) == EDreamCityDecalTaking::Refuses;
 	}
 
 	UMaterial* CreateRoofMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Season)

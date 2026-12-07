@@ -1,0 +1,11 @@
+// The blockade kit: what stands where a way into a region not yet open is stopped up (City.md, Regions) -- a barrier, a low
+// rail along a fence, a board saying the way is shut for maintenance, and a small one hung on a row of fare gates. Boxes of
+// these sizes in the library's materials until a project gives them meshes: a kit of its own with these slots dresses the
+// same profiles. X across the way, Y along it, Z up; each piece's pivot the middle of its foot.
+kit "@dreamcity/kits/Blockade"
+{
+    Barrier   { Size = (100cm, 40cm, 100cm); Pivot = (50cm, 20cm, 0); Material = "/DreamCity/Kits/Materials/MI_Hazard"; }
+    Rail      { Size = (200cm, 8cm, 90cm);   Pivot = (100cm, 4cm, 0); Material = "/DreamCity/Kits/Materials/MI_Paint"; }
+    Board     { Size = (80cm, 6cm, 120cm);   Pivot = (40cm, 3cm, 0);  Material = "/DreamCity/Kits/Materials/MI_Hazard"; }
+    GateBoard { Size = (30cm, 4cm, 40cm);    Pivot = (15cm, 2cm, 0);  Material = "/DreamCity/Kits/Materials/MI_Hazard"; }
+}

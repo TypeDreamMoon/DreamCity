@@ -21,8 +21,11 @@
 #include "DreamCityOverrides.h"
 #include "DreamCityParks.h"
 #include "DreamCityProject.h"
+#include "DreamCityRegions.h"
 #include "DreamCityRoadPaint.h"
 #include "DreamCitySkybridges.h"
+#include "DreamCityStationHalls.h"
+#include "DreamCityStreetProfiles.h"
 #include "DreamCityTerrain.h"
 #include "DreamCityWeather.h"
 #include "Algo/Reverse.h"
@@ -692,8 +695,9 @@ namespace DreamCityBakePrivate
 		Point.Tags = Marked.Tags;
 		Point.Location = Marked.Transform.GetLocation();
 		Point.Forward = Marked.Transform.GetUnitAxis(EAxis::X);
-		// A screen's face keeps its size, for what draws over it; and an ad's, for what it shows.
-		if (Marked.Tags.Contains(DreamCity::PointTags::Screen) || Marked.Tags.Contains(DreamCity::PointTags::Ad))
+		// A screen's face keeps its size, for what draws over it; an ad's, for what it shows; and a fare gate's, how wide its way
+		// through is.
+		if (Marked.Tags.Contains(DreamCity::PointTags::Screen) || Marked.Tags.Contains(DreamCity::PointTags::Ad) || Marked.Tags.Contains(DreamCity::PointTags::Gate))
 		{
 			Point.Size = Marked.Size;
 		}
@@ -961,6 +965,11 @@ namespace DreamCity::Project
 		Out.Transit = Layout.Transit;
 		Out.Blocks = Layout.Blocks;
 		Out.Lots = Layout.Lots;
+		Out.Anchors = Built.Anchors;
+		Out.Reserves = Built.Reserves;
+		Out.Regions = Layout.Regions;
+		Out.RoadRegions = Layout.RoadRegions;
+		Out.Blockades = Layout.Blockades;
 		Out.Sources = City.Sources;
 		Out.LevelPaths = City.LevelPaths;
 		Out.LevelFingerprint = City.LevelFingerprint;
@@ -970,6 +979,11 @@ namespace DreamCity::Project
 		Out.Shops = Built.Shops;
 		Out.StreetDoors = Layout.StreetDoors;
 		Out.Streets = Layout.NamedStreets;
+		Out.DistrictNames.Reset();
+		for (const FDreamCityDistrictRules& District : City.Definition.Districts)
+		{
+			Out.DistrictNames.Add(District.Name);
+		}
 		Out.Addresses = Layout.Addresses;
 		Out.Yards = Layout.Yards;
 		Out.FilledStreets = Layout.Filled;
@@ -1401,6 +1415,43 @@ namespace DreamCity::Project
 				Point.bMade = true;
 			}
 		}
+		// The stations' fare gates, as their halls' buildings marked them; and where a city with regions shuts its stations,
+		// each row of gates -- its flaps -- or, where a station has none, the foot of each of its ways out.
+		DreamCity::StationGates(Out.Transit, Out.Points);
+		if (!Out.Regions.IsEmpty())
+		{
+			TMap<FDreamCityId, int32> LotIndex;
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				LotIndex.Add(Layout.Lots[Index].Id, Index);
+			}
+			static const FName FlapSlot(TEXT("FareGateFlap"));
+			DreamCity::Regions::StationBlockades(Out.Transit, Out.Regions, [&](const FDreamCityStationGate& Gate)
+			{
+				TArray<FDreamCityId> Flaps;
+				const int32* Index = LotIndex.Find(Gate.Lot);
+				if (!Index || !Built.Buildings.IsValidIndex(*Index))
+				{
+					return Flaps;
+				}
+				FDreamCityId Nearest;
+				double Least = 100.0;
+				for (const FDreamCityGrammarInstance& Instance : Built.Buildings[*Index].Instances)
+				{
+					const double Distance = FVector2D::Distance(FVector2D(Instance.Transform.GetLocation()), FVector2D(Gate.Location));
+					if (Instance.Slot == FlapSlot && Distance < Least)
+					{
+						Least = Distance;
+						Nearest = Instance.Instance;
+					}
+				}
+				if (Nearest.IsValid())
+				{
+					Flaps.Add(Nearest);
+				}
+				return Flaps;
+			}, Out.Blockades);
+		}
 
 		Lap(TEXT("places"));
 		// What the street profiles placed along the roads, placed as the lots' pieces are and gathered apart from them,
@@ -1642,6 +1693,38 @@ namespace DreamCity::Project
 			}
 		}
 		Lap(TEXT("open ground"));
+		// The blockades dressed with the city's profiles for their kinds (City.md, Regions): each laid across its way, every
+		// piece it places one of its Pieces, under it. A Gate's row of fare gates holds their flaps already: as many ways through.
+		{
+			static const FDreamCityKit NoKit;
+			for (FDreamCityBlockade& Blockade : Out.Blockades)
+			{
+				const int32 Kind = int32(Blockade.Kind);
+				const FName Named = Kind < UE_ARRAY_COUNT(City.Definition.BlockadeProfiles) ? City.Definition.BlockadeProfiles[Kind] : NAME_None;
+				const FDreamCityGrammarIR* Profile = Named.IsNone() ? nullptr : City.Grammars.Find(Named);
+				FDreamCityStreetPiece Piece;
+				if (!Profile || !Profile->bProfile || Profile->bCorner
+					|| !DreamCity::Regions::BlockadePiece(Blockade, Blockade.Kind == EDreamCityBlockadeKind::Gate ? Blockade.Pieces.Num() : 0, Layout.SeedRoot, Piece))
+				{
+					continue;
+				}
+				const FDreamCityKit* Kit = City.Kits.Find(Profile->Kit);
+				const FDreamCityGrammarOutput Dressed = DreamCity::DressStreet(Piece, *Profile, Kit ? *Kit : NoKit);
+				for (const FDreamCityGrammarPolygon& Polygon : Dressed.Polygons)
+				{
+					Streets.AddPolygon(Polygon);
+				}
+				for (const FDreamCityPlacedPiece& Placed : DreamCity::PlacePieces(Dressed.Instances, Kit, [](const FDreamCityId&) { return nullptr; }, Exists, Dressed.Deforms))
+				{
+					Streets.AddPiece(Placed, Blockade.Id);
+				}
+				for (const FDreamCityGrammarInstance& Instance : Dressed.Instances)
+				{
+					Blockade.Pieces.AddUnique(Instance.Instance);
+				}
+			}
+		}
+		Lap(TEXT("blockades"));
 		Out.Surfaces.Append(MoveTemp(StreetSurfaces));
 		if (!bFontRead)
 		{

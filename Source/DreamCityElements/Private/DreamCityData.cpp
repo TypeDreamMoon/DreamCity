@@ -22,6 +22,7 @@
 #include "DreamCityBakeCache.h"
 #include "DreamCityBinarySchema.h"
 #include "DreamCityBuildings.h"
+#include "DreamCityCity.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityGores.h"
 #include "DreamCityGuides.h"
@@ -1866,8 +1867,11 @@ namespace DreamCityDataVersion
 		 *  UDreamCityData::FarCards; Far.md). The number is a placeholder until the asset's versions are ordered as the branches
 		 *  merge. */
 		FarFacades = 63,
+		/** Its named anchors, its regions and their blockades (UDreamCityData::Anchors, Regions, Blockades; City.md, Anchors and
+		 *  Regions). The number is a placeholder until the asset's versions are ordered as the branches merge. */
+		Anchors = 64,
 
-		Latest = FarFacades,
+		Latest = Anchors,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1900,6 +1904,23 @@ namespace DreamCityDataVersion
 const FDreamCityStreetDoors* UDreamCityData::DoorsAlong(const FDreamCityId& Road, const bool bRight) const
 {
 	return DreamCity::Doors::Along(StreetDoors, Road, bRight);
+}
+
+FName UDreamCityData::DistrictName(const FDreamCityId& District) const
+{
+	if (!District.IsValid())
+	{
+		return NAME_None;
+	}
+	const FDreamCityId Of = DreamCity::CityId(City);
+	for (const FName Name : DistrictNames)
+	{
+		if (DreamCity::DistrictId(Of, Name) == District)
+		{
+			return Name;
+		}
+	}
+	return NAME_None;
 }
 
 const TMap<FString, int32>& UDreamCityData::StreetsByName() const
@@ -2112,6 +2133,7 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::Schedules, !Lots.IsEmpty(), TEXT("its windows lit home by home and its shops' by their hours: they light one by one, as before") },
 		// Every city with lots keeps its buildings' facades for its far view now.
 		{ Version::FarFacades, !Lots.IsEmpty(), TEXT("its buildings' facades as its far view draws them: their boxes are drawn in bands, no window lit") },
+		// Nothing is lacking before Anchors: a .dct that names anchors or regions is a source changed since the bake.
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)

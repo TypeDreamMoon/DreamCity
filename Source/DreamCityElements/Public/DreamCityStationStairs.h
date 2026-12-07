@@ -92,6 +92,11 @@ namespace DreamCity
 	 *  half a metre either side of its middle. */
 	DREAMCITYELEMENTS_API TArray<FDreamCityDeck> PlatformDecks(const FDreamCityTransit& Transit, TConstArrayView<FDreamCityStationStair> Stairs);
 
+	/** Each station's ways out (FDreamCityStation::Exits), one for each of its stairs, escalators and lifts: where it leaves
+	 *  the platform -- a raised or a ground station's way's first point, an underground one's last -- where it lands on the
+	 *  street -- its other end, a lift's door at the street -- and the way off it onto the street. */
+	DREAMCITYELEMENTS_API void StationExits(FDreamCityTransit& Transit, TConstArrayView<FDreamCityStationStair> Stairs);
+
 	/** Each lift: one going up, a glass tower on the sidewalk from the street to LiftHeadroom over the way it serves, a post at
 	 *  each corner and a roof; one going down, a glass kiosk LiftHeadroom high on the sidewalk over its shaft, walled down
 	 *  through the ground to the passage under it. */

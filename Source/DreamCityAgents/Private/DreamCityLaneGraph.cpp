@@ -758,7 +758,61 @@ TArray<int32> FDreamCityWalkGraph::EdgesNear(const FVector& Center, const double
 	return Index.Near(Center, Radius);
 }
 
-TArray<int32> FDreamCityWalkGraph::FindRoute(const int32 From, const int32 To) const
+TArray<FDreamCityShutEdge> FDreamCityWalkGraph::EdgesAcross(const FVector& Location, const FVector& Across, const double Width, const double MinZ,
+	const double MaxZ) const
+{
+	const FVector2D Outward = FVector2D(Across).GetSafeNormal();
+	const FVector2D Along = Outward.IsNearlyZero() ? FVector2D(0.0, 1.0) : FVector2D(-Outward.Y, Outward.X);
+	const FVector2D A = FVector2D(Location) - Along * (Width * 0.5);
+	const FVector2D B = FVector2D(Location) + Along * (Width * 0.5);
+	TSet<int32> Candidates;
+	Candidates.Append(EdgesNear(Location, Width * 0.5 + 100.0));
+	for (const FDreamCityJaywalk& Jaywalk : Jaywalks)
+	{
+		Candidates.Add(Jaywalk.Edge);
+	}
+	TArray<FDreamCityShutEdge> Out;
+	for (const int32 Edge : Candidates)
+	{
+		if (!Edges.IsValidIndex(Edge) || Edges[Edge].Kind == EDreamCityWalkwayKind::Lift)
+		{
+			continue;
+		}
+		const FDreamCityWalkEdge& Of = Edges[Edge];
+		for (int32 Point = 0; Point + 1 < Of.Points.Num(); ++Point)
+		{
+			const FVector& P = Of.Points[Point];
+			const FVector& Q = Of.Points[Point + 1];
+			if (FMath::Max(P.Z, Q.Z) < MinZ || FMath::Min(P.Z, Q.Z) > MaxZ)
+			{
+				continue;
+			}
+			// Where the segment meets the line, as a share of each.
+			const FVector2D R = FVector2D(Q) - FVector2D(P);
+			const FVector2D S = B - A;
+			const double Denominator = FVector2D::CrossProduct(R, S);
+			if (FMath::IsNearlyZero(Denominator))
+			{
+				continue;
+			}
+			const FVector2D PA = A - FVector2D(P);
+			const double T = FVector2D::CrossProduct(PA, S) / Denominator;
+			const double U = FVector2D::CrossProduct(PA, R) / Denominator;
+			if (T < 0.0 || T > 1.0 || U < 0.0 || U > 1.0)
+			{
+				continue;
+			}
+			const double From = Of.Distances.IsValidIndex(Point) ? Of.Distances[Point] : 0.0;
+			const double To = Of.Distances.IsValidIndex(Point + 1) ? Of.Distances[Point + 1] : From;
+			Out.Add({ Edge, From + (To - From) * T });
+			break;
+		}
+	}
+	Out.Sort([](const FDreamCityShutEdge& X, const FDreamCityShutEdge& Y) { return X.Edge < Y.Edge; });
+	return Out;
+}
+
+TArray<int32> FDreamCityWalkGraph::FindRoute(const int32 From, const int32 To, const TBitArray<>* const Shut) const
 {
 	using namespace DreamCityLaneGraphPrivate;
 	if (!Nodes.IsValidIndex(From) || !Nodes.IsValidIndex(To) || From == To || Pieces[From] != Pieces[To])
@@ -790,8 +844,8 @@ TArray<int32> FDreamCityWalkGraph::FindRoute(const int32 From, const int32 To) c
 		}
 		for (const int32 Edge : EdgesAt(Top.Item))
 		{
-			// An escalator only the way it moves, and taken before the stairs beside it.
-			if (!Edges[Edge].LeavesFrom(Top.Item))
+			// An escalator only the way it moves, and taken before the stairs beside it; none shut.
+			if (!Edges[Edge].LeavesFrom(Top.Item) || IsShut(Shut, Edge))
 			{
 				continue;
 			}

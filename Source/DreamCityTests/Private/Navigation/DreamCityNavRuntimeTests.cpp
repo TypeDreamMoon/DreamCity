@@ -197,6 +197,64 @@ bool FDreamCityNavRuntimeDoorsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNavRuntimeShutTest, "DreamCity.Navigation.Runtime.WhatIsShutIsMarkedByTheCellItsMiddleStandsInEachSourceItsOwn",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNavRuntimeShutTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Doors::BakeDoorTown(*this));
+	if (!Data || !TestTrue(TEXT("lots"), !Data->Lots.IsEmpty()))
+	{
+		return false;
+	}
+	DreamCityTests::FPhysicsWorld World;
+	UDreamCityNavigationSubsystem* Navigation = UDreamCityNavigationSubsystem::Get(&World.Get());
+	if (!TestNotNull(TEXT("the world's navigation"), Navigation))
+	{
+		return false;
+	}
+	ADreamCityActor* CityActor = World.Get().SpawnActor<ADreamCityActor>();
+	CityActor->City = Data.Get();
+	CityActor->Redraw();
+	const UClass* BlockadeArea = UDreamCityNavAreaBlockade::StaticClass();
+	const UClass* LockedArea = UDreamCityNavAreaDoorLocked::StaticClass();
+	const int32 Before = MarksIn(World.Get()).Num();
+
+	// A blockade across a way, and an opening locked: each marked once, by its own element.
+	FVector2D Middle = FVector2D::ZeroVector;
+	for (const FVector2D& Point : Data->Lots[0].Polygon)
+	{
+		Middle += Point / Data->Lots[0].Polygon.Num();
+	}
+	const FVector At(Middle, Data->Lots[0].BaseZ);
+	const FDreamCityRuntimeNavMark Blockade = DreamCity::Navigation::BlockadeMark(At, FVector(0.0, 1.0, 0.0), 800.0, At.Z - 50.0, At.Z + 250.0);
+	TestEqual(TEXT("as wide as asked, as deep as a blockade"), FVector2D::Distance(Blockade.Points[0], Blockade.Points[3]), 800.0, 0.01);
+	TestEqual(TEXT("its depth"), FVector2D::Distance(Blockade.Points[0], Blockade.Points[1]), DreamCity::Navigation::BlockadeDepth, 0.01);
+	FDreamCityRuntimeNavMark Opening = DreamCity::Navigation::BlockadeMark(At + FVector(300.0, 0.0, 0.0), FVector(1.0, 0.0, 0.0), 120.0, At.Z, At.Z + 220.0, UDreamCityNavAreaDoorLocked::StaticClass());
+	UObject* Zones = NewObject<UDreamCityData>(GetTransientPackage());
+	UObject* Doors = NewObject<UDreamCityData>(GetTransientPackage());
+	Navigation->SetShutMarks(Zones, { Blockade });
+	Navigation->SetShutMarks(Doors, { Opening });
+	TArray<FDreamCityRuntimeNavMark> Marks = MarksIn(World.Get());
+	TestEqual(TEXT("the blockade marked once"), CountOf(Marks, BlockadeArea), 1);
+	TestEqual(TEXT("the opening marked locked"), Marks.Num(), Before + 2);
+	TestTrue(TEXT("an element an area"), OneAreaEach(World.Get()));
+
+	// Drawn again: marked again by the cell as it is drawn.
+	CityActor->Redraw();
+	TestEqual(TEXT("drawn again, the blockade still marked"), CountOf(MarksIn(World.Get()), BlockadeArea), 1);
+
+	// One source's taken away: the other's as it was.
+	Navigation->SetShutMarks(Zones, {});
+	Marks = MarksIn(World.Get());
+	TestEqual(TEXT("the blockade gone"), CountOf(Marks, BlockadeArea), 0);
+	TestEqual(TEXT("the opening as it was"), Marks.Num(), Before + 1);
+	TestTrue(TEXT("the opening's area"), CountOf(Marks, LockedArea) >= 1);
+	Navigation->SetShutMarks(Doors, {});
+	TestEqual(TEXT("both gone"), MarksIn(World.Get()).Num(), Before);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNavRuntimeObstaclesTest, "DreamCity.Navigation.Runtime.APieceInTheWayIsMarkedWhereItStandsAndNotWhileCarried",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

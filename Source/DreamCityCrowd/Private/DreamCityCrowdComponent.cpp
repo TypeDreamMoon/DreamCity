@@ -22,6 +22,8 @@
 #include "DreamCityNavigation.h"
 #include "DreamCityNavigationRuntime.h"
 #include "DreamCityReachSubsystem.h"
+#include "DreamCityRegionState.h"
+#include "DreamCityZonesSubsystem.h"
 #include "DreamCityPerson.h"
 #include "DreamCityPersonBehaviour.h"
 #include "DreamCityPopulation.h"
@@ -382,6 +384,71 @@ void UDreamCityCrowdComponent::SetPolicy(TSharedPtr<IDreamCityCrowdPolicy> InPol
 	}
 }
 
+void UDreamCityCrowdComponent::SetClosedWalkEdges(const UObject* Source, TArray<FDreamCityShutEdge> Edges)
+{
+	if (Edges.IsEmpty())
+	{
+		if (ShutBySource.Remove(Source) == 0)
+		{
+			return;
+		}
+	}
+	else
+	{
+		ShutBySource.Add(Source, MoveTemp(Edges));
+	}
+	ApplyShut();
+	OnClosedWalkEdgesChanged.Broadcast();
+}
+
+void UDreamCityCrowdComponent::ShutBlockades()
+{
+	UDreamCityZonesSubsystem* Zones = UDreamCityZonesSubsystem::Get(this);
+	const UDreamCityData* Prepared = PreparedCity.Get();
+	if (!Zones || !Sim || !Prepared)
+	{
+		return;
+	}
+	// Each closed blockade of its city, the walk edges across its line shut where they cross it: unless the project lets the
+	// city's people go through what stops the player.
+	TArray<FDreamCityShutEdge> Edges;
+	if (GetDefault<UDreamCityRegionSettings>()->bBlockadesStopCrowd)
+	{
+		const FDreamCityWalkGraph& Walks = Sim->GetWalks();
+		Zones->ForEachClosedBlockade(*Prepared, [&Edges, &Walks](const FDreamCityBlockade& Blockade)
+		{
+			Edges.Append(Walks.EdgesAcross(Blockade.Location, FVector(Blockade.Across, 0.0), Blockade.Width, Blockade.MinZ, Blockade.MaxZ));
+		});
+	}
+	SetClosedWalkEdges(Zones, MoveTemp(Edges));
+}
+
+void UDreamCityCrowdComponent::ApplyShut()
+{
+	TArray<FDreamCityShutEdge> All;
+	int32 Most = 0;
+	for (const TPair<TObjectKey<UObject>, TArray<FDreamCityShutEdge>>& Each : ShutBySource)
+	{
+		All.Append(Each.Value);
+		for (const FDreamCityShutEdge& Edge : Each.Value)
+		{
+			Most = FMath::Max(Most, Edge.Edge + 1);
+		}
+	}
+	ShutNow.Init(false, Most);
+	for (const FDreamCityShutEdge& Edge : All)
+	{
+		if (Edge.Edge >= 0)
+		{
+			ShutNow[Edge.Edge] = true;
+		}
+	}
+	if (Sim)
+	{
+		Sim->SetShut(All);
+	}
+}
+
 void UDreamCityCrowdComponent::SetTraffic(UDreamCityTrafficComponent* InTraffic)
 {
 	GivenTraffic = InTraffic;
@@ -627,10 +694,15 @@ bool UDreamCityCrowdComponent::Prepare()
 		Brains.Begin(*this, EDreamCityAgentKind::Person, Data, Agents, CrowdSeed);
 	}
 	InstallPolicy();
+	if (!ShutBySource.IsEmpty())
+	{
+		ApplyShut();
+	}
 	Clock = FDreamCityFixedStep();
 	Clock.Step = 1.0 / FMath::Clamp(StepRate, 5.0f, 120.0f);
 	PreparedCity = Data;
 	PreparedRevision = Data->Revision;
+	ShutBlockades();
 	// What moved, going on from where it was; else made again round the players.
 	TMap<FName, FCastState> Moved;
 	if (Restoring.IsSet() && !Restoring->Moving.IsEmpty())
@@ -1636,12 +1708,22 @@ void UDreamCityCrowdComponent::OnRegister()
 		// And tread on the ground round the player (DreamCity::Trails), by the same name.
 		DreamCity::CrowdTrails::Add(*this, StirName);
 	}
+	// The blockades kept to as the regions open and shut.
+	RegionsHearing = DreamCity::Regions::OnChanged().AddWeakLambda(this, [this](const UWorld& Changed)
+	{
+		if (&Changed == GetWorld())
+		{
+			ShutBlockades();
+		}
+	});
 }
 
 void UDreamCityCrowdComponent::OnUnregister()
 {
 	DreamCity::Leaves::RemoveStirSource(GetWorld(), StirName);
 	DreamCity::CrowdTrails::Remove(GetWorld(), StirName);
+	DreamCity::Regions::OnChanged().Remove(RegionsHearing);
+	RegionsHearing.Reset();
 	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
 	{
 		Agents->RemoveAgents(this);

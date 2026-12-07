@@ -44,12 +44,12 @@ struct DREAMCITYELEMENTS_API FDreamCityBlock
 	UPROPERTY()
 	TArray<FDreamCityId> Parents;
 
-	/** Several blocks share the parent edges; this one is told apart by the order of the blocks' centroids,
-	 *  quantised to a metre, and its identity may change when the geometry moves. */
+	/** Several blocks share the parent edges and the corner junctions; this one is told apart by the order of their
+	 *  centroids, quantised to a metre, and its identity may change when the geometry moves. */
 	UPROPERTY()
 	bool bPositionAnchored = false;
 
-	/** The tie-break ordinal, or INDEX_NONE. */
+	/** The tie-break ordinal among the blocks sharing its parent edges and corners, or INDEX_NONE. */
 	UPROPERTY()
 	int32 Ordinal = INDEX_NONE;
 
@@ -70,6 +70,10 @@ struct DREAMCITYELEMENTS_API FDreamCityBlock
 
 	UPROPERTY()
 	FVector2D Centroid = FVector2D::ZeroVector;
+
+	/** The region it is of, by where its middle lies (FDreamCityRegion; City.md, Regions), or None. */
+	UPROPERTY()
+	FName Region;
 };
 
 struct DREAMCITYELEMENTS_API FDreamCityBlocksResult

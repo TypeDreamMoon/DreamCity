@@ -368,7 +368,8 @@ namespace DreamCityProjectPrivate
 		Fingerprint.Put(Lot.Use);
 		Fingerprint.Put(Lot.Story);
 		// Not its Address: a lot is numbered once its building's doors meet their streets, after it has grown, and no grammar
-		// reads it.
+		// reads it. Nor its Region or FacesRegions: what keeps its doors locked while its region is shut, and no grammar reads
+		// them -- a region drawn anew grows nothing again. A grammar that comes to read them puts them here.
 		Fingerprint.Put(Grammar);
 		Fingerprint.Put(bOffline);
 		return Fingerprint.Finish();
@@ -1747,6 +1748,12 @@ namespace DreamCity::Project
 		{
 			BridgeProfile(Line.Stop, Line.StopPosition, FString::Printf(TEXT("the stops of line %s"), *Line.Name.ToString()));
 		}
+		// And the blockades of each kind theirs.
+		for (int32 Kind = 0; Kind < UE_ARRAY_COUNT(Out.Definition.BlockadeProfiles); ++Kind)
+		{
+			static const TCHAR* const Kinds[] = { TEXT("road"), TEXT("walkway"), TEXT("fence"), TEXT("gate") };
+			BridgeProfile(Out.Definition.BlockadeProfiles[Kind], Out.Definition.BlockadeProfilePositions[Kind], FString::Printf(TEXT("the %s blockades"), Kinds[Kind]));
+		}
 
 		// The zones the level lays over it.
 		if (Sources.Zones)
@@ -1947,7 +1954,17 @@ namespace DreamCity::Project
 			}
 		}
 
-		// What the lots plots claimed are for, and are in a story: the plots'.
+		// The places the .dct names, each bound to a lot and held to where the bake before put it (City.md, Anchors); the lots
+		// it reserves for levels made by hand on them, and the lots its sightlines hold down -- before the lots' heights are
+		// shared between their walls and their buildings grow.
+		Out.Anchors = BindAnchors(City, Out.Layout, Out.Diagnostics);
+		if (!City.Definition.AnchorsBefore.IsEmpty())
+		{
+			KeepAnchors(City, City.Definition.AnchorsBefore, Out);
+		}
+		StageReserves(City, Out);
+		HoldSightlines(City, Out);
+
 		if (!City.Definition.ClaimedPlaces.IsEmpty())
 		{
 			for (FDreamCityLot& Lot : Out.Layout.Lots)

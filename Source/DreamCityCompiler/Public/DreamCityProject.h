@@ -24,7 +24,9 @@ struct FDreamCityPlacedPiece;
 class UDreamCityData;
 class UDreamCityOverrides;
 class UTexture2D;
+class UMaterialInterface;
 class UWorld;
+enum class EDreamCitySurfaceKind : uint8;
 
 // A city and everything it names, compiled together: the .dct, the .dcg grammars it imports, the .dck kits those name.
 // Text is read through IDreamCityTextFiles, packages are found through FDreamCityPackages, splines and mesh bounds come
@@ -164,6 +166,13 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 	 *  of their lots, with what each sells and when it is open (DreamCityLife.h). */
 	FDreamCityLife Life;
 	TArray<FDreamCityShop> Shops;
+
+	/** The places its .dct names, each bound to a lot, in the order it names them (City.md, Anchors): bound as it says, then
+	 *  held to the bake before by the compile baking it (KeepAnchors). */
+	TArray<FDreamCityAnchor> Anchors;
+
+	/** The lots its .dct reserves for levels made by hand, each with where its level instance stands (City.md, Reserves). */
+	TArray<FDreamCityReserve> Reserves;
 
 	/** The layout's and the expansions'. The layout's are said against the .dct, each at the statement making the first
 	 *  of the things it is about that the .dct makes (Docs/Project.md). An expansion's are said once per place in a
@@ -378,6 +387,32 @@ namespace DreamCity::Project
 	 */
 	DREAMCITYCOMPILER_API int32 AnchorOverrides(const FDreamCityBuiltCity& Built, UDreamCityOverrides& Overrides);
 
+	/** Each anchor where its lot's frame puts it now (FDreamCityAnchor::World), and one facing another turned to it. */
+	DREAMCITYCOMPILER_API void PlaceAnchors(const FDreamCityLayout& Layout, TArray<FDreamCityAnchor>& Anchors);
+
+	/** The anchors City names, each bound to a lot of Layout as it says; one bound to none is said (DCT6103) and left out. */
+	DREAMCITYCOMPILER_API TArray<FDreamCityAnchor> BindAnchors(const FDreamCityCompiledCity& City, const FDreamCityLayout& Layout, TArray<FDreamCityDiagnostic>& OutDiagnostics);
+
+	/**
+	 * Holds each of Built's anchors that Before has, said as it was, to where the bake before put it: on its lot where it stood
+	 * in it while the lot is made, said where its lot is gone (DCT6101) or where it stands farther than its Tolerance from
+	 * there (DCT6102), into Built's diagnostics.
+	 */
+	DREAMCITYCOMPILER_API void KeepAnchors(const FDreamCityCompiledCity& City, TConstArrayView<FDreamCityAnchor> Before, FDreamCityBuiltCity& Built);
+
+	/**
+	 * Reserves for levels made by hand the lots of the anchors City's reserves name (City.md, Reserves): nothing grown on each,
+	 * its height the reserve's, and where its level instance stands, into Built's Reserves. One whose anchor is bound to no
+	 * lot, or to a landmark's, is said (DCT6104).
+	 */
+	DREAMCITYCOMPILER_API void StageReserves(const FDreamCityCompiledCity& City, FDreamCityBuiltCity& Built);
+
+	/**
+	 * Holds every lot City's sightlines cross below them, Margin under the line where it comes nearest the line's start
+	 * (City.md, Sightlines): its height cut, the lot marked capped, and how many and by how much said (DCT6111).
+	 */
+	DREAMCITYCOMPILER_API void HoldSightlines(const FDreamCityCompiledCity& City, FDreamCityBuiltCity& Built);
+
 	/** A city as a tool names it: a package ("@scope/rest", "/Game/rest") through the package roots, anything else a
 	 *  file relative to the project. */
 	DREAMCITYCOMPILER_API FString ResolveCity(const FString& City, const FDreamCityPackages& Packages = FDreamCityPackages::Default());
@@ -395,9 +430,29 @@ namespace DreamCity::Project
 	/** Compiles the city at File with the splines of World (none when null) and the meshes' own bounds, and builds it
 	 *  when it compiles -- on the ground it names in World, if it names one (DCT8005 when World has none). The plots of World
 	 *  that are for the city actor For, or for any city when it is null, are landmarks of it (FDreamCityLevelPlots), and the zones
-	 *  that are for it lie over it (FDreamCityLevelZones). False, with the diagnostics in City, when it does not compile. */
+	 *  that are for it lie over it (FDreamCityLevelZones). Its anchors are held to where Before, the bake before, put them
+	 *  (KeepAnchors). False, with the diagnostics in City, when it does not compile. */
 	DREAMCITYCOMPILER_API bool CompileAndBuild(const FString& File, const UWorld* World, const UDreamCityOverrides* Overrides, FDreamCityCompiledCity& OutCity, FDreamCityBuiltCity& OutBuilt,
-		bool bOffline = false, FDreamCityBuildCache* Cache = nullptr, const ADreamCityActor* For = nullptr);
+		bool bOffline = false, FDreamCityBuildCache* Cache = nullptr, const ADreamCityActor* For = nullptr, const UDreamCityData* Before = nullptr);
+
+	/** What is wrong with drawing a kind of street surface with Material, as the decals a game lays over the ground go
+	 *  (DreamCity::Decals::OfKind): DCT8008 for one that should take them and whose master answers no DBuffer decal, or that
+	 *  is not opaque or masked; DCT8009 for a face that should not and whose master answers them; null when nothing is. A
+	 *  decal -- the streets' paint -- is never wrong. */
+	DREAMCITYCOMPILER_API const TCHAR* DecalProblem(EDreamCitySurfaceKind Kind, const UMaterialInterface& Material);
+
+	/** Each kind of street surface's material as City draws it -- its surfaces' own, else the plugin's -- loaded and looked
+	 *  at by DecalProblem: a warning in City's diagnostics for each that is wrong. One not there is passed over. */
+	DREAMCITYCOMPILER_API void CheckDecals(const FString& File, FDreamCityCompiledCity& City);
+
+	/** Whether a bake of Built would put a story's places where nobody meant them: an anchor farther than its Tolerance from
+	 *  where the bake before put it (DCT6102) or bound to no lot (DCT6103), and a reserve or a sightline of one bound to none
+	 *  (DCT6104, DCT6112). Errors: the bake stops, its asset and its map left as they were, unless they are accepted. */
+	DREAMCITYCOMPILER_API bool AnchorsStopTheBake(const FDreamCityBuiltCity& Built);
+
+	/** Accepts what AnchorsStopTheBake stops at: each of those errors a warning, the anchors standing where they are bound now.
+	 *  How many it accepted. */
+	DREAMCITYCOMPILER_API int32 AcceptAnchorMoves(FDreamCityBuiltCity& Built);
 
 	/** The city's asset at a package path: the one saved there, or a new one. */
 	DREAMCITYCOMPILER_API UDreamCityData* LoadOrCreateData(const FString& Path);

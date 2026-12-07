@@ -86,7 +86,7 @@ namespace DreamCityShortStepTests
 	 *  of land claimed before was turned onto it they had 14, 9, 118, 0 and 0. */
 	const FCity Cities[] = {
 		{ TEXT("the test town"), 10 },
-		{ TEXT("@dreamcity/cities/Island"), 7 },
+		{ TEXT("@dreamcity/cities/Island"), 11 },
 		{ TEXT("@dreamcity/cities/Medieval"), 99 },
 		{ TEXT("@dreamcity/cities/Night"), 0 },
 		{ TEXT("@dreamcity/cities/Wards"), 0 },
