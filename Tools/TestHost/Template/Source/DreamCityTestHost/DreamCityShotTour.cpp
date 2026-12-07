@@ -684,6 +684,9 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 			{
 				FDispatchAt& Dispatch = Dispatches.AddDefaulted_GetRef();
 				Dispatch.Duty = Duty;
+				// mid<X>: along the longest lane near there, rather than there.
+				Dispatch.bMidLane = Numbers[0].StartsWith(TEXT("mid"));
+				Numbers[0] = Dispatch.bMidLane ? Numbers[0].RightChop(3) : Numbers[0];
 				Dispatch.Location = FVector(FCString::Atod(*Numbers[0]), FCString::Atod(*Numbers[1]), FCString::Atod(*Numbers[2]));
 				Dispatch.At = FCString::Atod(*Numbers[3]);
 				Dispatch.Dwell = Numbers.IsValidIndex(4) ? FCString::Atod(*Numbers[4]) : Dispatch.Dwell;
@@ -1070,40 +1073,78 @@ void UDreamCityShotTour::TendStimuli(UWorld& World, const float DeltaTime)
 		{
 			continue;
 		}
-		Dispatch.bSent = true;
 		if (Dispatch.AfterSent != INDEX_NONE)
 		{
-			// Where that one is, then on along its track and the first each leads to, Ahead further.
+			// Once that one stands: Ahead further on along its lane, short of the lane's end by 3 m at most, so that one sent
+			// there comes along the lane past it. Not before the one it follows is sent.
+			if (Dispatches.IsValidIndex(Dispatch.AfterSent) && !Dispatches[Dispatch.AfterSent].bSent)
+			{
+				continue;
+			}
+			const int32 After = Dispatches.IsValidIndex(Dispatch.AfterSent) ? Dispatches[Dispatch.AfterSent].Number : INDEX_NONE;
 			bool bFound = false;
+			bool bStands = false;
+			double Ahead = 0.0;
 			for (TObjectIterator<UDreamCityTrafficComponent> It; It && !bFound; ++It)
 			{
 				const FDreamCityVehicleSim* Sim = It->GetWorld() == &World ? It->GetSim() : nullptr;
-				if (!Sim || !Dispatched.IsValidIndex(Dispatch.AfterSent))
+				if (!Sim || After == INDEX_NONE)
 				{
 					continue;
 				}
 				Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Vehicle)
 				{
-					if (bFound || int32(Vehicle.Number) != Dispatched[Dispatch.AfterSent])
+					if (bFound || int32(Vehicle.Number) != After)
 					{
 						return;
 					}
-					const FDreamCityLaneGraph& Graph = Sim->GetGraph();
-					int32 Track = Vehicle.Place.Track;
-					double Distance = Vehicle.Place.Distance + Dispatch.Ahead;
-					for (int32 Step = 0; Step < 16 && Distance > Graph.GetTrack(Track).Length && !Graph.NextOf(Track).IsEmpty(); ++Step)
-					{
-						Distance -= Graph.GetTrack(Track).Length;
-						Track = Graph.NextOf(Track)[0];
-					}
-					Dispatch.Location = Graph.PointAt(Track, Distance);
 					bFound = true;
+					bStands = Vehicle.PullStage == EDreamCityPullStage::Standing;
+					const FDreamCityLaneGraph& Graph = Sim->GetGraph();
+					const double Distance = FMath::Min(Vehicle.Place.Distance + Dispatch.Ahead, Graph.GetTrack(Vehicle.Place.Track).Length - 300.0);
+					Ahead = Distance - Vehicle.Place.Distance;
+					Dispatch.Location = Graph.PointAt(Vehicle.Place.Track, Distance);
 				});
+			}
+			if (bFound && !bStands)
+			{
+				continue;
 			}
 			if (!bFound)
 			{
+				Dispatch.bSent = true;
 				UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s not sent, %.1f s in: no sent vehicle %d"), *Dispatch.Duty, TourTime, Dispatch.AfterSent + 1);
 				continue;
+			}
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s sent %.0f m on along the lane sent vehicle %d stands in"), *Dispatch.Duty, Ahead / 100.0, Dispatch.AfterSent + 1);
+		}
+		Dispatch.bSent = true;
+		if (Dispatch.bMidLane)
+		{
+			for (TObjectIterator<UDreamCityTrafficComponent> It; It; ++It)
+			{
+				const FDreamCityVehicleSim* Sim = It->GetWorld() == &World ? It->GetSim() : nullptr;
+				if (!Sim)
+				{
+					continue;
+				}
+				const FDreamCityLaneGraph& Graph = Sim->GetGraph();
+				// The longest lane within 150 m; on it 30 m from its start, or a third of the way along one shorter than 90 m.
+				int32 Best = INDEX_NONE;
+				int32 Lanes = 0;
+				for (const int32 Track : Graph.TracksNear(Dispatch.Location, 15000.0))
+				{
+					const bool bLane = Graph.GetTrack(Track).Lane != INDEX_NONE;
+					Lanes += bLane ? 1 : 0;
+					Best = bLane && (Best == INDEX_NONE || Graph.GetTrack(Track).Length > Graph.GetTrack(Best).Length) ? Track : Best;
+				}
+				const double Length = Best != INDEX_NONE ? Graph.GetTrack(Best).Length : 0.0;
+				if (Best != INDEX_NONE)
+				{
+					Dispatch.Location = Graph.PointAt(Best, FMath::Min(Length / 3.0, 3000.0));
+				}
+				UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s sent along the longest of %d lanes near there, %.0f m long"), *Dispatch.Duty, Lanes, Length / 100.0);
+				break;
 			}
 		}
 		const int64 Duty = StaticEnum<EDreamCityDuty>()->GetValueByNameString(Dispatch.Duty);
@@ -1114,6 +1155,7 @@ void UDreamCityShotTour::TendStimuli(UWorld& World, const float DeltaTime)
 		}
 		if (Number != INDEX_NONE)
 		{
+			Dispatch.Number = Number;
 			Dispatched.Add(Number);
 			SentOnFrame = FMath::Max(Moved, 0);
 		}
@@ -1528,7 +1570,7 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 			{
 				if (Sent != INDEX_NONE)
 				{
-					if (Dispatched.IsValidIndex(Sent) && int32(Vehicle.Number) == Dispatched[Sent])
+					if (Dispatches.IsValidIndex(Sent) && Dispatches[Sent].Number != INDEX_NONE && int32(Vehicle.Number) == Dispatches[Sent].Number)
 					{
 						Best = 0.0;
 						Them = It->GetVehicleActor(Slot) ? It->GetVehicleActor(Slot)->GetActorTransform() : Sim->TransformOf(Slot, 1.0);

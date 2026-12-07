@@ -32,8 +32,8 @@ class UStaticMeshComponent;
  * from the start, saving every frame to <name>_m<frame>.png in place of the one picture: for what a renderer carries from
  * frame to frame -- a smear, noise -- as the view moves. -DreamCityShotEvery=<n> saves only every n-th of them, and the last.
  *
- * A car_sent_<k>_* shot is aimed at the k-th vehicle the tour sent (-DreamCityShotDispatch, -DreamCityShotPark, from 1), once
- * it is, wherever it is, and with -DreamCityShotMove the camera keeps high behind it all through the frames, looking on down
+ * A car_sent_<k>_* shot is aimed at the vehicle the k-th entry of -DreamCityShotDispatch sent (from 1), once it is sent,
+ * wherever it is, and with -DreamCityShotMove the camera keeps high behind it all through the frames, looking on down
  * its way: how it goes by what is in its way, round corners and to where it stands.
  *
  * A city whose clock is held -- -DreamCityHour, the first place's h= -- or follows a time source is dealt again for that
@@ -122,13 +122,17 @@ private:
 
 	/** -DreamCityShotDispatch=<Duty>@X,Y,Z,Seconds[,Dwell];...: vehicles of a duty sent somewhere so far into the tour
 	 *  (UDreamCityTrafficComponent::Dispatch), standing there Dwell seconds; and the numbers of those sent, to tell of.
-	 *  <Duty>@sent<k>+<cm>,Seconds[,Dwell] sends it that far on along the way the k-th sent is then going. */
+	 *  <Duty>@sent<k>+<cm>,Seconds[,Dwell] sends it, once the vehicle the k-th entry sent stands, that far on along its lane,
+	 *  short of the lane's end: one sent there comes along the lane past it. <Duty>@mid<X>,Y,Z,... sends it 30 m along the longest
+	 *  lane within 150 m of there (a third of the way along one shorter than 90 m). */
 	struct FDispatchAt
 	{
 		FString Duty;
 		FVector Location = FVector::ZeroVector;
 		int32 AfterSent = INDEX_NONE;
 		double Ahead = 0.0;
+		int32 Number = INDEX_NONE;
+		bool bMidLane = false;
 		double At = 0.0;
 		double Dwell = 90.0;
 		bool bSent = false;
