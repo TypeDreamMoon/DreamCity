@@ -709,9 +709,9 @@ private:
 	 *  side in the lane. */
 	double SideNow(const FDreamCityVehicle& Vehicle) const;
 
-	/** Whether one told to make way has its body over at the side it goes for, so it may stand: one with no body told, or none
-	 *  at all, is over as it is drawn; one whose body stands still, as over as it will go. */
-	bool IsBodyAside(int32 Slot) const;
+	/** Whether one told to make way has its body over at the side it goes for, within Within, cm, so it may stand: one with no
+	 *  body told, or none at all, is over as it is drawn; one whose body stands still, as over as it will go. */
+	bool IsBodyAside(int32 Slot, double Within) const;
 
 	/** How far on along its way a vehicle's front is from Distance along Track, cm: false where Track is not on it, near. */
 	bool DistanceOnWay(const FDreamCityVehicle& Vehicle, int32 Track, double Distance, double& OutDistance) const;
@@ -753,12 +753,21 @@ private:
 	/** Whether one with the way has to stop for what is in, or about to be in, the junction it comes to. */
 	bool PriorityWaits(int32 Slot, double ToLine) const;
 
+	/** Whether Vehicle, without the way, is to take a way through a junction that crosses one a vehicle with the way is about
+	 *  to take: stopped short of it for that one, as long as it comes. */
+	bool HeldForPriority(const FDreamCityVehicle& Vehicle) const;
+
+	/** Whether Vehicle, braking as it means to from where it is, would come to stand on a place to keep clear on its way -- a
+	 *  crossing -- or stands on one now. */
+	bool StopsOnKeepClear(const FDreamCityVehicle& Vehicle) const;
+
 	/** Whether the vehicle in Slot, first of its lane and ToLine short of its stop line, waits there where no lights stand: for
 	 *  a stop sign, until it has stood at the line; for whoever is on a way through the junction that crosses its own; for
 	 *  whoever comes up to such a way with the way over its own, as YieldTime asks -- unless that one stands at its line, and
 	 *  this has waited YieldPatience; for one without the way over it that has waited YieldPatience, where it can still stop
 	 *  comfortably; and for one with no more way than its own that came to wait first -- an order none can wait round in a
-	 *  circle in. */
+	 *  circle in. Not for one held for a vehicle with the way (HeldForPriority): it goes nowhere till that one has come
+	 *  through, which may be waiting behind this. */
 	bool WaitsForWay(int32 Slot, double ToLine) const;
 
 	/** What a vehicle would have ahead on Track at Here, other than Skip: whatever is in front on the track, and what is in

@@ -5,6 +5,7 @@
 #include "ChaosVehicleWheel.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "DreamCityChaosGrounds.h"
 #include "DreamCityChaosSteering.h"
 #include "DreamCityChaosWheels.h"
 #include "DreamCityLog.h"
@@ -168,6 +169,13 @@ void ADreamCityChaosVehicle::PostInitializeComponents()
 	}
 }
 
+void ADreamCityChaosVehicle::BeginPlay()
+{
+	Super::BeginPlay();
+	// What its wheels stand on forgotten whenever a body leaves the scene: the engine's suspension would read it gone.
+	DreamCity::Traffic::ChaosGrounds::Add(*this);
+}
+
 void ADreamCityChaosVehicle::Tick(const float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -183,6 +191,7 @@ void ADreamCityChaosVehicle::EndPlay(const EEndPlayReason::Type Reason)
 	{
 		SayIfInStep(TEXT("destroyed"));
 	}
+	DreamCity::Traffic::ChaosGrounds::Remove(*this);
 	Super::EndPlay(Reason);
 }
 
@@ -320,6 +329,12 @@ FTransform ADreamCityChaosVehicle::GetTrafficOffset() const
 double ADreamCityChaosVehicle::GetTrafficWheelBase() const
 {
 	return WheelBase;
+}
+
+double ADreamCityChaosVehicle::GetTrafficSteerAngleAt(const double Speed)
+{
+	const DreamCity::Traffic::ChaosSteering::FSteering* How = HowSteered();
+	return How ? How->MostAt(Speed, GetTrafficMaxSteerAngle()) : GetTrafficMaxSteerAngle();
 }
 
 const DreamCity::Traffic::ChaosSteering::FSteering* ADreamCityChaosVehicle::HowSteered()

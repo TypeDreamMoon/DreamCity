@@ -544,32 +544,27 @@ bool FDreamCityRealSizeBodiesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRealSizeBodiesTightTest, "DreamCity.Life.Traffic.RealSizes.WithJustThirtyCentimetresBesideASweepersBodyAnAmbulanceCannotGoByAndWaitsAgainAndAgain",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRealSizeBodiesTightTest, "DreamCity.Life.Traffic.RealSizes.WithJustThirtyCentimetresBesideASweepersBodyTheSweeperGoesOnAndTheAmbulanceFollows",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityRealSizeBodiesTightTest::RunTest(const FString& Parameters)
 {
-	// What it does now, not what it should: an ambulance behind a street sweeper, both with bodies, has 30 cm beside it only with
-	// both as far over as they may be. The sweeper is told to stop once its body is within 15 cm of its side, and the bodies
-	// never have 30 cm between them: it cannot go by. The ambulance waits behind it, never in it nor pushing it, until the way
-	// lapses after 10 s; once the two move on, the way is the ambulance's again, the sweeper is told to stop again and the
-	// ambulance stands again, over and over. Just 30 cm of room, with bodies, is not enough to go by: what it should do is left
-	// for when the traffic is driven by a game's own vehicles.
+	// An ambulance behind a street sweeper, both with bodies, has 30 cm beside it only with both exactly as far over as they may
+	// be: bodies never quite are, so they would never have 30 cm between them. Stopped, the sweeper would only be waited on --
+	// till the way lapsed, and again once the two moved on. So it is told to go on, slowly, and the ambulance follows it, as
+	// with no room at all: never told to stop, never in it nor pushing it, never standing behind it, to the road's end.
 	using namespace DreamCityTests;
 	const FDreamCityTraffic Straight = LayStraight(*this);
-	const FCase Case{ SweeperSize, AmbulanceSize, true, 4.0 };
+	const FCase Case{ SweeperSize, AmbulanceSize, true };
 	const FString Name = Case.Name();
 	const FRun Out = Run(*this, Straight, Case);
 	TestApart(*this, Case, Out);
-	TestFalse(FString::Printf(TEXT("%s: not at the road's end"), *Name), Out.bAtEnd);
-	TestEqual(FString::Printf(TEXT("%s: %.1f cm beside it, never come beside the car with less than 30 cm between the bodies"), *Name, RoomBeside(Case.Car, Case.Priority)),
-		Out.BeganBesideTight, 0);
+	TestEqual(FString::Printf(TEXT("%s: %.1f cm beside it, steps the car was told to stop"), *Name, RoomBeside(Case.Car, Case.Priority)), Out.StopSteps, 0);
+	TestTrue(FString::Printf(TEXT("%s: the car told to go on slowly"), *Name), Out.SlowSteps > 0);
 	TestEqual(FString::Printf(TEXT("%s: never asked to go on up against it"), *Name), Out.PushSteps, 0);
-	TestTrue(FString::Printf(TEXT("%s: the car told to stop"), *Name), Out.StopAt >= 0.0);
 	TestFalse(FString::Printf(TEXT("%s: not gone by"), *Name), Out.bPassed);
-	TestTrue(FString::Printf(TEXT("%s: standing behind it, made way for no more after %.0f s: stood %.2f s at most"), *Name, WayLasts, Out.StoodLongest), Out.bLapsed);
-	TestTrue(FString::Printf(TEXT("%s: once on again, the car told to stop again: at %.3f s, %.1f cm on"), *Name, Out.StopAgainAt, Out.OnAfterLapse), Out.StopAgainAt > Out.LapsedAt);
-	TestTrue(FString::Printf(TEXT("%s: and the ambulance standing behind it again: %.2f s at most"), *Name, Out.StoodAgainLongest), Out.StoodAgainLongest >= 1.0);
+	TestTrue(FString::Printf(TEXT("%s: following it, never standing a second behind it: stood %.2f s at most"), *Name, Out.StoodLongest), Out.StoodLongest < 1.0 && !Out.bLapsed);
+	TestTrue(FString::Printf(TEXT("%s: the two going on to the road's end"), *Name), Out.bAtEnd);
 	return true;
 }
 

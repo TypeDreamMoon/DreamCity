@@ -78,6 +78,13 @@ public:
 		return 35.0;
 	}
 
+	/** The furthest its wheels turn, degrees, going at Speed, cm/s: less than GetTrafficMaxSteerAngle for a car whose steering
+	 *  is taken back as it goes faster. The traffic slows it for a bend to where it can turn it. */
+	virtual double GetTrafficSteerAngleAt(const double Speed)
+	{
+		return GetTrafficMaxSteerAngle();
+	}
+
 	/** Whether it is wrecked, no car to drive: the traffic lets go of it, and never takes it up again until it is put away. */
 	virtual bool IsWrecked() const
 	{

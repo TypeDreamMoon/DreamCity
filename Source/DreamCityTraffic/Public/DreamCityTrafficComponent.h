@@ -933,8 +933,9 @@ private:
 	AActor* Acquire(int32 Kind);
 	void Store(AActor* Actor, int32 Kind);
 
-	/** Lets go of a slot's body: the traffic drives it no more. */
-	void Lose(int32 Slot);
+	/** Lets go of a slot's body: the traffic drives it no more. Stuck, up against what the traffic does not know of, it is not
+	 *  taken up again. */
+	void Lose(int32 Slot, bool bStuck = false);
 
 	/** The pawns the local players control that collide: one that collides with nothing the traffic goes through. */
 	TArray<APawn*> PlayerPawns() const;
@@ -1288,6 +1289,17 @@ private:
 
 		/** The lamps its actor was last given. */
 		uint16 Lamps = 0;
+
+		/** Seconds its body has been told to go on and gone nowhere. */
+		double Pressed = 0.0;
+
+		/** The throttle its body was last given. */
+		float Throttle = 0.0f;
+
+		/** The speed a bend held its body to, cm/s, and until when in the traffic's time: until all of it is round, not its
+		 *  front alone. */
+		double BendHeld = 0.0;
+		double BendHeldUntil = -1.0;
 	};
 	TArray<FNear> Near;
 
@@ -1301,6 +1313,9 @@ private:
 		double Settled = 0.0;
 
 		bool bTaken = false;
+
+		/** Let go of up against what the traffic does not know of: not taken up again. */
+		bool bStuck = false;
 	};
 	TArray<FLoose> Loose;
 
