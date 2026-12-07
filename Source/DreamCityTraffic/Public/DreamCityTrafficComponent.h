@@ -1296,6 +1296,9 @@ private:
 		/** Seconds its body has been told to go on and gone nowhere. */
 		double Pressed = 0.0;
 
+		/** Seconds its body has been told to go on and only crawled. */
+		double Crawled = 0.0;
+
 		/** The throttle its body was last given. */
 		float Throttle = 0.0f;
 

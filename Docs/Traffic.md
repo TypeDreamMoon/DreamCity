@@ -292,6 +292,8 @@ anything else of the level's that only collides it knows nothing of, and drives 
 there: a body in the physics scene runs into it, as a body would, and, knocked off its way or turned from it so, is let go
 of as above. One that runs up against it and stands -- told to go at 1 m/s or more, its throttle half open or more, and
 going slower than 10 cm/s for 2 s -- is let go of then, before it turns on it, and stands where it is: not taken up again, nor driven on into it.
+So is one that only crawls, scraping along it or against another body: so driven, slower than 30 cm/s and than a quarter of
+what it is told, for 5 s -- over a kerb it is over in less.
 
 A body goes back to being moved along its lane, or to an instance, only on its way and facing along it, and never to an
 instance where a player sees it: nothing jumps in front of a player. Actors are kept when put away, hidden and colliding
