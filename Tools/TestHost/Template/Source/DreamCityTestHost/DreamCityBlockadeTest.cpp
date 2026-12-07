@@ -3,7 +3,8 @@
 // A blockade shut on a navigation mesh the engine builds (Navigation.md, Blockades): two platforms a bridge joins, the bridge
 // marked a blockade across its middle. Asked as the mesh does by default, no way over it -- said apart, a search that must reach
 // its end failed at once -- and a filter that lets through finds the way over it, its search made as ever; the blockade taken
-// away, joined again.
+// away, joined again. And the leaks of a city laid over such ground: found where no blockade stops a way, and a road's way in
+// left unsaid only up to the blockade standing, not to one farther on that does not.
 
 #include "ActorFactories/ActorFactory.h"
 #include "Builders/CubeBuilder.h"
@@ -246,6 +247,88 @@ namespace DreamCityBlockadeTest
 		TestTrue(FString::Printf(TEXT("the gap on the bridge, where the way comes onto the east (%s)"), *Leaks[0].Gap.ToCompactString()), Leaks[0].Gap.X >= 2400.0 && Leaks[0].Gap.X <= 3300.0);
 		// Every region open: nothing leaks out of what is shut.
 		TestEqual(TEXT("all open: none"), DreamCity::Navigation::FindLeaks(*Mesh, *City, [](FName) { return true; }).Num(), 0);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLeaksStandingTest, "DreamCityHost.Navigation.Leaks.ARoadsWayInIsUnsaidOnlyUpToTheBlockadeStandingNotOneFartherOn",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDreamCityLeaksStandingTest::RunTest(const FString& Parameters)
+	{
+		// A platform of A's, and a road of B's off it, 25 m, two blockades across it: A's into B's 5 m along, not there -- gone
+		// round -- and B's into C's 23 m along, there on the mesh.
+		FPlayed Played;
+		UWorld& World = *Played.World;
+		const FBox2D West(FVector2D(0.0, 0.0), FVector2D(2000.0, 2000.0));
+		Slab(World, West);
+		Slab(World, FBox2D(FVector2D(1900.0, 700.0), FVector2D(4500.0, 1300.0)));
+		UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(&World);
+		if (!TestNotNull(TEXT("the world's navigation"), Navigation))
+		{
+			return false;
+		}
+		ANavMeshBoundsVolume* Bounds = Volume<ANavMeshBoundsVolume>(World, FBox(FVector(-500.0, -500.0, -300.0), FVector(5000.0, 2500.0, 500.0)));
+		Navigation->OnNavigationBoundsUpdated(Bounds);
+		FActorSpawnParameters Spawn;
+		Spawn.bDeferConstruction = true;
+		ARecastNavMesh* Mesh = World.SpawnActor<ARecastNavMesh>(Spawn);
+		const FProperty* Generation = ANavigationData::StaticClass()->FindPropertyByName(TEXT("RuntimeGeneration"));
+		if (Generation && Generation->GetElementSize() == sizeof(ERuntimeGenerationType))
+		{
+			*Generation->ContainerPtrToValuePtr<ERuntimeGenerationType>(Mesh) = ERuntimeGenerationType::Dynamic;
+		}
+		Mesh->TileSizeUU = 800.0f;
+		Mesh->FinishSpawning(FTransform::Identity);
+		ANavModifierVolume* Far = Volume<ANavModifierVolume>(World, FBox(FVector(4250.0, 600.0, -100.0), FVector(4350.0, 1400.0, 300.0)));
+		Far->SetAreaClass(UDreamCityNavAreaBlockade::StaticClass());
+		Navigation->Build();
+		Mesh->EnsureBuildCompletion();
+		Played.Play();
+
+		UDreamCityData* City = NewObject<UDreamCityData>(GetTransientPackage());
+		City->Lots = { LotOver(West, TEXT("A"), 1) };
+		City->Regions.SetNum(3);
+		City->Regions[0].Id = TEXT("A");
+		City->Regions[1].Id = TEXT("B");
+		City->Regions[2].Id = TEXT("C");
+		FDreamCitySubEdge& Road = City->Network.SubEdges.AddDefaulted_GetRef();
+		Road.Id = FDreamCityIdBuilder(EDreamCityIdKind::Edge).Int(1).Build();
+		Road.Points = { FVector(2000.0, 1000.0, 0.0), FVector(4500.0, 1000.0, 0.0) };
+		Road.Width = 400.0;
+		Road.Sidewalk = 100.0;
+		City->RoadRegions.Add(Road.Id, TEXT("B"));
+		// A block of B's beside it, well away, so that the road is on a side of one.
+		FDreamCityBlock& Block = City->Blocks.AddDefaulted_GetRef();
+		Block.Region = TEXT("B");
+		Block.Shape.AddDefaulted_GetRef().Outer.Points = { FVector2D(9000.0, 9000.0), FVector2D(9100.0, 9000.0), FVector2D(9100.0, 9100.0), FVector2D(9000.0, 9100.0) };
+		Block.Sides.AddDefaulted_GetRef().SubEdge = 0;
+		const auto Across = [&City, &Road](const double X, const FName Inside, const FName Outside, const int32 Number)
+		{
+			FDreamCityBlockade& Blockade = City->Blockades.AddDefaulted_GetRef();
+			Blockade.Id = FDreamCityIdBuilder(EDreamCityIdKind::Blockade).Int(Number).Build();
+			Blockade.Kind = EDreamCityBlockadeKind::Road;
+			Blockade.Way = Road.Id;
+			Blockade.Inside = Inside;
+			Blockade.Outside = Outside;
+			Blockade.Location = FVector(X, 1000.0, 0.0);
+			Blockade.Across = FVector2D(1.0, 0.0);
+			Blockade.Width = 600.0f;
+			Blockade.MaxZ = 300.0f;
+		};
+		Across(2500.0, TEXT("A"), TEXT("B"), 1);
+		Across(4300.0, TEXT("B"), TEXT("C"), 2);
+
+		// A alone: the first stands, the second not -- B's shut on both its sides. The way round the first onto B's road found,
+		// short of the second -- not left unsaid as far as the second, which does not stand.
+		const TArray<FDreamCityNavLeak> Leaks = DreamCity::Navigation::FindLeaks(*Mesh, *City, [](const FName Region) { return Region == TEXT("A"); });
+		if (TestEqual(TEXT("A alone: the way round the blockade standing, one leak"), Leaks.Num(), 1))
+		{
+			TestTrue(TEXT("from A into B"), Leaks[0].FromRegion == TEXT("A") && Leaks[0].ToRegion == TEXT("B"));
+			TestTrue(FString::Printf(TEXT("the gap on the road, short of the second (%s)"), *Leaks[0].Gap.ToCompactString()),
+				Leaks[0].Gap.X >= 2000.0 && Leaks[0].Gap.X <= 4300.0);
+		}
+		// A and B: the second stands, the road B's, open; the second on the mesh, nothing past it.
+		TestEqual(TEXT("A and B: none"), DreamCity::Navigation::FindLeaks(*Mesh, *City, [](const FName Region) { return Region != TEXT("C"); }).Num(), 0);
 		return true;
 	}
 }
