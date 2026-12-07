@@ -711,6 +711,91 @@ bool FDreamCityGiveWayCircleTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGiveWayHeldTest, "DreamCity.Traffic.JunctionControl.OneFirstAtItsLineThatCannotGoDoesNotHoldTheJunction",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityGiveWayHeldTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityCompiledCity City = Compile(*this, CrossTown(false));
+	const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+	const int32 Cross = TeeOf(Layout);
+	if (!TestTrue(TEXT("the cross"), Cross != INDEX_NONE))
+	{
+		return false;
+	}
+	FDreamCityTrafficSettings Settings;
+	Settings.Density = 0.0;
+	Settings.MaxVehicles = 0;
+	FDreamCityVehicleSim Sim(MakeShared<const FDreamCityLaneGraph>(Layout.Traffic), {}, {}, Settings, 9, TArray<bool>(), RulesOf(Layout, City.Definition));
+	const FDreamCityLaneGraph& Graph = Sim.GetGraph();
+	// Two ways through from two roads that cross each other and go out onto different lanes, every road giving way.
+	const TArray<int32> Ways = WaysThrough(Graph, Cross);
+	int32 First = INDEX_NONE;
+	int32 Second = INDEX_NONE;
+	for (int32 A = 0; A < Ways.Num() && First == INDEX_NONE; ++A)
+	{
+		for (int32 B = 0; B < Ways.Num() && First == INDEX_NONE; ++B)
+		{
+			if (A != B && WaysCross(Graph, Ways[A], Ways[B]) && Graph.NextOf(Ways[A])[0] != Graph.NextOf(Ways[B])[0]
+				&& Graph.GetTrack(Graph.PreviousOf(Ways[A])[0]).FromNode != Graph.GetTrack(Graph.PreviousOf(Ways[B])[0]).FromNode)
+			{
+				First = Ways[A];
+				Second = Ways[B];
+			}
+		}
+	}
+	if (!TestTrue(TEXT("two ways through that cross"), First != INDEX_NONE))
+	{
+		return false;
+	}
+	FDreamCityViewer Viewer;
+	Viewer.Location = FVector(0.0, 0.0, 5000.0);
+	Viewer.Forward = -FVector::UpVector;
+	Viewer.HalfFieldOfView = FMath::DegreesToRadians(60.0);
+	const double Step = 1.0 / 30.0;
+	// The first's way out stands full -- one standing just onto it, held there -- and the first comes to its line first; the
+	// second comes to its own two seconds after. The first can go nowhere: the second goes through once it has seen so.
+	const int32 Out = Graph.NextOf(First)[0];
+	Sim.Add(Out, 600.0, 0.0);
+	FDreamCityObstacle Held;
+	Held.Track = Out;
+	Held.Distance = 650.0;
+	Held.Length = 20.0;
+	Sim.SetObstacles({ Held });
+	const auto PutAt = [&Sim, &Graph](const int32 Way, const double Short)
+	{
+		const int32 In = Graph.PreviousOf(Way)[0];
+		const FDreamCityTrack& Lane = Graph.GetTrack(In);
+		const double Front = (Lane.StopAt >= 0.0 ? Lane.StopAt : Lane.Length) - Short;
+		const FDreamCityAgentHandle Handle = Sim.Add(In, Front, 0.0);
+		Sim.SetWay(Handle, { In, Way, Graph.NextOf(Way)[0] }, Front);
+		return Handle;
+	};
+	const FDreamCityAgentHandle Blocked = PutAt(First, 0.0);
+	FDreamCityAgentHandle Then;
+	double Through = -1.0;
+	bool bFirstIn = false;
+	for (int32 Round = 0; Round < 40 * 30 && Through < 0.0; ++Round)
+	{
+		if (Round == 60)
+		{
+			Then = PutAt(Second, 300.0);
+		}
+		Sim.Step(Step, { Viewer });
+		const FDreamCityVehicle* Its = Then.IsValid() ? Sim.GetVehicles().Find(Then) : nullptr;
+		if (Its && Its->Place.Track == Graph.NextOf(Second)[0])
+		{
+			Through = Sim.GetTime() - 2.0;
+		}
+		const FDreamCityVehicle* Ahead = Sim.GetVehicles().Find(Blocked);
+		bFirstIn |= Ahead && Ahead->Place.Track != Graph.PreviousOf(First)[0];
+	}
+	AddInfo(FString::Printf(TEXT("the second through %.1f s after it came; the first went in %d"), Through, bFirstIn));
+	TestTrue(TEXT("the one with nowhere to go stays at its line"), !bFirstIn);
+	TestTrue(FString::Printf(TEXT("the second goes through, not waiting on it for ever: %.1f s"), Through), Through >= 0.0 && Through < 20.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGiveWayRoadTest, "DreamCity.Traffic.JunctionControl.ARoadOnItsWayHasItOverOneGivingWayHoweverItTurns",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

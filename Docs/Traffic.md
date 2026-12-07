@@ -135,11 +135,13 @@ in a game. Each step:
 - **Junctions without lights.** Where no lights run a junction its rule says how each road comes in -- on its way, giving
   way, or stopping first -- and the first vehicle of a lane holds at its stop line, or where none is drawn the lane's end:
   coming by a stop sign until it has stood there `StopTime` (1 s); for whoever is on a way through the junction that
-  crosses its own, or ends on the lane its own ends on; for whoever comes up to such a way with the way over its own --
+  crosses its own, or ends on the lane its own ends on -- on where it crosses, within 2.5 m of it, or coming on to it; not
+  one past it, nor one that has stood 3 s short of it, held in the junction by a jam --; for whoever comes up to such a way with the way over its own --
   a road on its way over one giving way or stopping, however either turns; of two on their way, the one not turning across
   the other's -- and would be there before it or within `YieldTime` (3 s) after; and, of those with no more way than its
   own, for one that came to wait at its line first -- however it has crept on since -- or is there sooner, or was made
-  first. A vehicle from a stop sign that has still to stop comes after. Who waits for whom is so an order -- the road,
+  first. A vehicle from a stop sign that has still to stop comes after; one that has stood at its line 8 s, its turn come,
+  goes nowhere for something else -- no room on its way out, a jam past it -- and is waited for no more. Who waits for whom is so an order -- the road,
   then the turn, then who came first -- and nobody waits round in a circle. One that has waited at its line
   `YieldPatience` (12 s) is let go: whoever has the way over it and can still stop comfortably stops at its own line for
   it, and it goes past one with the way standing so. A stream of traffic never keeps one turning across it, or one on a
@@ -174,7 +176,8 @@ in a game. Each step:
   room. It eases across over three seconds, signalling all the way, heading over as it goes, and is still half in the lane
   it left for the first half of it, so that nothing behind there closes up on it.
 - **Coming and going.** A vehicle driving off the end of a lane through the boundary is gone; so is one beyond
-  `DespawnRadius` of every player, or stood still a minute, where none sees it. New ones come, two a step at most, onto
+  `DespawnRadius` of every player, or stood still a minute, where none sees it -- one on its way to pull over as any;
+  not one standing pulled over, or pulling back out after: it stands as long as it was told. New ones come, two a step at most, onto
   lanes round the players, where none sees them, never within `MinSpawnDistance`, with room on the lane. When the
   traffic is first made, or made again, the lanes fill at once, seen or not.
 
@@ -205,7 +208,9 @@ in a game. Each step:
   too narrow for that, it goes on ahead of it at 30 km/h rather than stand where it cannot be passed. They keep to it until it
   has gone by, or stood ten seconds. At a junction it comes to within six seconds, the first coming up to any way across its
   own stops, green or not, on a road with the way over the others as on any; it waits only for what is in the junction across
-  it or about to be -- not for room on the way out, where those make way for it -- and goes through a red light at 15 km/h.
+  it or about to be -- on where its way is crossed or within 2.5 m of it, or coming on to it; not one past it, nor one standing
+  short of it, held in a jammed junction; and not for room on the way out, where those make way for it -- and goes through a
+  red light at 15 km/h.
   Where no lights stand, the first come is first through as ever, but not one stopped for it: one ahead of it on its own way
   waits for nobody stopped for it, and goes, so that the one with the way can follow it.
   Lanes and lights apart, it drives as any other; pulling over near where it was sent, it keeps off the kerb while one made
