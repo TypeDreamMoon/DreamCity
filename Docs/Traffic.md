@@ -256,7 +256,7 @@ further one, the nearest first within each budget).
   way lies as far across its lane as the traffic draws it -- over towards the kerb, making way, moving over from another
   lane -- so the body goes over too (`FDreamCityVehicleSim::WayAhead`; a point of a lane's middle is no longer what it
   gives). Pulling in to its place, or aside for one with the way, its lane's edge is a kerb's face to a body, not a gutter: it goes over no further than
-  10 cm short of the edge, and towards the kerb no steeper than 8 degrees for how fast it goes (as at 1 m/s at least), else its front corner meets
+  10 cm short of the edge, and towards the kerb no steeper than 8 degrees for how fast it goes (as at 1 m/s at least while it moves; standing, no further over), else its front corner meets
   the kerb, cannot be steered off it and, pressed there, is let go of. The one with the way going by a body pulled aside on
   the far side takes the room it does not give over the centre line instead -- as far again as the body is kept from its
   gutter, 90 cm over the line at most -- so the room beside is as it was. Not while something comes the other way there,
