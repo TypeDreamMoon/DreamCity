@@ -1807,6 +1807,42 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 						}
 					});
 					UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d near the camera:%s"), *Shots[Current].Name, Moved, *Near);
+					// One near waiting at its line two minutes and more, not pulled over: its ways out, and what stands within 25 m.
+					if (Moved % 60 == 0)
+					{
+						const FDreamCityLaneGraph& LongGraph = Sim->GetGraph();
+						Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Long)
+						{
+							const FVector LongAt = LongGraph.PointAt(Long.Place.Track, Long.Place.Distance);
+							if (Long.PullStage != EDreamCityPullStage::None || Long.WaitingSince < 0.0 || Sim->GetTime() - Long.WaitingSince < 120.0
+								|| FVector::Dist2D(LongAt, Camera->GetActorLocation()) >= 4000.0)
+							{
+								return;
+							}
+							FString Stood = FString::Printf(TEXT(" #%u %d %.0f/%.0f line %.0f next %d waiting %.0f s; out"), Long.Number, Long.Place.Track, Long.Place.Distance,
+								LongGraph.GetTrack(Long.Place.Track).Length, LongGraph.GetTrack(Long.Place.Track).StopAt, Long.NextMovement, Sim->GetTime() - Long.WaitingSince);
+							for (const int32 LongOut : Long.NextMovement != INDEX_NONE ? LongGraph.NextOf(Long.NextMovement) : TConstArrayView<int32>())
+							{
+								Stood += FString::Printf(TEXT(" %d (%.0f, from"), LongOut, LongGraph.GetTrack(LongOut).Length);
+								for (const int32 LongInto : LongGraph.PreviousOf(LongOut))
+								{
+									Stood += FString::Printf(TEXT(" %d"), LongInto);
+								}
+								Stood += TEXT(")");
+							}
+							Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& By)
+							{
+								if (&By != &Long && FVector::Dist2D(LongGraph.PointAt(By.Place.Track, By.Place.Distance), LongAt) < 2500.0)
+								{
+									Stood += FString::Printf(TEXT(" [#%u %s %d %.0f/%.0f next %d %.0f km/h stage %d standing %.0f waiting %.0f way %d]"), By.Number,
+										LongGraph.GetTrack(By.Place.Track).IsLane() ? TEXT("lane") : TEXT("mv"), By.Place.Track, By.Place.Distance,
+										LongGraph.GetTrack(By.Place.Track).Length, By.NextMovement, By.Speed * 0.036, int32(By.PullStage), By.Standing,
+										By.WaitingSince >= 0.0 ? Sim->GetTime() - By.WaitingSince : -1.0, By.HasWay());
+								}
+							});
+							UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d long at its line:%s"), *Shots[Current].Name, Moved, *Stood);
+						});
+					}
 				}
 			}
 		}
@@ -1886,6 +1922,18 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 								});
 								return AroundIt;
 							};
+							// Held with nothing ahead, short of its line: its way, its place, its side.
+							if (!Ahead && Vehicle->WaitingSince < 0.0 && Moved % 30 == 0)
+							{
+								FString RouteOf;
+								for (int32 Index = 0; Index < FMath::Min(Vehicle->Route.Num(), 6); ++Index)
+								{
+									RouteOf += FString::Printf(TEXT(" %d"), Vehicle->Route[Index]);
+								}
+								UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d vehicle #%d way:%s; place %d %.0f side %.0f; side %.0f, by centre %d, goal %d %.0f arrived %d"),
+									*Shots[Current].Name, Moved, Number, *RouteOf, Vehicle->Orders.PullOver.Track, Vehicle->Orders.PullOver.Distance, Vehicle->Orders.PullOver.Side,
+									Vehicle->Side, Vehicle->bByCentre, Vehicle->GoalTrack, Vehicle->GoalDistance, Vehicle->bArrived);
+							}
 							// Queued: the one ahead of each ahead, up to the head of the queue -- what that one waits on.
 							if (Ahead && Vehicle->WaitingSince < 0.0 && Moved % 30 == 0)
 							{
