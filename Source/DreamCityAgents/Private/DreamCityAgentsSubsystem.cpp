@@ -102,6 +102,11 @@ void UDreamCityAgentsSubsystem::Tick(const float DeltaTime)
 	using namespace DreamCityAgentsSubsystemPrivate;
 	Super::Tick(DeltaTime);
 	Clock.Advance(DeltaTime);
+	// An area whose source is gone, gone with it.
+	if (AreasBySource.ContainsByPredicate([](const TPair<TWeakObjectPtr<const UObject>, FDreamCityActiveArea>& Each) { return !Each.Key.IsValid(); }))
+	{
+		GatherActiveAreas();
+	}
 	// Following a time source: its hour, a jump where it says one or where its hour is far from what the clock came to.
 	if (UObject* Source = TimeSource.Get())
 	{
@@ -488,6 +493,45 @@ void UDreamCityAgentsSubsystem::SetBlockers(const UObject* Source, TArray<FDream
 	}
 	Blockers.Add(Source, MoveTemp(InBlockers));
 	++BlockersRevision;
+}
+
+void UDreamCityAgentsSubsystem::SetActiveArea(const UObject* Source, const FVector Center, const float Radius, const int32 OutsideEvery)
+{
+	FDreamCityActiveArea Area;
+	Area.Center = Center;
+	Area.Radius = FMath::Max(Radius, 0.0f);
+	Area.OutsideEvery = FMath::Max(OutsideEvery, 1);
+	TPair<TWeakObjectPtr<const UObject>, FDreamCityActiveArea>* Had = AreasBySource.FindByPredicate([Source](const TPair<TWeakObjectPtr<const UObject>, FDreamCityActiveArea>& Each)
+	{
+		return Each.Key == Source;
+	});
+	if (Had)
+	{
+		Had->Value = Area;
+	}
+	else
+	{
+		AreasBySource.Emplace(Source, Area);
+	}
+	GatherActiveAreas();
+}
+
+void UDreamCityAgentsSubsystem::ClearActiveArea(const UObject* Source)
+{
+	if (AreasBySource.RemoveAll([Source](const TPair<TWeakObjectPtr<const UObject>, FDreamCityActiveArea>& Each) { return Each.Key == Source; }) > 0)
+	{
+		GatherActiveAreas();
+	}
+}
+
+void UDreamCityAgentsSubsystem::GatherActiveAreas()
+{
+	AreasBySource.RemoveAll([](const TPair<TWeakObjectPtr<const UObject>, FDreamCityActiveArea>& Each) { return !Each.Key.IsValid(); });
+	ActiveAreas.Reset();
+	for (const TPair<TWeakObjectPtr<const UObject>, FDreamCityActiveArea>& Each : AreasBySource)
+	{
+		ActiveAreas.Add(Each.Value);
+	}
 }
 
 void UDreamCityAgentsSubsystem::GetBlockers(TArray<FDreamCityBlocker>& Out) const

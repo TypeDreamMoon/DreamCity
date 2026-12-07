@@ -45,6 +45,18 @@ struct DREAMCITYAGENTS_API FDreamCityFixedStep
 	double Alpha() const;
 };
 
+/**
+ * Where the agents step every step (Agents.md, Active areas): a game's sweep closing in, Radius about Center on the ground. Out
+ * of every such area set, each steps once every OutsideEvery steps, as far as as many steps take it -- the people, the vehicles,
+ * by turns, never all on the same step.
+ */
+struct FDreamCityActiveArea
+{
+	FVector Center = FVector::ZeroVector;
+	double Radius = 0.0;
+	int32 OutsideEvery = 4;
+};
+
 /** Where a player sees from: the camera, the way it looks and half its field of view. */
 struct FDreamCityViewer
 {
@@ -153,6 +165,44 @@ namespace DreamCity::Agents
 
 	/** How far Point is from the nearest viewer; the largest double when there is none. */
 	DREAMCITYAGENTS_API double NearestViewer(const FVector& Point, TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** How many steps an agent at Location steps once in (FDreamCityActiveArea): 1 with none set, or in any; else the fewest of
+	 *  the areas' OutsideEvery. */
+	DREAMCITYAGENTS_API int32 StepEveryAt(TConstArrayView<FDreamCityActiveArea> Areas, const FVector& Location);
+
+	/** The same of the world's areas, as its agents subsystem has them (UDreamCityAgentsSubsystem::SetActiveArea): 1 in a world
+	 *  that has none. For anything of a city's that does something each step to read. */
+	DREAMCITYAGENTS_API int32 StepEveryAt(const UWorld& World, const FVector& Location);
+
+	/** Whether two sets of active areas are the same, area by area. */
+	inline bool SameAreas(const TConstArrayView<FDreamCityActiveArea> A, const TConstArrayView<FDreamCityActiveArea> B)
+	{
+		if (A.Num() != B.Num())
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < A.Num(); ++Index)
+		{
+			if (A[Index].Center != B[Index].Center || A[Index].Radius != B[Index].Radius || A[Index].OutsideEvery != B[Index].OutsideEvery)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Whether an agent of Number, stepping once every Every steps, steps on the step Steps: by turns, by its number. */
+	inline bool StepsOn(const uint32 Steps, const uint32 Number, const int32 Every)
+	{
+		return Every <= 1 || (Steps + Number) % uint32(Every) == 0;
+	}
+
+	/** Of an agent stepping once every Every steps, Alpha of the way through the step Steps: how far it is drawn from where it
+	 *  was to where it is, the steps since it last stepped counted. */
+	inline double AlphaOf(const uint32 Steps, const uint32 Number, const int32 Every, const double Alpha)
+	{
+		return Every <= 1 ? Alpha : (double((Steps + uint32(Every) - 1 + Number) % uint32(Every)) + Alpha) / Every;
+	}
 
 	/**
 	 * Whether a viewer may see something of Radius at Point: within MaxDistance and inside a viewer's field of view, widened by
