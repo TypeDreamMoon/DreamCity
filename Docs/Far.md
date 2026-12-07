@@ -268,6 +268,17 @@ every building 60 m high. Taken as a city's far view is built. Xindu's 1067 buil
 corners alone; as real ones are laid, 4689 unshielded, 506 within 100 m, 211 within 200 m, 118 within 300 m.
 A world with no partition loads nothing more for it, and says so once (`DCF1012`).
 
+**Riding a line.** The city does not run its trains; where the game does, it tells `UDreamCityRideStreaming` (a world's)
+every frame where each is: `SetRide(Ride, City, Line, Along, Speed, Direction)` -- a name of the game's, the city actor,
+the line by its name, cm along it, cm/s, 1 the way it is drawn or -1 the other -- and `EndRide` when it is over. For each
+ride world partition is given a streaming source at points along the line from the train to as far as it runs in
+`DreamCity.Far.RideLead` seconds (8, `DreamCity::Far::RideLead`): round a loop coming round, on an open line to its end, a
+sphere of `DreamCity.Far.RideRange` m (256) at each and the points no further apart than that
+(`DreamCity::Far::RideAheadOf`), so at 90 km/h the cells the windows will see 200 m on are loaded and drawn before they are
+seen, and its buildings' boxes hidden there as in any drawn. The points behind it go as it passes; a ride not told of for a
+second is dropped. A world with no partition loads nothing more for it, and says so once (`DCF1013`). It costs what the
+cells it loads cost: a band along the line about 0.5 km wide and 200 m long, more than the player's own.
+
 ## What it costs
 
 - **`stat DreamCityFar`**: each layer's instances; the cells drawn and those its boxes are hidden in; the memory it holds, KB
@@ -323,6 +334,9 @@ far ground under a raised line its land; the far view drawing a landmark by its 
 each hidden in the cells drawn and not while its buildings are not, boxes again where it is switched off.
 `DreamCity.Query.Sight.*`: a sight field stopped by boxes as turned and roofed and by the ground, not by the lot looked
 from; a survey seeing more of a taller landmark, saying what is in the way and when two might be confused.
+`DreamCity.Far.Ride.*`: the points ahead of a train from where it is as far as it runs in the lead, evenly, round a
+loop coming round, on an open line to its end, either way along it; a world's rides a source a point, dropped when ended or
+no longer told of.
 `DreamCity.Far.Runtime.*`: a grown city's buildings hidden in the cells grown, each in its lot's, at its grower's size and
 cut again at another; shown at once as a cell is dropped; no building hidden whose lot is not grown as it grows, is dropped
 and is grown again for a rebake; the cells drawn kept as it is made again; another actor's grower heard, of its city alone.
