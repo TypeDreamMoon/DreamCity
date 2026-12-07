@@ -164,10 +164,24 @@ whole of it, and another's crown, from its windows (each anchor named, from insi
 36 places, at eye height), down the middle of the main roads (ranked 3 or more) and along every walk edge every 25 m, over
 the regions open, and along each raised line at either track's window every 25 m. Of each place: whether the crown is seen,
 how much of the landmark, what box is in the way, whether the other's crown is seen too near enough in its direction to be
-taken for it (20 degrees), and, on the streets, how far it is on foot to the nearest place the crown is seen from. Its
-lines (`FDreamCitySightReport::Lines`) keep Ring's: each window must see it; round its foot all, the main streets 70%, the
-trains' windows 80%; no place on the streets more than 100 m on foot from where it is seen. `DreamCity::Sight::Svg` draws it
-from above.
+taken for it (20 degrees), on the streets how far it is on foot to the nearest place the crown is seen from, and at a
+train's window how far on along its track, the way its trains run (`DreamCity::Sight::AheadAlong`), with the longest stretch
+of any track not seeing it (`LongestUnseen`, `FDreamCitySightReport::LongestDark`). `DreamCity::Sight::Svg` draws it from
+above.
+
+Its lines (`FDreamCitySightReport::Lines`) keep Ring's, which ask how soon the landmark is *found*, not how much of the city
+sees it:
+
+- each window must see it, and round its foot all must;
+- of the places down the main streets, 85% no more than 100 m on foot from where it is seen;
+- of the trains' windows, 90% seeing it within 30 s on (`TrainSpeed`, 90 km/h), and none going more than 60 s without;
+- of all the places on the streets, 95% no more than 200 m on foot from where it is seen.
+
+A street between blocks five and ten storeys high sees a strip of sky, and only what stands in it: the share of its places
+seeing a landmark is fixed by the streets' widths and the blocks' heights more than by the landmark's. Lines once asked that
+share (70% of the main streets, 80% of the trains' windows, every place on the streets within 100 m) and a city as dense as
+Ring's met them by no height of its tower; what a player does -- walks to a crossing, a square, the end of a street, looks up
+-- is what the lines now measure. The shares are still told beside them.
 
 ## Rounds
 
@@ -352,7 +366,8 @@ they stand in; its raised lines' decks, piers and platforms by the cell they lie
 far ground under a raised line its land; the far view drawing a landmark by its pieces and no box, a raised deck as it is,
 each hidden in the cells drawn and not while its buildings are not, boxes again where it is switched off.
 `DreamCity.Query.Sight.*`: a sight field stopped by boxes as turned and roofed and by the ground, not by the lot looked
-from; a survey seeing more of a taller landmark, saying what is in the way and when two might be confused.
+from; a survey seeing more of a taller landmark, saying what is in the way and when two might be confused; how far on a
+rider finds it, the longest stretch not seeing it, and the lines judging how soon it is found.
 `DreamCity.Far.Rounds.*`: a building of pieces some of which stand in some rounds alone a box for each set of rounds it stands
 the same in; a landmark's pieces those of the round; the far view drawing what stands in the round now, made again as it
 changes.
