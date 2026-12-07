@@ -185,9 +185,12 @@ in a game. Each step:
   drives up to its place as to a stop line, easing over towards the kerb over its last 30 m, signalling to the kerb, and stands
   there `Dwell` seconds; then it signals away from the kerb, waits for room behind it -- whoever comes there need brake no
   harder than is safe; one standing or creeping close behind it, waiting on it, it goes ahead of -- and eases back into its lane. It changes lanes of its own choosing no more until it is back -- but one
-  more than 50 m short of its place, with as much road left on its lane, that comes up behind one standing or creeping there
-  goes round it in the lane beside, as any vehicle moves over, and back into its own once it is past it and that lane has
-  room (`FDreamCityVehicle::bPassing`; not written, as a vehicle that passed nothing yet would go on as one). It goes
+  more than 50 m short of its place along its way, that comes up behind one standing or creeping there -- with as much road
+  left on its lane, or its place on a lane its way goes on to past the junction -- goes round it in the lane beside, as any
+  vehicle moves over, and back into its own once it is past it and that lane has room; or, where no more than 50 m of its own
+  lane is left once it is over and its place is past the junction, on through the junction from the lane beside onto its
+  place's lane or one beside it there, and over to its place (`FDreamCityVehicle::bPassing`; not written, as a vehicle that passed
+  nothing yet would go on as one). It goes
   as far over as its lane leaves room: half the lane's width less half its own, and 40 cm into the gutter -- beside a row of
   parking, no nearer the cars parked in it than 15 cm, so that a body in the physics scene never touches them. One told to keep
   over (`Side`, cm towards the kerb) keeps there as it drives. One coming up behind a vehicle so far over that there is 30 cm

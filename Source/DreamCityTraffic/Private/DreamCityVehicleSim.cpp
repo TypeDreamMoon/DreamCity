@@ -859,7 +859,8 @@ int32 FDreamCityVehicleSim::ChooseLane(const int32 Slot, const TConstArrayView<d
 	double ToPlace = TNumericLimits<double>::Max();
 	const bool bToPlace = Told.Track != INDEX_NONE && DistanceOnWay(Vehicle, Told.Track, Told.Distance, ToPlace);
 	const bool bPassing = Vehicle.bPassing && Must != INDEX_NONE && Vehicle.Route.Num() >= 2 && Must == Vehicle.Route[1];
-	const bool bMayPass = bPulling && Must == INDEX_NONE && bToPlace && ToPlace > PassFar && EndOf(Track) - Here > PassFar
+	// As far to its lane's end, or its place past it: on along the lane beside through the junction, where its way goes on so.
+	const bool bMayPass = bPulling && Must == INDEX_NONE && bToPlace && ToPlace > PassFar && (EndOf(Track) - Here > PassFar || Told.Track != Vehicle.Place.Track)
 		&& (Vehicle.PullStage == EDreamCityPullStage::None || Vehicle.PullStage == EDreamCityPullStage::Pulling)
 		&& (Vehicle.Route.IsEmpty() ? Told.Track == Vehicle.Place.Track : Vehicle.Route[0] == Vehicle.Place.Track);
 	const bool bChanges = Must != INDEX_NONE
@@ -2330,13 +2331,54 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 		}
 		else if (bWasPulling && (Vehicle.Route.IsEmpty() || Vehicle.Route[0] == Vehicle.ChangedFrom))
 		{
-			// A way of none: its place on the lane it left.
-			if (Vehicle.Route.IsEmpty())
+			// Its place past the lane it left, and no more of that lane than it goes by in: on to it from the lane it is in now,
+			// through the junction onto its place's lane or one beside it on that road, and over there.
+			const FDreamCityTrack& LeftLane = Graph->GetTrack(Vehicle.ChangedFrom);
+			const double LeftEnd = LeftLane.StopAt >= 0.0 ? LeftLane.StopAt : LeftLane.Length;
+			const int32 Place = Vehicle.Orders.PullOver.Track;
+			const TBitArray<>* const ClosedNow = GetClosed();
+			TArray<int32> OnToPlace;
+			if (Place != INDEX_NONE && Place != Vehicle.ChangedFrom && LeftEnd - There <= PassFar)
 			{
-				Vehicle.Route.Add(Vehicle.ChangedFrom);
+				for (const int32 Through : Graph->NextOf(Onto))
+				{
+					const TConstArrayView<int32> Out = Graph->NextOf(Through);
+					if (Out.IsEmpty() || (ClosedNow && ClosedNow->IsValidIndex(Through) && (*ClosedNow)[Through]))
+					{
+						continue;
+					}
+					// Its place's lane, or one beside it towards the road's middle -- and those between, over to it.
+					TArray<int32, TInlineAllocator<4>> Over;
+					for (int32 Lane = Place; Lane != INDEX_NONE && Over.Num() < 4; Lane = Settings.bKeepRight ? Graph->GetTrack(Lane).Left : Graph->GetTrack(Lane).Right)
+					{
+						Over.Insert(Lane, 0);
+						if (Lane == Out[0])
+						{
+							OnToPlace = { Onto, Through };
+							OnToPlace.Append(Over.GetData(), Over.Num());
+							break;
+						}
+					}
+					if (!OnToPlace.IsEmpty())
+					{
+						break;
+					}
+				}
 			}
-			Vehicle.Route.Insert(Onto, 0);
-			Vehicle.bPassing = true;
+			if (OnToPlace.Num() >= 3)
+			{
+				Vehicle.Route = MoveTemp(OnToPlace);
+			}
+			else
+			{
+				// A way of none: its place on the lane it left.
+				if (Vehicle.Route.IsEmpty())
+				{
+					Vehicle.Route.Add(Vehicle.ChangedFrom);
+				}
+				Vehicle.Route.Insert(Onto, 0);
+				Vehicle.bPassing = true;
+			}
 		}
 		Vehicle.NextMovement = ChooseNext(Onto, Vehicle);
 		Clearances[Index] = AheadOn(Onto, There, Slot).Gap;
