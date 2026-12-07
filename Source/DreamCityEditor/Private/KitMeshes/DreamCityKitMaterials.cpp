@@ -4,7 +4,9 @@
 
 #include "DreamCityLife.h"
 #include "DreamCityNight.h"
+#include "DreamCityLog.h"
 #include "DreamCityRoundLook.h"
+#include "DreamCityRoundWear.h"
 #include "DreamCityTrails.h"
 #include "DreamCityTrailsShaders.h"
 #include "DreamCityWeather.h"
@@ -106,7 +108,6 @@ namespace DreamCity::KitMeshes
 		const FName LedgeDustName(TEXT("LedgeDust"));
 		const FName DirtColourName(TEXT("DirtColour"));
 		const FName WeatheredName(TEXT("Weathered"));
-		const FName RoundWearName(TEXT("RoundWear"));
 		const FName BareColourName(TEXT("BareColour"));
 
 		// How much of a piece's grime shows at a point (FDreamCityInstanceGroup::Grimes): none where it has none; else all of it
@@ -121,24 +122,6 @@ namespace DreamCity::KitMeshes
 			"float up = saturate(Normal.z);\n"
 			"float ledge = up * up * up * LedgeDust;\n"
 			"return saturate(Grime * Grimy) * saturate(foot * (0.85 + 0.15 * Blot) + ledge * (0.65 + 0.35 * Blot));\n");
-
-		// How worn a surface is in this round (MPC_DreamCity's RoundPeel, RoundCracks and RoundDamage; DreamCityRoundLook.h), as
-		// x its skin peeled off to what lies under it, in patches fixed over the world that spread as Peel grows; y a crack, a
-		// thin line where noise over the world crosses zero, more of them as Cracks grows; z the damage over it all. RoundWear,
-		// the material's, says how much of it it takes: none for what no round wears, glass and screens.
-		const TCHAR* const RoundWearMask = TEXT(
-			"float3 Mask = 0.0;\n"
-			"float wear = saturate(RoundWear);\n"
-			"if (wear > 0.0 && Peel + Cracks + Damage > 0.0)\n"
-			"{\n"
-			"	float p = (PeelNoise * 0.85 + PeelFine * 0.15) * 0.5 + 0.5;\n"
-			"	float edge = 1.0 - saturate(Peel) * 0.75;\n"
-			"	Mask.x = smoothstep(edge, edge + 0.03, p);\n"
-			"	float crack = 1.0 - smoothstep(0.0, 0.012 + 0.018 * saturate(Cracks), abs(CrackNoise));\n"
-			"	Mask.y = crack * step(1.0 - saturate(Cracks), CrackGate * 0.5 + 0.5);\n"
-			"	Mask.z = saturate(Damage);\n"
-			"	Mask *= wear;\n"
-			"}\n");
 
 		// How lit a piece is at night, as Night darkens: lit or not at random by its instance -- a grammar's polygon by the
 		// random its corners carry in their colour's alpha, an instanced piece's colour white -- Share of them lit, and where
@@ -2029,55 +2012,22 @@ namespace DreamCity::KitMeshes
 		Rougher->ConstB = 1.0f;
 		Connect(Product(Grimed, Scalar(TEXT("GrimeRoughness"), 0.6f)), Rougher, TEXT("Alpha"));
 		UMaterialExpression* Rough = Rougher;
-		// Worn as the round says (RoundWearMask), on the colour before it is lit as grime is: peeled to BareColour, rough, where
-		// its skin is gone; dark along a crack; greyed and dimmed by the damage. Nothing in the first round, where all is 0.
-		if (Parameters)
+		// Worn as the round says (DreamCity::RoundWear), on the colour before it is lit as grime is: peeled to what lies under
+		// its skin, rough, where it is gone; dark along a crack; greyed and dimmed by the damage. Nothing read in the first round.
+		UTexture* const WearNoise = LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("%s.%s"), DreamCity::RoundWear::NoisePath, *FPackageName::GetShortName(DreamCity::RoundWear::NoisePath)));
+		if (Parameters && WearNoise)
 		{
-			const auto Round = [&Make, Parameters](const FName Parameter)
-			{
-				UMaterialExpressionCollectionParameter* Expression = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
-				Expression->Collection = Parameters;
-				Expression->ParameterName = Parameter;
-				Expression->ParameterId = Parameters->GetParameterId(Parameter);
-				return Expression;
-			};
-			UMaterialExpressionVectorParameter* Bare = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
-			Bare->ParameterName = BareColourName;
-			Bare->DefaultValue = FLinearColor(0.42f, 0.40f, 0.37f);
-			const TArray<TPair<FName, UMaterialExpression*>> WearInputs = {
-				{ TEXT("Peel"), Round(DreamCity::RoundLook::Peel) },
-				{ TEXT("Cracks"), Round(DreamCity::RoundLook::Cracks) },
-				{ TEXT("Damage"), Round(DreamCity::RoundLook::Damage) },
-				{ TEXT("PeelNoise"), Noise(0.004f, 3) },
-				{ TEXT("PeelFine"), Noise(0.04f, 2) },
-				{ TEXT("CrackNoise"), Noise(0.008f, 4) },
-				{ TEXT("CrackGate"), Noise(0.002f, 1) },
-				{ RoundWearName, Scalar(RoundWearName, 1.0f) },
-				{ TEXT("Colour"), BaseColour },
-				{ TEXT("Bare"), Bare },
-				{ TEXT("Rough"), Rougher },
-			};
-			const auto Worn = [&Make, &WearInputs](const FString& Code, const ECustomMaterialOutputType Output, const TCHAR* Description)
-			{
-				UMaterialExpressionCustom* Expression = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
-				Expression->Code = Code;
-				Expression->OutputType = Output;
-				Expression->Description = Description;
-				Expression->Inputs.Reset();
-				for (const TPair<FName, UMaterialExpression*>& Input : WearInputs)
-				{
-					FCustomInput& Added = Expression->Inputs.AddDefaulted_GetRef();
-					Added.InputName = Input.Key;
-					Added.Input.Connect(0, Input.Value);
-				}
-				return Expression;
-			};
-			BaseColour = Worn(FString(RoundWearMask) + TEXT(
-				"float3 c = lerp(Colour, Bare, Mask.x);\n"
-				"c *= 1.0 - 0.7 * Mask.y;\n"
-				"float grey = dot(c, float3(0.3, 0.59, 0.11));\n"
-				"return lerp(c, grey.xxx, 0.5 * Mask.z) * (1.0 - 0.3 * Mask.z);\n"), CMOT_Float3, TEXT("Round wear"));
-			Rough = Worn(FString(RoundWearMask) + TEXT("return lerp(Rough, 1.0, max(Mask.x * 0.6, Mask.z * 0.3));\n"), CMOT_Float1, TEXT("Round wear roughness"));
+			FExpressionInput Unworn;
+			Unworn.Connect(0, BaseColour);
+			FExpressionInput UnwornRough;
+			UnwornRough.Connect(0, Rougher);
+			const DreamCity::RoundWear::FWorn Worn = DreamCity::RoundWear::Add(*Material, Unworn, UnwornRough, *Parameters, *WearNoise);
+			BaseColour = Worn.Colour;
+			Rough = Worn.Roughness;
+		}
+		else if (Parameters)
+		{
+			UE_LOG(LogDreamCity, Warning, TEXT("%s: %s is not there, so it does not wear as the rounds go on"), *Name.ToString(), DreamCity::RoundWear::NoisePath);
 		}
 		UMaterialExpression* TileNormal = nullptr;
 		if (bRoofTiles)

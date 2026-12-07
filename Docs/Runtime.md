@@ -485,9 +485,14 @@ pieces, sets the round's look and tells `OnRoundChanged`:
 - **The look.** Each round has a look, `FDreamCityRoundLook` -- `Peel`, `Cracks`, `Glitch` and `Damage`, 0 to 1 -- from a
   `UDreamCityRoundSet` the game gives (`SetRoundSet`), else the defaults (`DreamCity::RoundLook::Default`: nothing in the
   first round, more each round after). They are set on `MPC_DreamCity`'s `RoundPeel`, `RoundCracks`, `RoundGlitch` and
-  `RoundDamage`, which the kit's surface master reads: its skin peeled to `BareColour` in patches fixed over the world that
-  spread as `Peel` grows, dark cracks, and greyed and dimmed by `Damage`; a material's `RoundWear`, 1, says how much of it
-  it takes -- 0 for what no round wears. `Glitch` is for screens and the far view.
+  `RoundDamage`, which the library's masters that wear read (`DreamCityRoundWear.h`): a surface's skin peeled in patches
+  fixed over the world that spread as `Peel` grows, to what lies under it -- its own colour greyed by `BareDesaturate`
+  (0.6) and darkened by `BareDarken` (0.55), or `BareColour` as `BareOverride` says -- dark cracks, and greyed and dimmed
+  by `Damage`. They read one tiling noise (`T_DreamCityWearNoise`, a tile 20.48 m across, laid over the axis a surface
+  faces most along), and only while the round wears something, so the first round reads none of it. A material's
+  `RoundWear`, 1, says how much of it it takes -- 0 for what no round wears, the street surfaces laid as ground among them
+  -- and `RoundWearUp`, 0, how much of that what faces up takes. A pack's own master is given the same wear by
+  `DreamCity::RoundWear::AddToMaster`. `Glitch` is for screens and the far view.
 - **The far view** reads the same round (`GetRound`, `OnRoundChanged`); what it draws of each round is its own (`Far.md`).
 
 (`DreamCity.Rounds.ByRoundWhatIsShownInItShowsAndCollides`, `DreamCity.Rounds.AVariantsLotGrowsItInItsRoundsAndItsOwnInTheRest`)
