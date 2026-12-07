@@ -152,6 +152,7 @@ wearing its mesh, walked where the crowd says. Off the walkways it stays an acto
   `StaggerSpeed`, a nudge; then a stagger; from `KnockDownSpeed`, knocked down; from `ThrowSpeed`, thrown. A player on foot
   only ever staggers them. The actor reacts on its own; once up again it walks back to the nearest walkway, to the side of
   it it comes from, and takes it up. Someone down, or about, in a lane is an obstacle there: the traffic stops for them.
+  Back on a walkway beside the road -- a sidewalk, a corner a turn passes close by -- they are not, however near a lane.
 - **Out of the way.** Someone a vehicle would pass within its half width and a metre of, in `DodgeTime`, runs across its
   path, away from it, for a second, and walks back.
 - **Getting back.** Someone off the walkways -- got up again, run from a car -- goes back to the walkway nearest them by a

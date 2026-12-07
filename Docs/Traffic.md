@@ -156,7 +156,8 @@ in a game. Each step:
 - **Crossings kept clear.** No vehicle stops on a crossing, so that people may cross. The traffic is given the crossings'
   places on its tracks (`SetKeepClear`; the Dream City Traffic gives it the city's, `FDreamCityCrossings::KeepClear`,
   whether a crowd walks them or not), each as wide as its crossing and half a metre beyond either edge. A vehicle whose way
-  ahead stands -- slower than 2 m/s -- too near past one for it to get over waits a metre short of it; and it goes into a
+  ahead stands, or will -- slower than 5 m/s, where what is ahead of it will have stopped braking from its speed -- too near
+  past one for it to get over waits a metre short of it; and it goes into a
   junction only with room for it beyond the one where its way out begins, unless nobody is on the way out.
 - **The way on.** A vehicle coming onto a lane chooses the movement it will take at its end: straight on four times as
   often as a turn, back the way it came only at a dead end, and a lane that leads nowhere hardly ever.
@@ -200,6 +201,8 @@ in a game. Each step:
   has gone by, or stood ten seconds. At a junction it comes to within six seconds, the first coming up to any way across its
   own stops, green or not, on a road with the way over the others as on any; it waits only for what is in the junction across
   it or about to be -- not for room on the way out, where those make way for it -- and goes through a red light at 15 km/h.
+  Where no lights stand, the first come is first through as ever, but not one stopped for it: one ahead of it on its own way
+  waits for nobody stopped for it, and goes, so that the one with the way can follow it.
   Lanes and lights apart, it drives as any other; pulling over near where it was sent, it keeps off the kerb while one made
   way by stands beside it. Whether it can go by one ahead goes by the side it is really to be on: up to 30 m from its place
   the far side, and from there the side it was told to stand at, as far as the lane has room -- or where it is, while one
@@ -208,7 +211,7 @@ in a game. Each step:
   it can, it cannot go by one pulled aside there, however wide the lane, unless so kept from it. That goes for those ahead in
   the lanes further along its way as well, not only those in its own; one with a lane by the kerb to move over to still does.
   Two things it does not do: it goes round no one waiting at a junction ahead of it -- it waits behind -- ; and it does not
-  free vehicles waiting for each other at a junction, itself among them.
+  free vehicles waiting for each other at a junction, itself among them, other than the one ahead of it (above).
 
 The same seed and the same players make the same traffic: everything is done in slot order, from one random stream.
 Written (`FDreamCityVehicleSim::Serialize`) -- every vehicle in its slot, the stream where it is -- and read back into traffic
@@ -233,8 +236,10 @@ further one, the nearest first within each budget).
   over no further; one pulling into a parking spot slides in from where its body is. Going by one ahead, it goes by where
   the bodies are, of either that has one: 30 cm between them to begin, any room at all once beside it; else it keeps behind
   it, its throttle off as it comes up close, and never pushes it along. Told to stop for one with the way, it keeps going
-  aside, slowly, until its body is within 15 cm of the side it goes for -- half the room to go by it, the other half the one
-  with the way's -- or has stood still 3 s, and stops then: a body goes over only as it drives on.
+  aside, slowly -- unless it would stop on a crossing so, where it goes on aside instead -- until its body is within 15 cm of the side it goes for -- half the room to go by it, the other half the one
+  with the way's, and no more than half the room there is beyond the 30 cm -- or has stood still 3 s, and stops then: a
+  body goes over only as it drives on. Where the bodies would leave less than 5 cm over the 30 cm, it does not pull aside
+  but goes on slowly ahead of it, as where there is no room at all.
 - **Off its way** -- further than `LoseDistance` from where the traffic draws it, turned more than 60 degrees from it, or on
   its side -- a body is let go of: the traffic drives it no more and the vehicles in its lane stop behind it. Once it has
   stood still `RejoinTime` upright in a lane, facing along it, with room, it takes the lane up again; where no player sees
@@ -244,7 +249,8 @@ The traffic keeps off only what it is told of: its own vehicles, those it let go
 (`SetOtherObstacles`, and what the world's agents say stands in the way, above) and the trains' crossings. A pole, a wall or
 anything else of the level's that only collides it knows nothing of, and drives a vehicle on its way as if it were not
 there: a body in the physics scene runs into it, as a body would, and, knocked off its way or turned from it so, is let go
-of as above.
+of as above. One that runs up against it and stands -- told to go at 1 m/s or more, its throttle half open or more, and
+going slower than 10 cm/s for 2 s -- is let go of then, before it turns on it, and stands where it is: not taken up again, nor driven on into it.
 
 A body goes back to being moved along its lane, or to an instance, only on its way and facing along it, and never to an
 instance where a player sees it: nothing jumps in front of a player. Actors are kept when put away, hidden and colliding
@@ -353,6 +359,11 @@ the actor stands from the car's middle on the road, for a mesh whose origin is e
   `TG_StartPhysics` or `TG_DuringPhysics` group, or its `TG_EndPhysics` one before the step is done -- it does as it is
   asked and logs an error saying so: what may crash in the engine's vehicle code now and then is told at once (Outside
   the physics step, above).
+- What its wheels stand on is forgotten whenever a body leaves the physics scene. The engine's suspension keeps the body
+  each wheel last stood on, and finds it again only while the vehicle simulates and is awake: one put away, moved along
+  its lane or asleep keeps it, and a body taken from under it -- the ground a level streams out as the camera goes far --
+  is read back once it is in the scene again, which crashes the physics thread. Each body unregistered, every one of these
+  vehicles in that world is told it stands on nothing until it finds its ground again.
 
 The tier of a vehicle, and so whether it is an actor, depends on the players. What is far off -- the lanes, the lights,
 the vehicles as numbers -- is the same every run for the same seed and players; what is near them is decided on the same
