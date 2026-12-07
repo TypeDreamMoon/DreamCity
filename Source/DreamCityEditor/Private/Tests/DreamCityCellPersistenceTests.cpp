@@ -14,6 +14,7 @@
 #include "EngineUtils.h"
 #include "FileHelpers.h"
 #include "HAL/FileManager.h"
+#include "DreamCityFixtureFiles.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
@@ -79,7 +80,7 @@ bool FDreamCityCellPersistenceTest::RunTest(const FString& Parameters)
 		Unload();
 		FPackageName::UnRegisterMountPoint(Mount, Directory);
 		// The exact GUID directory was created above and owns every file underneath it.
-		TestTrue(TEXT("removed the private fixture directory"), IFileManager::Get().DeleteDirectory(*Directory, false, true));
+		TestTrue(TEXT("removed the private fixture directory"), DreamCityEditorTests::DeleteFixtureDirectory(Directory));
 	};
 	const auto Save = [this, &OwnedPackages]()
 	{

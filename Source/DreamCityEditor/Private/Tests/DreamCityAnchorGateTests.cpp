@@ -10,6 +10,7 @@
 #include "DreamCityWorldCompile.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
+#include "DreamCityFixtureFiles.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
@@ -53,7 +54,7 @@ bool FDreamCityAnchorGateTest::RunTest(const FString& Parameters)
 	ON_SCOPE_EXIT
 	{
 		World->DestroyWorld(false);
-		IFileManager::Get().DeleteDirectory(*Directory, false, true);
+		DreamCityEditorTests::DeleteFixtureDirectory(Directory);
 	};
 	const FString File = Directory / TEXT("Town.dct");
 	if (!TestTrue(TEXT("wrote the city"), FFileHelper::SaveStringToFile(FString(TownText), *File)))

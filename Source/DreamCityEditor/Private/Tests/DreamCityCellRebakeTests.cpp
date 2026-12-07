@@ -15,6 +15,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/FileManager.h"
+#include "DreamCityFixtureFiles.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -87,7 +88,7 @@ bool FDreamCityCellRebakeTest::RunTest(const FString& Parameters)
 		Unload.bResetTransBuffer = false;
 		UPackageTools::UnloadPackages(Unload);
 		FPackageName::UnRegisterMountPoint(Mount, Directory);
-		TestTrue(TEXT("removed the exact private fixture directory"), IFileManager::Get().DeleteDirectory(*Directory, false, true));
+		TestTrue(TEXT("removed the exact private fixture directory"), DreamCityEditorTests::DeleteFixtureDirectory(Directory));
 	};
 
 	// Two cells of 10 m: ground and two boxes in the first, ground and a box in the second.

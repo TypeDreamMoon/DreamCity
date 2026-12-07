@@ -816,6 +816,7 @@ void UDreamCityInteractionSubsystem::DrawMoved(const FPieceKey& Key, const FDrea
 		Component->SetupAttachment(Holder->GetRootComponent());
 		Component->RegisterComponent();
 		Component->OnComponentHit.AddUniqueDynamic(this, &UDreamCityInteractionSubsystem::OnMovingHit);
+		Component->OnComponentPhysicsStateChanged.AddUniqueDynamic(this, &UDreamCityInteractionSubsystem::MovingBodiesChanged);
 		Group.Component = Component;
 		Group.Pieces.Reset();
 	}
@@ -867,4 +868,6 @@ void UDreamCityInteractionSubsystem::UndrawMoved(const FPieceKey& Key)
 	}
 	Component->RemoveInstance(Last);
 	Group->Pieces.RemoveAt(Last);
+	// Its instance's body let go of, the engine lets go of every hit on the group: heard again, the others knocked over still.
+	HearHits(*Component);
 }

@@ -16,6 +16,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/FileManager.h"
+#include "DreamCityFixtureFiles.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -70,7 +71,7 @@ bool FDreamCityCellLotCollisionTest::RunTest(const FString& Parameters)
 		Unload.bResetTransBuffer = false;
 		UPackageTools::UnloadPackages(Unload);
 		FPackageName::UnRegisterMountPoint(Mount, Directory);
-		TestTrue(TEXT("removed the exact private fixture directory"), IFileManager::Get().DeleteDirectory(*Directory, false, true));
+		TestTrue(TEXT("removed the exact private fixture directory"), DreamCityEditorTests::DeleteFixtureDirectory(Directory));
 	};
 
 	// One cell of 100 m. A wall of three panels, the engine's cube made 4 m by 20 cm by 4 m, on lot 1; a box on lot 1 whose

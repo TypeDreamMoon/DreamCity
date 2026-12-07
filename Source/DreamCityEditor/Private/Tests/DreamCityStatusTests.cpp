@@ -10,6 +10,7 @@
 #include "DreamCityProject.h"
 #include "DreamCityWorldCompile.h"
 #include "HAL/FileManager.h"
+#include "DreamCityFixtureFiles.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -28,7 +29,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStatusReasonsTest, "DreamCity.Editor.
 bool FDreamCityStatusReasonsTest::RunTest(const FString& Parameters)
 {
 	const FString Directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DreamCityTests/Status") / FGuid::NewGuid().ToString(EGuidFormats::Digits));
-	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*Directory, false, true); };
+	ON_SCOPE_EXIT { DreamCityEditorTests::DeleteFixtureDirectory(Directory); };
 	const FString Kept = Directory / TEXT("Kept.dct");
 	const FString Edited = Directory / TEXT("Edited.dct");
 	const FString Gone = Directory / TEXT("Gone.dct");

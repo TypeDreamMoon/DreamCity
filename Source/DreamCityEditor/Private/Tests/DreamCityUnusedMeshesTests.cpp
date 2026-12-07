@@ -9,6 +9,7 @@
 #include "DreamCityUnusedMeshes.h"
 #include "Engine/StaticMesh.h"
 #include "HAL/FileManager.h"
+#include "DreamCityFixtureFiles.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -50,7 +51,7 @@ bool FDreamCityUnusedMeshesTest::RunTest(const FString& Parameters)
 	{
 		Unload([](const FString&) { return true; });
 		FPackageName::UnRegisterMountPoint(Mount, Directory);
-		IFileManager::Get().DeleteDirectory(*Directory, false, true);
+		DreamCityEditorTests::DeleteFixtureDirectory(Directory);
 	};
 	const auto Save = [this](UObject& Asset)
 	{

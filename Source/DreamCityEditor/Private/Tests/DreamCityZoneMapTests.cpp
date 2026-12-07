@@ -10,6 +10,7 @@
 #include "DreamCityZoneActor.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
+#include "DreamCityFixtureFiles.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
@@ -129,7 +130,7 @@ bool FDreamCityZoneMapTest::RunTest(const FString& Parameters)
 	{
 		Unload();
 		FPackageName::UnRegisterMountPoint(Mount, Directory);
-		TestTrue(TEXT("removed the private fixture directory"), IFileManager::Get().DeleteDirectory(*Directory, false, true));
+		TestTrue(TEXT("removed the private fixture directory"), DreamCityEditorTests::DeleteFixtureDirectory(Directory));
 	};
 
 	// A map with two zones in it: one that reserves the whole town as a park, one that names a district the town lacks.

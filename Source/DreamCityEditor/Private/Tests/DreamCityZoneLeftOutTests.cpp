@@ -11,6 +11,7 @@
 #include "DreamCityZoneActor.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
+#include "DreamCityFixtureFiles.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -55,7 +56,7 @@ bool FDreamCityZoneLeftOutTest::RunTest(const FString& Parameters)
 	{
 		DreamCity::Reevaluation::Flush();
 		World->DestroyWorld(false);
-		IFileManager::Get().DeleteDirectory(*Directory, false, true);
+		DreamCityEditorTests::DeleteFixtureDirectory(Directory);
 	};
 	const FString File = Directory / TEXT("Town.dct");
 	if (!TestTrue(TEXT("wrote the city"), FFileHelper::SaveStringToFile(TownText, *File)))

@@ -20,6 +20,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/FileManager.h"
+#include "DreamCityFixtureFiles.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -400,7 +401,7 @@ bool FDreamCityPlotClaimFollowTest::RunTest(const FString& Parameters)
 	{
 		DreamCity::Reevaluation::Flush();
 		World->DestroyWorld(false);
-		IFileManager::Get().DeleteDirectory(*Directory, false, true);
+		DreamCityEditorTests::DeleteFixtureDirectory(Directory);
 		if (bInstalled)
 		{
 			DreamCityEditor::UnregisterPlotClaims();

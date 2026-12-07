@@ -259,6 +259,12 @@ after it, less what the hit gave it: how it came, not how it bounced, whatever t
 bodies are made on another thread -- a cell streamed in -- and as a piece of theirs is taken up or put back: the engine, letting
 one instance's body go, would leave the rest of the mesh told of none. None of a city's pieces set going -- knocked over,
 kicked, flung as one broke, thrown from a hand -- knocks over another: no piece falls on the next and down the street they go.
+What hit it weighed counts, where it is a body (`Knock`'s `Mass` otherwise): of how fast it came, the piece feels as much as a
+thing so much heavier or lighter gives one of its own as the two bounce apart -- all of it at most -- and is set going as fast
+as the two would go on together. A thing far lighter knocks over nothing heavy however fast it comes; a car sets a lamp going a
+little slower than it came. Set going by one of the city's movers -- a car of its traffic, a player -- as fast as it says it
+goes; by another thing, no faster than that goes after the hit or, where that is slower, than knocks the piece over: the
+impulse a hit says has in it what the physics adds to push the two apart, and would fling a lamp twenty metres.
 
 Each is told among the agents' events (`DreamCity.Event.Piece.Knocked`, `.Kicked`, `.Bent`), with what did it, how fast and
 how it went (`FDreamCityPieceEvent`). A lamp knocked over, moved, bent or hidden has its own lights -- its item's links that

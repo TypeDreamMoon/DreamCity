@@ -452,8 +452,13 @@ public:
 	 * slow for its Speed, Fixed or saying none, nothing; Bend, drawn with its bent mesh where it stands; Tip, Fly or Slide,
 	 * given a body and set going, its points put off, to come to rest where it falls and be drawn there. Told among the agents'
 	 * events (DreamCity.Event.Piece.Knocked, .Bent). False where it does not move.
+	 *
+	 * Mass, kg, is what hit it's: of how fast it came, the piece feels as much as a thing so much heavier or lighter gives one
+	 * of its own as the two bounce apart, all of it at most, and is set going as fast as the two would go on together. A thing
+	 * far lighter knocks over nothing heavy however fast it comes; a car sets a lamp going a little slower than it came. 0 --
+	 * or a piece of no mass -- for all of it, as of a thing far heavier.
 	 */
-	bool Knock(const UDreamCityData& City, const FDreamCityId& Piece, const FVector& Velocity, AActor* By = nullptr);
+	bool Knock(const UDreamCityData& City, const FDreamCityId& Piece, const FVector& Velocity, AActor* By = nullptr, double Mass = 0.0);
 
 	/** The same for a piece kicked or pushed by someone on foot, going at Velocity, as its react's Kick says -- its Knock where
 	 *  it says none (DreamCity.Event.Piece.Kicked). */
@@ -1038,6 +1043,20 @@ private:
 	 * where that is more, or where it is no body.
 	 */
 	static FVector ApproachOf(const AActor* Other, const UPrimitiveComponent* OtherComp, const FVector& NormalImpulse, const FVector& At);
+
+	/**
+	 * A piece hit by Other: knocked as fast as it came (ApproachOf), by its mass where it is a body. Set going as fast as one
+	 * of the city's movers -- a car of its traffic, a player -- says it goes; another thing no faster than it goes now or, where
+	 * that is slower, than knocks the piece over: the impulse a hit says has in it what the solver adds to push the two apart,
+	 * and would fling the piece far.
+	 */
+	void HitBy(const UDreamCityData& City, const FDreamCityId& Piece, AActor* Other, const UPrimitiveComponent* OtherComp, const FVector& NormalImpulse, const FVector& At);
+
+	/** Knock, felt coming at Came and set going at Going. */
+	bool KnockGoing(const UDreamCityData& City, const FDreamCityId& Piece, const FVector& Came, const FVector& Going, AActor* By, double Mass);
+
+	/** A piece's mass, kg: its react's, else its body's, else its mesh's as drawn; 0 where none says. */
+	double MassOfPiece(const UDreamCityData& City, const FDreamCityId& Piece, int32 Item);
 
 	void TellPiece(const FGameplayTag& Tag, const UDreamCityData& City, const FDreamCityId& Piece, int32 Item, AActor* By, const FVector& Velocity,
 		EDreamCityPieceReaction Reaction, const FVector& Location);
