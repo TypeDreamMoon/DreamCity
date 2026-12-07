@@ -1,8 +1,9 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // What a city's far view draws as it is (DreamCityFarResident.h): its landmarks' lots -- tall, named by an anchor, its stations'
-// halls -- their pieces by the cell they stand in; its raised lines' decks, piers, beds, rails and platforms by the cell their
-// triangles lie in, and nothing of the streets under them; the far ground under a raised line its land, not its deck.
+// halls -- their pieces by the cell they stand in, and their own faces, a grammar's poly(...), by the cell they lie in; its
+// raised lines' decks, piers, beds, rails and platforms by the cell their triangles lie in, and nothing of the streets under
+// them; the far ground under a raised line its land, not its deck.
 
 #include "DreamCityAnchors.h"
 #include "DreamCityData.h"
@@ -52,6 +53,11 @@ namespace DreamCityFarResidentTests
 		FDreamCitySurfaceMesh& Ground = City->Surfaces.AddDefaulted_GetRef();
 		Ground.Kind = EDreamCitySurfaceKind::Ground;
 		AddQuad(Ground, FVector2D(-2000.0, -2000.0), FVector2D(42000.0, 2000.0), 0.0);
+		FDreamCitySurfaceMesh& Faces = City->Surfaces.AddDefaulted_GetRef();
+		Faces.Kind = EDreamCitySurfaceKind::Building;
+		// A grammar's poly(...): a face of the lots standing at the origin, 30 m up, and one of a building's 200 m off.
+		AddQuad(Faces, FVector2D(100.0, 100.0), FVector2D(300.0, 300.0), 3000.0);
+		AddQuad(Faces, FVector2D(5000.0, 20000.0), FVector2D(5400.0, 20400.0), 500.0);
 
 		const auto Mass = [City](const uint64 Of, const double Height)
 		{
@@ -146,11 +152,13 @@ bool FDreamCityFarResidentLandmarksAndRaisedLinesTest::RunTest(const FString& Pa
 	TestTrue(TEXT("more than one"), Through.Num() > 1);
 	int32 Decks = 0;
 	int32 Platforms = 0;
+	int32 Faces = 0;
 	bool bWhereTheyLie = true;
 	for (const DreamCity::Far::FResidentSurfaces& Each : Resident.Raised)
 	{
 		Decks += Triangles(Each.Surfaces, EDreamCitySurfaceKind::Viaduct);
 		Platforms += Triangles(Each.Surfaces, EDreamCitySurfaceKind::Sidewalk);
+		Faces += Triangles(Each.Surfaces, EDreamCitySurfaceKind::Building);
 		TestEqual(TEXT("no ground"), Triangles(Each.Surfaces, EDreamCitySurfaceKind::Ground), 0);
 		for (const FDreamCitySurfaceMesh& Surface : Each.Surfaces)
 		{
@@ -163,6 +171,7 @@ bool FDreamCityFarResidentLandmarksAndRaisedLinesTest::RunTest(const FString& Pa
 	}
 	TestEqual(TEXT("its deck and its pier, not the road's deck"), Decks, 4);
 	TestEqual(TEXT("its platform, not the pavement under it"), Platforms, 2);
+	TestEqual(TEXT("a landmark's own face, not another building's"), Faces, 2);
 	TestTrue(TEXT("each triangle in its cell, on the line"), bWhereTheyLie);
 
 	// The far ground: under the line, its land; the deck only where nothing raised is left out.

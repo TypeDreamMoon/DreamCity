@@ -89,7 +89,18 @@ bool FDreamCityFarResidentComponentTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("with no box"), Far->GetMasses().ContainsByPredicate([&Landmark](const FDreamCityFarMass& Mass) { return Mass.Lot == Landmark; }));
 	TestEqual(TEXT("every other building a box"), Far->NumBoxes(), Data->FarMasses.FilterByPredicate([&Landmark](const FDreamCityFarMass& Mass) { return Mass.Lot != Landmark; }).Num());
 	TestTrue(FString::Printf(TEXT("drawn by its own pieces (%d of %d)"), Far->NumLandmarkPieces(), TowerPieces), TowerPieces > 0 && Far->NumLandmarkPieces() > 0 && Far->NumLandmarkPieces() <= TowerPieces);
-	TestEqual(TEXT("the deck drawn as it is"), Far->NumRaisedTriangles(), 2);
+	int32 Expected = 0;
+	int32 Faces = 0;
+	for (const DreamCity::Far::FResidentSurfaces& Each : DreamCity::Far::ResidentOf(*Data, Far->GetCellSize()).Raised)
+	{
+		for (const FDreamCitySurfaceMesh& Surface : Each.Surfaces)
+		{
+			Expected += Surface.Indices.Num() / 3;
+			Faces += Surface.Kind == EDreamCitySurfaceKind::Building ? Surface.Indices.Num() / 3 : 0;
+		}
+	}
+	TestEqual(TEXT("the deck and the tower's own faces drawn as they are"), Far->NumRaisedTriangles(), Expected);
+	TestTrue(FString::Printf(TEXT("the deck's two triangles among them, and the tower's faces (%d)"), Faces), Expected - Faces == 2 && Faces > 0);
 	TestTrue(TEXT("and counted with the buildings"), Far->CostOf(DreamCity::Far::EFarLayer::Buildings).Instances >= Far->NumBoxes() + Far->NumLandmarkPieces() + Far->NumRaisedCells());
 
 	// The deck's cell drawn: hidden after a moment; gone, shown at once.
