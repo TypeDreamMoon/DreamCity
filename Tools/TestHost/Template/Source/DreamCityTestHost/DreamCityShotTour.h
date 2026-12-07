@@ -92,6 +92,12 @@ private:
 
 		/** at=<s>: not taken before the walk (-DreamCityShotWalk) has gone on that long. */
 		TOptional<double> At;
+
+		/** round=<1..4>, gates=<anchor>[,...], knock=<anchor>:<tag>@VX,VY,VZ[;...]: as -DreamCityShotRound, -DreamCityShotGates
+		 *  and -DreamCityShotKnock do, done as the tour comes to the shot -- so one run takes every round's pictures. */
+		int32 Round = 0;
+		FString Gates;
+		FString Knock;
 	};
 
 	TArray<FShot> Shots;

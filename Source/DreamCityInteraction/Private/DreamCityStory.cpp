@@ -75,6 +75,9 @@ namespace DreamCity::Story
 			{
 				continue;
 			}
+			// The story's from now on: kept as it leaves it, not put back as the city's other changed pieces are -- a busy city
+			// changes as many pieces as it keeps in a minute or so, the oldest put back as it goes.
+			Interaction.SetPieceKept(City, Piece, true);
 			Moved += Interaction.SetGateOpen(City, *Item, bOpen, Owner) ? 1 : 0;
 		}
 		return Moved;
