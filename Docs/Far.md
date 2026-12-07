@@ -169,6 +169,24 @@ lines (`FDreamCitySightReport::Lines`) keep Ring's: each window must see it; rou
 trains' windows 80%; no place on the streets more than 100 m on foot from where it is seen. `DreamCity::Sight::Svg` draws it
 from above.
 
+## Rounds
+
+A game played over one city baked once in rounds (Runtime.md, Rounds; `UDreamCityRoundSubsystem`) has its far view show what
+stands in the round now:
+
+- **Its buildings' boxes.** A grammar's masses are a lot's in every round -- a variant changes its pieces, not its masses. A
+  building boxed round its pieces (a landmark of meshes, a lot laid by hand; `DreamCity::Far::MassesRoundPieces`), some of
+  which stand in some rounds alone (`FDreamCityInstanceGroup::Rounds`), is boxed for each set of rounds it stands the same in,
+  each box saying its rounds (`FDreamCityFarMass::Rounds`, none for every round): a tower raised in the third round alone is a
+  box of its own in it and the building beneath it another in the others.
+- **Its landmarks' pieces**, those of the round (`DreamCity::Far::ResidentOf`).
+- **When the round changes** (`UDreamCityShownSubsystem::GetRound`, which the round subsystem sets), it is made again as for a
+  bake, the cells drawn kept as they are (`UDreamCityFarComponent::GetBuiltRound`).
+- **Its skin**, worn as the near city's is, by the city's collection (`MPC_DreamCity`'s `RoundPeel` and `RoundDamage`,
+  `DreamCityRoundLook.h`): peeled to `BareColour` in patches 8 m across fixed over the world, more of them as the peel grows,
+  greyed and dimmed by the damage, its lit windows dimmed too. A crack is too thin to see from far, a glitch too quick: the far
+  master reads neither. Nothing in the first round, where all is 0.
+
 ## Drawing it
 
 Each city's actor holds its far view (`UDreamCityFarComponent`, on `ADreamCityActor` beside its night and its leaves),
@@ -335,6 +353,9 @@ far ground under a raised line its land; the far view drawing a landmark by its 
 each hidden in the cells drawn and not while its buildings are not, boxes again where it is switched off.
 `DreamCity.Query.Sight.*`: a sight field stopped by boxes as turned and roofed and by the ground, not by the lot looked
 from; a survey seeing more of a taller landmark, saying what is in the way and when two might be confused.
+`DreamCity.Far.Rounds.*`: a building of pieces some of which stand in some rounds alone a box for each set of rounds it stands
+the same in; a landmark's pieces those of the round; the far view drawing what stands in the round now, made again as it
+changes.
 `DreamCity.Far.Ride.*`: the points ahead of a train from where it is as far as it runs in the lead, evenly, round a
 loop coming round, on an open line to its end, either way along it; a world's rides a source a point, dropped when ended or
 no longer told of.
