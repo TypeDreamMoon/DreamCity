@@ -719,6 +719,11 @@ private:
 	 *  going by a body pulled aside as far again as the body is kept from its gutter (ByCentreFar). */
 	double MaxCentreSide(const FDreamCityVehicle& Vehicle) const;
 
+	/** Whether something comes the other way, beside the centre of the lane the one with the way in Slot is on and ahead of it,
+	 *  near enough that going over the centre further than its gutter would bring the two side by side too close. As this step
+	 *  has them. */
+	bool IsOncomingBeside(int32 Slot) const;
+
 	/** Whether Passing has room to go by Ahead, in the same lane, beside it. Of the two, one whose body has told where it is goes
 	 *  by where its body is (SideNow): room enough to begin going by, PassRoom; already beside it, any at all. */
 	bool CanPass(const FDreamCityVehicle& Passing, const FDreamCityVehicle& Ahead) const;

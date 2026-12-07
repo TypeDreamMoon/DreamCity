@@ -4,7 +4,8 @@
 // the physics scene near a player, played here by the test -- each goes at the speed the traffic asks of it, and over towards
 // the side the traffic draws it at only as it drives on, as a body steered does. The one with the way goes by only once the
 // bodies are apart, never pushing the car along; the car pulls aside short of its lane's edge, off the gutter, and is told to
-// stop only once the body of the one with the way is over too; the car told to stop keeps going aside, slowly, till its body is over; a car
+// stop only once the body of the one with the way is over too, that one going over the centre no further than its gutter while
+// one comes the other way; the car told to stop keeps going aside, slowly, till its body is over; a car
 // whose body cannot go over is not gone by, and the one with the way, standing behind it, is made way for no more after ten
 // seconds. Without bodies, as it was. On a straight road of one lane each way, no junction, line, light or crossing on it.
 
@@ -91,7 +92,13 @@ namespace DreamCityBodyPassTests
 		FString Name;
 		bool bBodies = true;
 		bool bHeld = false;
+		/** And whether one comes the other way, without a body, meeting the one with the way about as it would go by. */
+		bool bOncoming = false;
 	};
+
+	/** The one coming the other way: how far ahead of the car's front it starts, cm, and how fast it goes, cm/s. */
+	constexpr double OncomingAhead = 6000.0;
+	constexpr double OncomingSpeed = 600.0;
 
 	/** A body as the test plays it: how fast it goes, and how far over towards the kerb its middle is, cm. */
 	struct FBody
@@ -139,6 +146,12 @@ namespace DreamCityBodyPassTests
 		double StoodLongest = 0.0;
 		bool bLapsed = false;
 		double LapsedAt = -1.0;
+
+		/** The one coming the other way: steps it was side by side with the one with the way, and the least room between them
+		 *  then, cm; how far over the centre the one with the way went at most while it came on ahead of it, cm. */
+		int32 OncomingSteps = 0;
+		double OncomingRoom = TNumericLimits<double>::Max();
+		double CentreMostOncoming = 0.0;
 
 		/** Every step's places, sides, speeds and what the car was told, both of them, as a checksum. */
 		uint32 Digest = 0;
@@ -206,6 +219,27 @@ namespace DreamCityBodyPassTests
 		Siren.bPriority = true;
 		Siren.ChangeLanes = -1;
 		Sim.SetOrders(Its, Siren);
+		// The one coming the other way: in the lane west, OncomingAhead ahead of the car's front.
+		FDreamCityAgentHandle Coming;
+		int32 West = INDEX_NONE;
+		if (Case.bOncoming)
+		{
+			for (int32 Track = 0; Track < Graph.NumLanes(); ++Track)
+			{
+				FVector Along;
+				Graph.PointAt(Track, Graph.GetTrack(Track).Length * 0.5, &Along);
+				West = Along.X < -0.9 ? Track : West;
+			}
+			if (!Test.TestTrue(FString::Printf(TEXT("%s: the lane west"), *Case.Name), West != INDEX_NONE))
+			{
+				return Out;
+			}
+			const double StartsAt = Graph.PointAt(West, 0.0).X - Graph.PointAt(Lane, Middle - 8200.0 + OncomingAhead).X;
+			Coming = Sim.Add(West, StartsAt, OncomingSpeed, 0);
+			FDreamCityVehicleOrders Steady;
+			Steady.ChangeLanes = -1;
+			Sim.SetOrders(Coming, Steady);
+		}
 		FDreamCityViewer Viewer;
 		Viewer.Location = Graph.PointAt(Lane, Middle - 6000.0) + FVector(0.0, 0.0, 1000.0);
 		Viewer.Forward = FVector::ForwardVector;
@@ -259,6 +293,7 @@ namespace DreamCityBodyPassTests
 		Out.bRan = true;
 		const double CarMost = MostOf(CarSize.Y);
 		bool bWasBeside = false;
+		bool bOncomingBy = false;
 		double Done = -1.0;
 		int32 Steps = 0;
 		while (Sim.GetTime() < Longest)
@@ -290,6 +325,26 @@ namespace DreamCityBodyPassTests
 			const double ItsSide = Case.bBodies ? ItsBody.Side : It->Side;
 			const double CarSide = Case.bBodies ? CarBody.Side : Other->Side;
 			const double Room = FMath::Abs(CarSide - ItsSide) - 0.5 * (PrioritySize.Y + CarSize.Y);
+			// Till it is by: at the road's end it is put back at the other, coming on again.
+			const FDreamCityVehicle* Oncoming = Case.bOncoming && !bOncomingBy ? Sim.GetVehicles().Find(Coming) : nullptr;
+			if (Oncoming && Oncoming->Place.Track == West)
+			{
+				// Both bodies' middles on the ground: the one with the way's as its body is over, the other's as the traffic draws it.
+				FVector Along;
+				const FVector ItsMiddle = Graph.PointAt(Lane, It->Place.Distance - PrioritySize.X * 0.5, &Along) + FVector(-Along.Y, Along.X, 0.0).GetSafeNormal() * ItsSide;
+				const FVector OncomingMiddle = Graph.PointAt(West, Oncoming->Place.Distance - CarSize.X * 0.5) + Sim.AcrossAt(Coming);
+				const double Apart = FMath::Abs(ItsMiddle.X - OncomingMiddle.X);
+				if (Apart < 0.5 * (PrioritySize.X + CarSize.X))
+				{
+					++Out.OncomingSteps;
+					Out.OncomingRoom = FMath::Min(Out.OncomingRoom, FMath::Abs(ItsMiddle.Y - OncomingMiddle.Y) - 0.5 * (PrioritySize.Y + CarSize.Y));
+				}
+				bOncomingBy = OncomingMiddle.X < ItsMiddle.X - 0.5 * (PrioritySize.X + CarSize.X);
+				if (!bOncomingBy)
+				{
+					Out.CentreMostOncoming = FMath::Max(Out.CentreMostOncoming, -ItsSide);
+				}
+			}
 			const double CarsBack = Other->Place.Distance - CarSize.X;
 			const double ItsBack = It->Place.Distance - PrioritySize.X;
 			const bool bBeside = It->Place.Distance > CarsBack && ItsBack < Other->Place.Distance;
@@ -366,10 +421,12 @@ namespace DreamCityBodyPassTests
 		Test.AddInfo(FString::Printf(TEXT("%s: %d steps to %.3f s%s%s; passed %d at %.3f s; came beside it tight %d times, overlapping %d steps, %.1f cm at most; ")
 			TEXT("the car aside %d steps before it was told to stop (asked %.1f cm/s at least), first told to stop at step %d, its side %.1f off then, standing %.2f s; ")
 			TEXT("pushing %d steps, stood %.2f s at most, made way for no more %d at %.3f s; room first at %.3f s, the car first told to stop at %.3f s, slower than 15 km/h ")
-			TEXT("after at %.3f s, standing at %.3f s, its front past the car's at %.3f s; digest %08x"), *Case.Name, Steps, Sim.GetTime(), Out.bLost ? TEXT(", one lost") : TEXT(""),
+			TEXT("after at %.3f s, standing at %.3f s, its front past the car's at %.3f s; side by side with the one coming the other way %d steps, %.1f cm between them at least, ")
+			TEXT("over the centre %.1f cm at most while it came on; digest %08x"), *Case.Name, Steps, Sim.GetTime(), Out.bLost ? TEXT(", one lost") : TEXT(""),
 			Out.bAtEnd ? TEXT(", at the road's end") : TEXT(""), Out.bPassed, Out.PassedAt, Out.BeganBesideTight, Out.OverlapSteps, Out.DeepestOverlap, Out.AsideBeforeStop,
 			Out.AsideBeforeStop > 0 ? Out.LeastAskedAside : 0.0, Out.FirstStop, Out.OffWhenStopped, Out.StandingWhenStopped, Out.PushSteps, Out.StoodLongest, Out.bLapsed,
-			Out.LapsedAt, Out.RoomAt, Out.StopAt, Out.SlowAt, Out.StillAt, Out.FrontPastAt, Out.Digest));
+			Out.LapsedAt, Out.RoomAt, Out.StopAt, Out.SlowAt, Out.StillAt, Out.FrontPastAt, Out.OncomingSteps, Out.OncomingSteps > 0 ? Out.OncomingRoom : 0.0,
+			Out.CentreMostOncoming, Out.Digest));
 		return Out;
 	}
 
@@ -435,7 +492,30 @@ bool FDreamCityBodyPassHeldTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBodyPassNoneTest, "DreamCity.Life.Traffic.NoneWithoutABodyIsChangedByWhereBodiesAre",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBodyPassOncomingTest, "DreamCity.Life.Traffic.OneWithTheWayGoesNoFurtherOverTheCentreWhileOneComesTheOtherWay",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBodyPassOncomingTest::RunTest(const FString& Parameters)
+{
+	// One coming the other way as the one with the way would go by the car: it goes no further over the centre than its gutter
+	// till that one is by, the car going on, slowly, ahead of it; then it goes by as without.
+	const FDreamCityTraffic Straight = LayStraight(*this);
+	FCase Case{ TEXT("bodies, one coming the other way") };
+	Case.bOncoming = true;
+	const FRun Out = Run(*this, Straight, Case);
+	TestRan(*this, Case, Out);
+	const double CentreMost = LaneWidth * 0.5 - PrioritySize.Y * 0.5 + Overhang;
+	TestTrue(FString::Printf(TEXT("side by side with the one coming the other way: %d steps"), Out.OncomingSteps), Out.OncomingSteps > 0);
+	TestTrue(FString::Printf(TEXT("over the centre no further than its gutter while it came on: %.1f cm, %.1f at most"), Out.CentreMostOncoming, CentreMost),
+		Out.CentreMostOncoming <= CentreMost + 0.5);
+	TestTrue(FString::Printf(TEXT("at least %.0f cm between them side by side: %.1f"), PassRoom, Out.OncomingRoom), Out.OncomingSteps > 0 && Out.OncomingRoom >= PassRoom);
+	TestEqual(TEXT("never come beside the car with less than 30 cm between the bodies"), Out.BeganBesideTight, 0);
+	TestEqual(TEXT("never overlapping it"), Out.OverlapSteps, 0);
+	TestTrue(FString::Printf(TEXT("gone by within %.0f s"), Longest), Out.bPassed);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBodyPassNoneTest,"DreamCity.Life.Traffic.NoneWithoutABodyIsChangedByWhereBodiesAre",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityBodyPassNoneTest::RunTest(const FString& Parameters)

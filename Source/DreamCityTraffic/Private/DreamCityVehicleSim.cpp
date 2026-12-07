@@ -41,6 +41,14 @@ namespace DreamCityVehicleSimPrivate
 	constexpr double PriorityClear = 2.0;
 	constexpr double PriorityThroughRed = 15.0 / 3.6 * 100.0;
 
+	/** Going over the centre further than a vehicle's gutter, by a body pulled aside, one with the way looks this far ahead of its
+	 *  front, cm, and as far again as both it and what comes the other way go in OncomingLook, s; what comes the other way is
+	 *  heading against it within so much (about 60 degrees), and within so far up or down, cm. */
+	constexpr double OncomingReach = 3000.0;
+	constexpr double OncomingLook = 4.0;
+	constexpr double OncomingFacing = -0.5;
+	constexpr double OncomingHeight = 300.0;
+
 	/** How fast one with the way is taken to come on at least, as people work out when it comes to their crossing, cm/s. */
 	constexpr double PriorityComingSpeed = 300.0;
 
@@ -1501,6 +1509,46 @@ double FDreamCityVehicleSim::MaxCentreSide(const FDreamCityVehicle& Vehicle) con
 	return MaxSideOf(Vehicle.Place.Track, Vehicle.Kind) + (Vehicle.Orders.bPriority && Vehicle.bByCentre ? Vehicle.ByCentreFar : 0.0);
 }
 
+bool FDreamCityVehicleSim::IsOncomingBeside(const int32 Slot) const
+{
+	using namespace DreamCityVehicleSimPrivate;
+	const FDreamCityVehicle& Priority = Vehicles[Slot];
+	if (!Graph->GetTracks().IsValidIndex(Priority.Place.Track) || !Kinds.IsValidIndex(Priority.Kind))
+	{
+		return false;
+	}
+	const FDreamCityTrack& On = Graph->GetTrack(Priority.Place.Track);
+	FVector Along;
+	const FVector Front = PointBehind(Priority.Place, 0.0, &Along);
+	const FVector Right = FVector(-Along.Y, Along.X, 0.0).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::RightVector);
+	const FVector Centre = Right * (Settings.bKeepRight ? -1.0 : 1.0);
+	// As far over the centre as it would go: its lane's edge, its gutter and as far again as a body is kept from one, and the
+	// room to pass beyond that.
+	const double Near = On.Width * 0.5 + KerbOverhang + KerbOverhang + BodyKerbClear + PassRoom;
+	const double Behind = Kinds[Priority.Kind].Length;
+	bool bFound = false;
+	Vehicles.ForEach([&](const int32 OtherSlot, const FDreamCityVehicle& Other)
+	{
+		if (bFound || OtherSlot == Slot || !Kinds.IsValidIndex(Other.Kind) || !Graph->GetTracks().IsValidIndex(Other.Place.Track))
+		{
+			return;
+		}
+		FVector Heading;
+		const FVector Middle = PointBehind(Other.Place, Kinds[Other.Kind].Length * 0.5, &Heading);
+		if (FVector::DotProduct(Heading, Along) > OncomingFacing)
+		{
+			return;
+		}
+		const FVector OtherRight = FVector(-Heading.Y, Heading.X, 0.0).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::RightVector);
+		const FVector At = Middle + OtherRight * AcrossOf(Other) - Front;
+		const double Ahead = FVector::DotProduct(At, Along);
+		const double Over = FVector::DotProduct(At, Centre);
+		bFound = FMath::Abs(At.Z) <= OncomingHeight && Over > 0.0 && Over - Kinds[Other.Kind].Width * 0.5 < Near
+			&& Ahead >= -Behind && Ahead <= OncomingReach + OncomingLook * (Priority.Speed + Other.Speed);
+	});
+	return bFound;
+}
+
 bool FDreamCityVehicleSim::CanPass(const FDreamCityVehicle& Passing, const FDreamCityVehicle& Ahead) const
 {
 	using namespace DreamCityVehicleSimPrivate;
@@ -1758,6 +1806,13 @@ void FDreamCityVehicleSim::TendYield()
 		// -- and stopped near -- leaving it the centre; beside its way, or in a junction on it, slower.
 		TArray<int32, TInlineAllocator<4>> Way;
 		WayOf(Priority, Way);
+		// Whether something comes the other way beside where it would go over the centre: looked at once, when first asked.
+		int8 Oncoming = -1;
+		const auto IsOncoming = [&]()
+		{
+			Oncoming = Oncoming < 0 ? int8(IsOncomingBeside(Slot)) : Oncoming;
+			return Oncoming > 0;
+		};
 		const auto Mark = [&](const int32 Track, const double Offset)
 		{
 			const TPair<int32, int32>* Range = Ranges.Find(Track);
@@ -1785,9 +1840,13 @@ void FDreamCityVehicleSim::TendYield()
 					// pulls over, on the side it is to be on there -- else it goes on ahead of it, slowly, rather than stand where it
 					// cannot be passed.
 					// A body pulled aside keeps off its gutter, its kerb there (MaxSide): the one with the way, going by on the far
-					// side, takes that room over the centre instead, as a real one with the way goes by over the line.
-					const double Far = MaxSideOf(Track, Other.Kind) - MaxSide(Other);
+					// side, takes that room over the centre instead, as a real one with the way goes by over the line -- unless,
+					// not yet beside it, something comes the other way there: then the room beside is that much less, and where
+					// that is too little the one ahead goes on, slowly, and is followed till the other is by. Beside it already,
+					// it keeps the room it took.
 					const bool bFarSide = !IsBoundForItsPlacesSide(Priority);
+					const double Far = bFarSide && Ahead > 0.0 && MaxSideOf(Track, Other.Kind) > MaxSide(Other) && IsOncoming() ? 0.0
+						: MaxSideOf(Track, Other.Kind) - MaxSide(Other);
 					double Apart = MaxSide(Other) + FMath::Max(Lane.Width * 0.5 - Kinds[Priority.Kind].Width * 0.5 + KerbOverhang, 0.0) + Far;
 					if (!bFarSide)
 					{
