@@ -110,6 +110,17 @@ namespace DreamCityVehicleSimPrivate
 	 *  it over from where it goes for, at most. With less, the bodies never have the room to pass between them. */
 	constexpr double BodySpareLeast = 5.0;
 
+	/** How much further over the centre, cm, one with the way goes to get by one pulled aside where its lane is too narrow for
+	 *  it to otherwise -- a narrow street, cars parked along it -- nothing coming the other way there. */
+	constexpr double OverCentreMost = 120.0;
+
+	/** How far over its lane's centre towards the middle of the road a vehicle this wide goes, cm: into the gutter a little,
+	 *  as at the kerb -- whatever is parked along the kerb, on the other side. */
+	double CentreRoom(const FDreamCityTrack& Lane, const double Width)
+	{
+		return Lane.IsLane() ? FMath::Max(Lane.Width * 0.5 - Width * 0.5 + KerbOverhang, 0.0) : 0.0;
+	}
+
 	/** Slower than this, cm/s, one close behind a vehicle waiting to go back into its lane is waiting on it: it goes ahead. */
 	constexpr double CreepingSpeed = 150.0;
 
@@ -1578,7 +1589,12 @@ double FDreamCityVehicleSim::MaxSide(const FDreamCityVehicle& Vehicle) const
 
 double FDreamCityVehicleSim::MaxCentreSide(const FDreamCityVehicle& Vehicle) const
 {
-	return MaxSideOf(Vehicle.Place.Track, Vehicle.Kind) + (Vehicle.Orders.bPriority && Vehicle.bByCentre ? Vehicle.ByCentreFar : 0.0);
+	// Going by one over the centre, as far over as its lane goes -- a row of parking along the kerb keeps it from nothing there.
+	if (Vehicle.Orders.bPriority && Vehicle.bByCentre && Graph->GetTracks().IsValidIndex(Vehicle.Place.Track) && Kinds.IsValidIndex(Vehicle.Kind))
+	{
+		return DreamCityVehicleSimPrivate::CentreRoom(Graph->GetTrack(Vehicle.Place.Track), Kinds[Vehicle.Kind].Width) + Vehicle.ByCentreFar;
+	}
+	return MaxSideOf(Vehicle.Place.Track, Vehicle.Kind);
 }
 
 bool FDreamCityVehicleSim::IsOncomingBeside(const int32 Slot) const
@@ -1921,9 +1937,9 @@ void FDreamCityVehicleSim::TendYield()
 					// that is too little the one ahead goes on, slowly, and is followed till the other is by. Beside it already,
 					// it keeps the room it took.
 					const bool bFarSide = !IsBoundForItsPlacesSide(Priority);
-					const double Far = bFarSide && Ahead > 0.0 && MaxSideOf(Track, Other.Kind) > MaxSide(Other) && IsOncoming() ? 0.0
+					double Far = bFarSide && Ahead > 0.0 && MaxSideOf(Track, Other.Kind) > MaxSide(Other) && IsOncoming() ? 0.0
 						: MaxSideOf(Track, Other.Kind) - MaxSide(Other);
-					double Apart = MaxSide(Other) + FMath::Max(Lane.Width * 0.5 - Kinds[Priority.Kind].Width * 0.5 + KerbOverhang, 0.0) + Far;
+					double Apart = MaxSide(Other) + CentreRoom(Lane, Kinds[Priority.Kind].Width) + Far;
 					if (!bFarSide)
 					{
 						const double Most = MaxSideOf(Track, Priority.Kind);
@@ -1933,9 +1949,19 @@ void FDreamCityVehicleSim::TendYield()
 					// each body over within half of it -- and within half the room to pass however much is spare. With too little
 					// spare for that, the bodies never have the room to pass between them: as with no room at all, the one ahead
 					// goes on and is followed, rather than stand to be waited on.
-					const double Spare = Apart - 0.5 * (Kinds[Other.Kind].Width + Kinds[Priority.Kind].Width) - PassRoom;
 					const bool bBodies = (Other.bExternal && Other.bBodyAcross) || (Priority.bExternal && Priority.bBodyAcross);
-					const bool bPassable = Spare >= (bBodies ? BodySpareLeast : 0.0);
+					const double Least = bBodies ? BodySpareLeast : 0.0;
+					double Spare = Apart - 0.5 * (Kinds[Other.Kind].Width + Kinds[Priority.Kind].Width) - PassRoom;
+					// Too narrow for that still -- a narrow street, cars parked along it -- beside one standing at its call, which
+					// cannot go on ahead of it: further over into the other lane, as far as it needs up to OverCentreMost, once
+					// nothing comes the other way there; beside it already, it keeps it.
+					if (bFarSide && Other.PullStage == EDreamCityPullStage::Standing && Spare < Least && Least - Spare <= OverCentreMost
+						&& (Ahead <= 0.0 || !IsOncoming()))
+					{
+						Far += Least - Spare;
+						Spare = Least;
+					}
+					const bool bPassable = Spare >= Least;
 					const double Within = FMath::Min(0.5 * PassRoom, 0.5 * Spare);
 					// Stopped only once it comes on behind in the same lane, where it can go by: from a junction, or the lane before,
 					// it could not, and the one stopped would stand in its way. One whose body is not over yet keeps going aside,
@@ -1945,7 +1971,7 @@ void FDreamCityVehicleSim::TendYield()
 					// only as it drives on, and behind one stopped it would stand where it is. Going on aside, slowly, the one
 					// ahead is followed, and the one with the way gets over as it does.
 					const bool bPriorityOver = !bFarSide || !Priority.bExternal || !Priority.bBodyAcross
-						|| FMath::Abs(SideNow(Priority) + MaxSideOf(Priority.Place.Track, Priority.Kind) + Far) <= Within;
+						|| FMath::Abs(SideNow(Priority) + CentreRoom(Graph->GetTrack(Priority.Place.Track), Kinds[Priority.Kind].Width) + Far) <= Within;
 					How = KerbSide != INDEX_NONE && !Graph->GetTrack(KerbSide).bBus ? EDreamCityYield::MoveOver
 						: !bPassable ? EDreamCityYield::Slow
 						// Nor stopped where it would stand on a place to keep clear -- a crossing: it goes on over it, aside and slowly,

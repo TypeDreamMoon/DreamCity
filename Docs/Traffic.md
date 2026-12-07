@@ -210,8 +210,10 @@ in a game. Each step:
   way ahead of it, as far as 120 m -- any but another with the way; one on duty standing pulled over, its siren off, is gone
   by as any --: one in its lane moves over to the lane by the kerb where there is one, and slows to 30
   km/h; one beside its way slows; one in a lane with none to move over to pulls aside and slows, stopping once the one with the
-  way comes on behind it in the same lane within 30 m, and the one with the way goes by on the far side -- where the lane is
-  too narrow for that, it goes on ahead of it at 30 km/h rather than stand where it cannot be passed. They keep to it until it
+  way comes on behind it in the same lane within 30 m, and the one with the way goes by on the far side, as far over the
+  centre as its lane goes whatever is parked along the kerb -- where the lane is too narrow for that, it goes on ahead of it
+  at 30 km/h rather than stand where it cannot be passed; one standing at its call, which cannot go on, it goes by further
+  over into the other lane, up to 1.2 m more, while nothing comes the other way there (or beside it already). They keep to it until it
   has gone by, or stood ten seconds; stood longer, it still goes by over the centre those it can, once it may. Through a
   junction it goes on onto the lane past one standing pulled over at the back of it, and by it there -- its side eased
   nowhere on a movement: held short of the crossing past the junction, it would wait in the junction till that one went. At a junction it comes to within six seconds, the first coming up to any way across its
