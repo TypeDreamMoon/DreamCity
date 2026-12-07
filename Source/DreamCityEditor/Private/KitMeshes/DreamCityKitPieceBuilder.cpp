@@ -92,6 +92,10 @@ namespace DreamCity::KitMeshes
 			return TEXT("Shutter");
 		case ESurface::ShutterDown:
 			return TEXT("ShutterDown");
+		case ESurface::LedWrap:
+			return TEXT("LedWrap");
+		case ESurface::Hologram:
+			return TEXT("Hologram");
 		default:
 			return TEXT("Surface");
 		}

@@ -3458,6 +3458,76 @@ namespace DreamCity::KitMeshes
 		return Material;
 	}
 
+	UMaterial* CreateHologramMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	{
+		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		const auto Scalar = [&Make](const FName Parameter, const float Default)
+		{
+			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		};
+		UMaterialExpressionVectorParameter* Tint = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
+		Tint->ParameterName = TEXT("Tint");
+		Tint->DefaultValue = FLinearColor(0.22f, 0.72f, 1.0f);
+		UMaterialExpression* NightInput = Scalar(TEXT("NightValue"), 0.0f);
+		if (Parameters)
+		{
+			UMaterialExpressionCollectionParameter* Night = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+			Night->Collection = Parameters;
+			Night->ParameterName = DreamCity::Night::Parameter;
+			Night->ParameterId = Parameters->GetParameterId(DreamCity::Night::Parameter);
+			NightInput = Night;
+		}
+
+		// Its edge seen side on brightest, its middle a quarter of it; fine lines 6 cm apart climbing it, a band sweeping up a
+		// 2.4 m length of it in four seconds; one frame in a dozen or so a flicker down to two thirds.
+		UMaterialExpressionCustom* Light = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+		Light->OutputType = CMOT_Float3;
+		Light->Description = TEXT("Hologram light");
+		Light->Code = TEXT(
+			"float3 view = normalize(Camera - Pos);\n"
+			"float rim = pow(1.0 - saturate(abs(dot(normalize(Normal), view))), 2.0);\n"
+			"float lines = 0.55 + 0.45 * smoothstep(0.15, 0.35, abs(frac(Pos.z / 6.0 - Time * 0.6) - 0.5));\n"
+			"float band = smoothstep(0.42, 0.5, abs(frac(Pos.z / 240.0 - Time * 0.25 - Random * 3.1) - 0.5));\n"
+			"float n = frac(sin(floor(Time * 14.0) * 12.9898 + Random * 78.233) * 43758.5453);\n"
+			"float flicker = n < 0.08 ? 0.66 : 1.0;\n"
+			"float glow = Glow * ((0.25 + 0.75 * rim) * lines + 0.8 * band);\n"
+			"return Tint * glow * flicker * lerp(Day, AtNight, Night);\n");
+		Light->Inputs.Reset();
+		const TPair<FName, UMaterialExpression*> Inputs[] = {
+			{ TEXT("Pos"), Make(UMaterialExpressionWorldPosition::StaticClass()) },
+			{ TEXT("Camera"), Make(UMaterialExpressionCameraPositionWS::StaticClass()) },
+			{ TEXT("Normal"), Make(UMaterialExpressionVertexNormalWS::StaticClass()) },
+			{ TEXT("Time"), Make(UMaterialExpressionTime::StaticClass()) },
+			{ TEXT("Random"), Make(UMaterialExpressionPerInstanceRandom::StaticClass()) },
+			{ TEXT("Night"), NightInput },
+			{ TEXT("Tint"), Tint },
+			{ TEXT("Glow"), Scalar(TEXT("Glow"), 1.0f) },
+			{ TEXT("Day"), Scalar(TEXT("Day"), 0.8f) },
+			{ TEXT("AtNight"), Scalar(TEXT("AtNight"), 3.0f) },
+		};
+		for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+		{
+			FCustomInput& Each = Light->Inputs.AddDefaulted_GetRef();
+			Each.InputName = Input.Key;
+			Each.Input.Connect(0, Input.Value);
+		}
+		UMaterialEditingLibrary::ConnectMaterialProperty(Light, FString(), MP_EmissiveColor);
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+
+		// Light alone, added over what is behind, from either side; drawn by a city's instances, never Nanite.
+		Material->BlendMode = BLEND_Additive;
+		Material->SetShadingModel(MSM_Unlit);
+		Material->TwoSided = true;
+		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		return Material;
+	}
+
 	UMaterial* CreateAdMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Words, UTexture* NoWords)
 	{
 		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);

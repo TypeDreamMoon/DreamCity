@@ -85,6 +85,13 @@ namespace DreamCity::KitMeshes
 		/** The same, down whatever its shop's hours: what a shutter is drawn in while a game has its shop shut in its hours
 		 *  (Life.md, Shutters). */
 		ShutterDown,
+		/** A column's wrap of light: the screens' master (M_Screen), its colours full, dim by day and bright at night, each
+		 *  picture held six seconds. Not of the surface master. */
+		LedWrap,
+		/** A hologram's light: drawn added over what is behind (the hologram master, M_DreamCityHologram), its lines climbing,
+		 *  its edges brighter than its middle, flickering now and then. Not of the surface master; a piece of nothing else is
+		 *  neither Nanite nor solid (FKitPiece::bLightOnly). */
+		Hologram,
 		Num,
 	};
 

@@ -293,6 +293,9 @@ namespace DreamCity::KitMeshes
 	constexpr const TCHAR* ScreenMasterPath = TEXT("/DreamCity/Materials/M_Screen");
 	constexpr const TCHAR* ScreenPath = TEXT("/DreamCity/Kits/Materials/MI_Screen");
 
+	/** A hologram's master (CreateHologramMaster); kits draw in its instance MI_Hologram (ESurface::Hologram). */
+	constexpr const TCHAR* HologramMasterPath = TEXT("/DreamCity/Materials/M_DreamCityHologram");
+
 	/**
 	 * How a roof's tiles are drawn into a flat surface whose texture runs along its eaves (U) and up its slope (V), in
 	 * cm: courses Course high, each falling CourseLift from its lower edge to the next, and lapped by it; tiles
@@ -432,6 +435,14 @@ namespace DreamCity::KitMeshes
 	 * Night says.
 	 */
 	UMaterial* CreateScreenMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
+	/**
+	 * The master a hologram's light is drawn with: unlit, both sides, added over what is behind it -- Tint, Glow times its edge
+	 * seen side on (a little in its middle), cut into fine lines climbing it, a brighter band sweeping up it every few seconds,
+	 * and now and then a flicker, each piece at a time of its own (its per-instance random); Day by day and AtNight at night,
+	 * as Parameters' Night says.
+	 */
+	UMaterial* CreateHologramMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
 	/**
 	 * The advertisements' master (DreamCity::Adverts): of its Atlas, Columns by Rows cells Pad texels in from their edges in an

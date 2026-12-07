@@ -35,6 +35,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dream City|Screens")
 	TMap<FName, TSubclassOf<UDreamUserWidget>> BrandWidgets;
 
+	/** What a board shows, by the anchor naming it: its screen the one marked a board nearest the anchor
+	 *  (DreamCity::Boards::FindScreen), given this page and no other; the page draws the board's lines itself
+	 *  (UDreamCityBoardsSubsystem::RegisterContent). */
+	UPROPERTY(EditAnywhere, Category = "Dream City|Screens")
+	TMap<FName, TSubclassOf<UDreamUserWidget>> BoardWidgets;
+
 	/** How many screens show a page at once (the console's DreamCity.Screens.Max, where it is 0 or more, instead). */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Screens", meta = (ClampMin = 0, ClampMax = 64))
 	int32 MaxScreens = 6;
