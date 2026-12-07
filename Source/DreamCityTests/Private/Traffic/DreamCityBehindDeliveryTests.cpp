@@ -596,6 +596,89 @@ bool FDreamCityBehindNarrowTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("it goes by the van, not waiting behind it for its call to end: %.1f s"), Passed), Passed >= 0.0 && Passed < 40.0);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBehindCallPastTest, "DreamCity.Life.Traffic.Duties.OneWithItsSirenOnCalledJustPastOneStandingPulledOverGoesByAndStandsThere",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBehindCallPastTest::RunTest(const FString& Parameters)
+{
+	// As on the narrow street: a van pulled over for a long call, a lane each way 3 m wide.
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts.Add(TEXT("Cities/BehindShort.dct"), FString(ShortTown).Replace(TEXT("class Street { Width = 7m;"), TEXT("class Street { Width = 6m;")));
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/BehindShort.dct"), DreamCityTests::SmallSources(Files));
+	const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+	const TSharedRef<const FDreamCityLaneGraph> Graph = MakeShared<const FDreamCityLaneGraph>(Layout.Traffic);
+	int32 Street = INDEX_NONE;
+	for (int32 Track = 0; Track < Graph->NumLanes(); ++Track)
+	{
+		FVector Along;
+		const FVector Middle = Graph->PointAt(Track, Graph->GetTrack(Track).Length * 0.5, &Along);
+		Street = Along.Y > 0.9 && FMath::Abs(Middle.X + 7000.0) < 500.0 && Middle.Y > 0.0 ? Track : Street;
+	}
+	if (!TestTrue(TEXT("the middle street's northbound lane north of the avenue"), Street != INDEX_NONE))
+	{
+		return true;
+	}
+	FDreamCityVehicleKind Van;
+	Van.Length = 570.0;
+	Van.Width = 200.0;
+	FDreamCityTrafficSettings Settings;
+	Settings.MaxVehicles = 10;
+	Settings.Density = 0.0;
+	Settings.SpawnRadius = 15000.0;
+	Settings.MinSpawnDistance = 3000.0;
+	Settings.DespawnRadius = 60000.0;
+	Settings.ViewDistance = 60000.0;
+	FDreamCityVehicleSim Sim(Graph, TArray<double>(), TArray<FDreamCityVehicleKind>{ Van }, Settings, 5, TArray<bool>(), TArray<FDreamCityLaneRule>());
+	FDreamCityViewer Viewer;
+	Viewer.Location = FVector(0.0, 0.0, 1000.0);
+	Viewer.Forward = FVector::ForwardVector;
+	// Then one with its siren on is called 15 m past the van, nothing coming the other way: from behind the van, nearer its own
+	// call than it would begin to pull in from, it goes by the van over the centre and pulls in at its call, not standing
+	// behind the van until the van's call ends.
+	const double Place = Graph->GetTrack(Street).Length * 0.5;
+	FDreamCityVehicleOrders Delivery;
+	Delivery.PullOver.Track = Street;
+	Delivery.PullOver.Distance = Place;
+	Delivery.PullOver.Side = 1000.0;
+	Delivery.PullOver.Dwell = Dwell;
+	Delivery.PullOver.bHazards = true;
+	const FDreamCityAgentHandle Standing = Sim.Add(Street, Place - 1500.0, 300.0, 0);
+	Sim.SetOrders(Standing, Delivery);
+	FDreamCityAgentHandle Coming;
+	double Began = -1.0;
+	double Stood = -1.0;
+	double StoodAt = 0.0;
+	for (int32 Round = 0; Round < 30 * 120 && Stood < 0.0; ++Round)
+	{
+		Sim.Step(Step, { Viewer });
+		const FDreamCityVehicle* Ahead = Sim.GetVehicles().Find(Standing);
+		if (Began < 0.0 && Ahead && Ahead->PullStage == EDreamCityPullStage::Standing)
+		{
+			Began = Sim.GetTime();
+			Coming = Sim.Add(Street, Place - 2500.0, 800.0, 0);
+			FDreamCityVehicleOrders Called;
+			Called.bPriority = true;
+			Called.PullOver.Track = Street;
+			Called.PullOver.Distance = Place + 1500.0;
+			Called.PullOver.Side = 1000.0;
+			Called.PullOver.Dwell = Dwell;
+			Sim.SetOrders(Coming, Called);
+			continue;
+		}
+		const FDreamCityVehicle* Its = Began >= 0.0 ? Sim.GetVehicles().Find(Coming) : nullptr;
+		if (Its && Its->PullStage == EDreamCityPullStage::Standing)
+		{
+			Stood = Sim.GetTime() - Began;
+			StoodAt = Its->Place.Distance - Place;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("the van stood at %.1f s; the one called past it stood %.1f s after it came, %.0f cm past the van's front"), Began, Stood, StoodAt));
+	TestTrue(TEXT("the van stands at its call"), Began >= 0.0);
+	TestTrue(FString::Printf(TEXT("it stands at its own call past the van, not behind it for the van's call: %.1f s, %.0f cm past"), Stood, StoodAt),
+		Stood >= 0.0 && Stood < 40.0 && StoodAt > 1000.0);
+	return true;
+}
 }
 
 #endif

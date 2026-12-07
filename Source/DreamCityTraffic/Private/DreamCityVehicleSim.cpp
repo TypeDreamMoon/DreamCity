@@ -1732,8 +1732,25 @@ bool FDreamCityVehicleSim::IsBoundForItsPlacesSide(const FDreamCityVehicle& Vehi
 	using namespace DreamCityVehicleSimPrivate;
 	const FDreamCityPullOver& Told = Vehicle.Orders.PullOver;
 	double ToPlace = 0.0;
-	return (Vehicle.PullStage == EDreamCityPullStage::Pulling && DistanceOnWay(Vehicle, Told.Track, Told.Distance, ToPlace) && ToPlace < PullInReach)
-		|| Vehicle.PullStage == EDreamCityPullStage::Standing || (Vehicle.PullStage == EDreamCityPullStage::Merging && !Vehicle.bMayMerge);
+	if (Vehicle.PullStage == EDreamCityPullStage::Pulling && DistanceOnWay(Vehicle, Told.Track, Told.Distance, ToPlace) && ToPlace < PullInReach)
+	{
+		// Not while one stands pulled over ahead of it in its lane short of its place: in by the kerb behind it, it could never
+		// go by it, and would stand there as long as that one stands. Out in its lane it goes by, and in once past.
+		if (const TPair<int32, int32>* Range = Ranges.Find(Vehicle.Place.Track); Range && Told.Track == Vehicle.Place.Track)
+		{
+			for (int32 Index = Range->Key; Index < Range->Key + Range->Value; ++Index)
+			{
+				const FDreamCityVehicle& Other = Vehicles[Order[Index]];
+				if (&Other != &Vehicle && Other.PullStage == EDreamCityPullStage::Standing && Other.Place.Distance > Vehicle.Place.Distance
+					&& Other.Place.Distance < Told.Distance)
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+	return Vehicle.PullStage == EDreamCityPullStage::Standing || (Vehicle.PullStage == EDreamCityPullStage::Merging && !Vehicle.bMayMerge);
 }
 
 double FDreamCityVehicleSim::SideHeldBy(const int32 Slot, double Wanted) const
