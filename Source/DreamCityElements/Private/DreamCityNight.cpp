@@ -1062,6 +1062,13 @@ void UDreamCityShownSubsystem::Add(UPrimitiveComponent& Component, const EDreamC
 	}
 	Entry->Shown = Shown;
 	Entry->Rounds = DreamCity::Rounds::Normal(Rounds);
+	// As it stands now, not as it was last left or a new one is guessed to stand: shown again since -- a cell loaded once more --
+	// or come hidden, the round or hour it is told of now shows it or hides it all the same.
+	Entry->bHidden = !Component.IsVisible();
+	if (!Entry->bHidden)
+	{
+		Entry->Collision = Component.GetCollisionEnabled();
+	}
 	Show(*Entry);
 	if (Entry->Rounds != DreamCity::Rounds::Every)
 	{
