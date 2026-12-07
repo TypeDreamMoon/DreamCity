@@ -131,6 +131,11 @@ struct DREAMCITYINTERACTION_API FDreamCityPieceState
 	UPROPERTY(SaveGame)
 	uint32 Flags = 0;
 
+	/** Kept as it is over rounds, a game's to put back (UDreamCityInteractionSubsystem::SetPieceKept): a new round, a block put
+	 *  back as baked and nobody having seen it leave it as it is. Kept even as it stands as baked. */
+	UPROPERTY(SaveGame)
+	bool bKept = false;
+
 	/** On the world's clock: when it last changed, and when it was last seen -- by any player -- so far as the interaction
 	 *  looked. */
 	double ChangedAt = 0.0;
@@ -153,10 +158,10 @@ struct DREAMCITYINTERACTION_API FDreamCityPieceState
 	}
 
 	/** Whether it says nothing other than as the piece was baked: shown where it was, nothing of it off, no game's flags, no
-	 *  door's lock or opening of its own -- a state let go of. */
+	 *  door's lock or opening of its own, not kept over rounds -- a state let go of. */
 	bool IsAsBaked() const
 	{
-		return !HidesOriginal() && Off == 0 && Flags == 0 && DoorAccess == 0 && DoorOpen == 0.0f;
+		return !HidesOriginal() && Off == 0 && Flags == 0 && DoorAccess == 0 && DoorOpen == 0.0f && !bKept;
 	}
 };
 

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Components/PrimitiveComponent.h"
 #include "DreamCityAgents.h"
+#include "DreamCityBlockSnapshot.h"
 #include "DreamCityBlockedOpenings.h"
 #include "DreamCityDoorLocks.h"
 #include "DreamCityKit.h"
@@ -317,8 +318,25 @@ public:
 	bool SetPieceFlags(const UDreamCityData& City, const FDreamCityId& Piece, uint32 Flags, uint32 Mask = ~0u);
 	uint32 GetPieceFlags(const UDreamCityData& City, const FDreamCityId& Piece) const;
 
-	/** Puts a piece of City back as it was baked, however it was changed; false where it stood so already. */
+	/** Puts a piece of City back as it was baked, however it was changed; false where it stood so already. Kept over rounds, it
+	 *  is kept so still. */
 	bool RestorePiece(const UDreamCityData& City, const FDreamCityId& Piece);
+
+	/**
+	 * Keeps a piece of City as it is over rounds, or no longer: a story's piece -- a kiosk broken that stays broken. A new round,
+	 * a block put back as baked (ResetBlocks) and nobody having seen it for a while leave it as it is, however it is changed
+	 * since; RestorePiece and a snapshot taken back set how it stands, kept still. Saved with it. False for an invalid identity.
+	 */
+	bool SetPieceKept(const UDreamCityData& City, const FDreamCityId& Piece, bool bKept);
+	bool IsPieceKept(const UDreamCityData& City, const FDreamCityId& Piece) const;
+
+	/**
+	 * A gate a story opens and shuts (Interaction.md, A story's pieces): opened, the lock Owner set on it let go and it opened as if forced, by
+	 * Owner; shut, it shut and locked by Owner, so that nobody opens it -- the player, a game's characters, the crowd, the
+	 * navigation -- until Owner opens it. Owner's lock is let go as a new round begins, as any game's: set it each round. False,
+	 * and said (DCI1013), where Item is no door.
+	 */
+	bool SetGateOpen(const UDreamCityData& City, int32 Item, bool bOpen, FName Owner = TEXT("Story"));
 
 	/** Puts back every piece Owner hid or drew another in place of, of every city; how many. */
 	int32 RestoreOwned(FName Owner);
@@ -330,6 +348,36 @@ public:
 	 *  save has as it had them, what City draws no instance of now said (DCI1008) and let go, the rest put back. */
 	void CapturePieces(const UDreamCityData& City, TArray<FDreamCityPieceStateSaved>& Out) const;
 	void RestorePieces(const UDreamCityData& City, TConstArrayView<FDreamCityPieceStateSaved> Saved);
+
+	/**
+	 * How the pieces of some of City's blocks stand, taken into memory: those that stand other than baked -- knocked over,
+	 * broken, moved, carried (as put down where they are), going (where they are now), a door open, a game's flags -- by the
+	 * block each was baked in, and each block's print. Not what an owner hid or drew another in place of, nor a door's lock.
+	 * Blocks empty, every block's and what stands on none (Interaction.md, Snapshots).
+	 */
+	FDreamCityBlockSnapshot CaptureBlocks(const UDreamCityData& City, TConstArrayView<FDreamCityId> Blocks);
+
+	/**
+	 * Takes a snapshot back, all of it in this frame: each of its blocks the city has -- by identity, else found again by its
+	 * print -- as the snapshot had it, its pieces that stand otherwise and the snapshot had not put back; every other block left
+	 * as it is. A piece of the snapshot the city has no longer is found again by its slot and where it was baked, within
+	 * FollowPieceWithin, in its block; else lost. What an owner hid or drew another in place of, and a door's lock, left as they
+	 * are. Said in a line (DCI1025), a warning where anything was lost.
+	 */
+	FDreamCityBlockRestoreReport RestoreBlocks(const UDreamCityData& City, const FDreamCityBlockSnapshot& Snapshot);
+
+	/** Puts back as baked every piece of City's blocks given that stands otherwise -- every block's and what stands on none,
+	 *  Blocks empty -- but what an owner hid or drew another in place of, and a door's lock; how many. */
+	int32 ResetBlocks(const UDreamCityData& City, TConstArrayView<FDreamCityId> Blocks);
+
+	/** How many of the pieces baked in Block stand other than baked now -- what an owner changed not counted. */
+	int32 NumChangedIn(const UDreamCityData& City, const FDreamCityId& Block);
+
+	/** The block a piece of City was baked in -- by where it was baked, on its road's side -- or none. */
+	FDreamCityId BlockOfPiece(const UDreamCityData& City, const FDreamCityId& Piece);
+
+	/** How far from where a piece a snapshot had was baked one of its slot is found again, cm. */
+	static constexpr double FollowPieceWithin = 100.0;
 
 	/** Told as a piece of a city stands other than it did, the box it stood in before and the box it stands in now -- either
 	 *  empty where it stood or stands nowhere: what the navigation is made again round. Not a door's: its opening and lock are
@@ -848,6 +896,21 @@ private:
 	TMap<TObjectKey<UDreamCityData>, TMap<FDreamCityId, int32>> ItemsOf;
 	int32 ItemOf(const UDreamCityData& City, const FDreamCityId& Piece);
 	const FDreamCityKitReact* ReactOf(const UDreamCityData& City, int32 Item) const;
+
+	/** SetPieceState, the piece kept over rounds kept so as bCarryKept, else as State says. */
+	void SetPieceStateAs(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCityPieceState& State, bool bCarryKept);
+
+	/** Where a piece of City was baked, as known: its state's, its item's, its body's, its instance's. False where none is. */
+	bool BakedPlaceOf(const UDreamCityData& City, const FDreamCityId& Piece, FTransform& Out);
+
+	/** The pieces of City that stand other than baked or have a body of their own -- none flung from one broken -- of the blocks
+	 *  given, by the block each was baked in; of every block and none, Blocks null. Sorted. */
+	void ChangedOfBlocks(const UDreamCityData& City, const TSet<FDreamCityId>* Blocks, TArray<FDreamCityId>& Out);
+
+	/** A piece of City put as Saved has it -- as baked, Saved null -- what its owner changed of it and a door's lock as they
+	 *  are: its body put away, what was carried taken from whoever carried it (told, into Lost), what was flung from it gone.
+	 *  Whether it was changed. */
+	bool PutAsSaved(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCityPieceStateSaved* Saved, TArray<TPair<FDreamCityId, FDreamCitySpotUser>>& Lost);
 
 	/** A piece given a body of its own where it stands, still and in the way; what drew it there hidden. Null where none can be
 	 *  had, or it is drawn nowhere now. */
