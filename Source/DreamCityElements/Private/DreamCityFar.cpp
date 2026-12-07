@@ -5,6 +5,8 @@
 #include "Algo/Reverse.h"
 #include "CompGeom/PolygonTriangulation.h"
 #include "DreamCityData.h"
+#include "DreamCityFarResident.h"
+#include "DreamCityTransit.h"
 #include "DreamCityGrammarOutput.h"
 #include "DreamCityNavMarks.h"
 #include "DreamCityPolygon.h"
@@ -138,6 +140,11 @@ namespace DreamCity::Far
 
 	FDreamCityFarGround GroundOf(const TConstArrayView<FDreamCitySurfaceMesh> Surfaces, const FBox2D& Bounds, const double InStep)
 	{
+		return GroundOf(Surfaces, Bounds, InStep, {});
+	}
+
+	FDreamCityFarGround GroundOf(const TConstArrayView<FDreamCitySurfaceMesh> Surfaces, const FBox2D& Bounds, const double InStep, const TConstArrayView<FDreamCityRail> RaisedLines)
+	{
 		FDreamCityFarGround Out;
 		if (!Bounds.bIsValid || InStep <= 0.0)
 		{
@@ -208,6 +215,8 @@ namespace DreamCity::Far
 				}
 			}
 		};
+		// What is of a raised line left out: drawn as it is, over the land under it.
+		const FRaisedLines Raised(RaisedLines);
 		for (const FDreamCitySurfaceMesh& Surface : Surfaces)
 		{
 			const EDreamCityFarGroundKind Kind = GroundKindOf(Surface.Kind);
@@ -217,7 +226,14 @@ namespace DreamCity::Far
 			}
 			for (int32 Index = 0; Index + 2 < Surface.Indices.Num(); Index += 3)
 			{
-				Lay(Surface.Positions[Surface.Indices[Index]], Surface.Positions[Surface.Indices[Index + 1]], Surface.Positions[Surface.Indices[Index + 2]], Kind);
+				const FVector3f& A = Surface.Positions[Surface.Indices[Index]];
+				const FVector3f& B = Surface.Positions[Surface.Indices[Index + 1]];
+				const FVector3f& C = Surface.Positions[Surface.Indices[Index + 2]];
+				if (!Raised.IsEmpty() && Raised.Holds(Surface.Kind, FVector(A + B + C) / 3.0))
+				{
+					continue;
+				}
+				Lay(A, B, C, Kind);
 			}
 		}
 

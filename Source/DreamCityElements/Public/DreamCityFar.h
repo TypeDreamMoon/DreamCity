@@ -9,6 +9,7 @@
 class UDreamCityData;
 enum class EDreamCitySurfaceKind : uint8;
 struct FDreamCityGrammarMass;
+struct FDreamCityRail;
 struct FDreamCitySurfaceMesh;
 
 // A city's far view (Far.md): out past the cells it draws, each building as a few upright boxes, its masses as its grammar
@@ -221,6 +222,10 @@ namespace DreamCity::Far
 	 *  squares along a side -- from its surfaces, world cm: the topmost ground at each corner and square's middle, a viaduct's
 	 *  deck over the road under it. A corner with none is as high as the nearest that has some. */
 	DREAMCITYELEMENTS_API FDreamCityFarGround GroundOf(TConstArrayView<FDreamCitySurfaceMesh> Surfaces, const FBox2D& Bounds, double Step = GroundStep);
+
+	/** The same, what is of a raised line of RaisedLines -- its deck, its piers, its platforms (DreamCity::Far::FRaisedLines) --
+	 *  no ground: the far view draws it as it is (DreamCityFarResident.h), over the land under it. */
+	DREAMCITYELEMENTS_API FDreamCityFarGround GroundOf(TConstArrayView<FDreamCitySurfaceMesh> Surfaces, const FBox2D& Bounds, double Step, TConstArrayView<FDreamCityRail> RaisedLines);
 
 	/** An upright box's footprint: its middle, half its size along its own X and Y, and how far its X is turned, degrees. */
 	struct FFootprintBox
