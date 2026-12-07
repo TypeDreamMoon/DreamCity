@@ -8,6 +8,7 @@
 #include "DreamCityFarResident.h"
 #include "DreamCityTransit.h"
 #include "DreamCityGrammarOutput.h"
+#include "DreamCityKit.h"
 #include "DreamCityNavMarks.h"
 #include "DreamCityPolygon.h"
 #include "IndexTypes.h"
@@ -504,30 +505,32 @@ namespace DreamCity::Far
 
 	TArray<FDreamCityFarMass> MassesRoundPieces(const UDreamCityData& City, const TConstArrayView<FBox> MeshBoxes, const double CellSize)
 	{
-		// Each lot's frame: its smallest box's turn, its middle the origin.
-		struct FRound
+		constexpr int32 RoundCount = static_cast<int32>(EDreamCityRound::Final) + 1;
+		// Each lot's frame: its smallest box's turn, its middle the origin; round its pieces standing in each of a game's rounds.
+		struct FAbout
 		{
 			FVector2D Origin = FVector2D::ZeroVector;
 			FVector2D X = FVector2D(1.0, 0.0);
 			FVector2D Y = FVector2D(0.0, 1.0);
 			double Yaw = 0.0;
 			double BaseZ = 0.0;
-			FBox Local = FBox(ForceInit);
+			FBox Local[RoundCount] = { FBox(ForceInit), FBox(ForceInit), FBox(ForceInit), FBox(ForceInit) };
+			bool bByRound = false;
 		};
 		TMap<FDreamCityId, int32> LotIndex;
-		TArray<FRound> Rounds;
-		Rounds.SetNum(City.Lots.Num());
+		TArray<FAbout> Abouts;
+		Abouts.SetNum(City.Lots.Num());
 		for (int32 Index = 0; Index < City.Lots.Num(); ++Index)
 		{
 			const FDreamCityLot& Lot = City.Lots[Index];
 			LotIndex.Add(Lot.Id, Index);
 			const FFootprintBox Box = SmallestBox(Lot.Polygon);
 			const double Radians = FMath::DegreesToRadians(Box.Yaw);
-			Rounds[Index].Origin = Box.Center;
-			Rounds[Index].X = FVector2D(FMath::Cos(Radians), FMath::Sin(Radians));
-			Rounds[Index].Y = FVector2D(-Rounds[Index].X.Y, Rounds[Index].X.X);
-			Rounds[Index].Yaw = Box.Yaw;
-			Rounds[Index].BaseZ = Lot.BaseZ;
+			Abouts[Index].Origin = Box.Center;
+			Abouts[Index].X = FVector2D(FMath::Cos(Radians), FMath::Sin(Radians));
+			Abouts[Index].Y = FVector2D(-Abouts[Index].X.Y, Abouts[Index].X.X);
+			Abouts[Index].Yaw = Box.Yaw;
+			Abouts[Index].BaseZ = Lot.BaseZ;
 		}
 		for (int32 GroupIndex = 0; GroupIndex < City.Instances.Num(); ++GroupIndex)
 		{
@@ -538,6 +541,12 @@ namespace DreamCity::Far
 			{
 				Corners[Corner] = FVector(Corner & 1 ? Mesh.Max.X : Mesh.Min.X, Corner & 2 ? Mesh.Max.Y : Mesh.Min.Y, Corner & 4 ? Mesh.Max.Z : Mesh.Min.Z);
 			}
+			bool bShownIn[RoundCount];
+			for (int32 In = 0; In < RoundCount; ++In)
+			{
+				bShownIn[In] = DreamCity::Rounds::ShownIn(Group.Rounds, static_cast<EDreamCityRound>(In));
+			}
+			const bool bSome = DreamCity::Rounds::Normal(Group.Rounds) != DreamCity::Rounds::Every;
 			for (int32 Piece = 0; Piece < Group.Transforms.Num() && Piece < Group.Lots.Num(); ++Piece)
 			{
 				const int32* Index = LotIndex.Find(Group.Lots[Piece]);
@@ -545,32 +554,80 @@ namespace DreamCity::Far
 				{
 					continue;
 				}
-				FRound& Round = Rounds[*Index];
+				FAbout& About = Abouts[*Index];
+				About.bByRound |= bSome;
 				const FTransform& Transform = Group.Transforms[Piece];
 				for (const FVector& Corner : Corners)
 				{
 					const FVector World = Transform.TransformPosition(Corner);
-					const FVector2D Flat = FVector2D(World) - Round.Origin;
-					Round.Local += FVector(FVector2D::DotProduct(Flat, Round.X), FVector2D::DotProduct(Flat, Round.Y), World.Z);
+					const FVector2D Flat = FVector2D(World) - About.Origin;
+					const FVector Local(FVector2D::DotProduct(Flat, About.X), FVector2D::DotProduct(Flat, About.Y), World.Z);
+					for (int32 In = 0; In < RoundCount; ++In)
+					{
+						if (bShownIn[In])
+						{
+							About.Local[In] += Local;
+						}
+					}
 				}
 			}
 		}
 		TArray<FDreamCityFarMass> Out;
-		for (int32 Index = 0; Index < Rounds.Num(); ++Index)
+		for (int32 Index = 0; Index < Abouts.Num(); ++Index)
 		{
-			const FRound& Round = Rounds[Index];
-			// A lot with no piece standing over its ground has no building to draw.
-			if (!Round.Local.IsValid || Round.Local.Max.Z - Round.BaseZ < LeastHeight)
+			const FAbout& About = Abouts[Index];
+			// Its box the same in every round, one for every round; else one for each set of rounds whose boxes are the same.
+			uint8 Done = 0;
+			for (int32 In = 0; In < RoundCount; ++In)
 			{
-				continue;
+				if (Done & DreamCity::Rounds::Bit(static_cast<EDreamCityRound>(In)))
+				{
+					continue;
+				}
+				const FBox& Local = About.Local[In];
+				uint8 Same = 0;
+				for (int32 Other = In; Other < RoundCount; ++Other)
+				{
+					const FBox& Of = About.Local[Other];
+					if (!About.bByRound || (Of.IsValid == Local.IsValid && (!Local.IsValid || (Of.Min.Equals(Local.Min, 1.0) && Of.Max.Equals(Local.Max, 1.0)))))
+					{
+						Same |= DreamCity::Rounds::Bit(static_cast<EDreamCityRound>(Other));
+					}
+				}
+				Done |= Same;
+				// A lot with no piece standing over its ground in these rounds has no building to draw in them.
+				if (!Local.IsValid || Local.Max.Z - About.BaseZ < LeastHeight)
+				{
+					continue;
+				}
+				FFootprintBox Footprint;
+				const FVector2D Middle = FVector2D(Local.GetCenter());
+				Footprint.Center = About.Origin + About.X * Middle.X + About.Y * Middle.Y;
+				Footprint.Half = FVector2D(Local.GetExtent());
+				Footprint.Yaw = About.Yaw;
+				const double Base = FMath::Min(About.BaseZ, Local.Min.Z);
+				FDreamCityFarMass& Mass = Out.Add_GetRef(MassOf(City.Lots[Index].Id, Footprint, Base, Local.Max.Z - Base, EDreamCityFarRoof::Flat, 0.0, CellSize));
+				Mass.Rounds = DreamCity::Rounds::Normal(Same);
 			}
-			FFootprintBox Footprint;
-			const FVector2D Middle = FVector2D(Round.Local.GetCenter());
-			Footprint.Center = Round.Origin + Round.X * Middle.X + Round.Y * Middle.Y;
-			Footprint.Half = FVector2D(Round.Local.GetExtent());
-			Footprint.Yaw = Round.Yaw;
-			const double Base = FMath::Min(Round.BaseZ, Round.Local.Min.Z);
-			Out.Add(MassOf(City.Lots[Index].Id, Footprint, Base, Round.Local.Max.Z - Base, EDreamCityFarRoof::Flat, 0.0, CellSize));
+		}
+		return Out;
+	}
+
+	bool AnyByRound(const TConstArrayView<FDreamCityFarMass> Masses)
+	{
+		return Masses.ContainsByPredicate([](const FDreamCityFarMass& Mass) { return DreamCity::Rounds::Normal(Mass.Rounds) != DreamCity::Rounds::Every; });
+	}
+
+	TArray<FDreamCityFarMass> MassesIn(const TConstArrayView<FDreamCityFarMass> Masses, const EDreamCityRound Round)
+	{
+		TArray<FDreamCityFarMass> Out;
+		Out.Reserve(Masses.Num());
+		for (const FDreamCityFarMass& Mass : Masses)
+		{
+			if (DreamCity::Rounds::ShownIn(Mass.Rounds, Round))
+			{
+				Out.Add(Mass);
+			}
 		}
 		return Out;
 	}
