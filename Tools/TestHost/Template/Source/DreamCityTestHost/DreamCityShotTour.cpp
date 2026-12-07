@@ -1930,9 +1930,10 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 								{
 									RouteOf += FString::Printf(TEXT(" %d"), Vehicle->Route[Index]);
 								}
-								UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d vehicle #%d way:%s; place %d %.0f side %.0f; side %.0f, by centre %d, goal %d %.0f arrived %d"),
+								UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d vehicle #%d way:%s; place %d %.0f side %.0f; side %.0f, by centre %d, goal %d %.0f arrived %d; body %d across %d at %.0f offset %.0f, %.1f cm/s, standing %.1f s"),
 									*Shots[Current].Name, Moved, Number, *RouteOf, Vehicle->Orders.PullOver.Track, Vehicle->Orders.PullOver.Distance, Vehicle->Orders.PullOver.Side,
-									Vehicle->Side, Vehicle->bByCentre, Vehicle->GoalTrack, Vehicle->GoalDistance, Vehicle->bArrived);
+									Vehicle->Side, Vehicle->bByCentre, Vehicle->GoalTrack, Vehicle->GoalDistance, Vehicle->bArrived, Vehicle->bExternal, Vehicle->bBodyAcross,
+									Vehicle->BodyAcross, Vehicle->Offset, Vehicle->Speed, Vehicle->Standing);
 							}
 							// Queued: the one ahead of each ahead, up to the head of the queue -- what that one waits on.
 							if (Ahead && Vehicle->WaitingSince < 0.0 && Moved % 30 == 0)
