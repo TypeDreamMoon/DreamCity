@@ -146,6 +146,22 @@ void UDreamCityAgentsSubsystem::SetTimeSource(UObject* Source)
 	}
 	TimeSource = Source;
 	SourceSerial = Source ? IDreamCityTimeSource::Execute_GetJumpSerial(Source) : 0;
+	// Set before the clock has run, it starts at the source's hour: no jump, nothing dealt again.
+	if (Source && Clock.Time <= 0.0)
+	{
+		const double Hour = IDreamCityTimeSource::Execute_GetHourOfDay(Source);
+		if (FMath::IsFinite(Hour) && Hour >= 0.0 && Hour <= 24.0)
+		{
+			if (Clock.bHourHeld)
+			{
+				Clock.HeldHour = Hour;
+			}
+			else
+			{
+				Clock.SetHourOfDay(Hour);
+			}
+		}
+	}
 }
 
 float UDreamCityAgentsSubsystem::GetRain() const
@@ -226,6 +242,7 @@ void UDreamCityAgentsSubsystem::SetHourOfDay(const float Hour)
 	{
 		Clock.SetHourOfDay(Hour);
 	}
+	OnHourAsked.Broadcast(EDreamCityHourAsk::Set, Hour);
 }
 
 void UDreamCityAgentsSubsystem::HoldHourOfDay(const float Hour)
@@ -237,6 +254,7 @@ void UDreamCityAgentsSubsystem::HoldHourOfDay(const float Hour)
 	}
 	Clock.bHourHeld = true;
 	Clock.HeldHour = Hour;
+	OnHourAsked.Broadcast(EDreamCityHourAsk::Hold, Hour);
 }
 
 void UDreamCityAgentsSubsystem::ReleaseHourOfDay()
@@ -246,6 +264,7 @@ void UDreamCityAgentsSubsystem::ReleaseHourOfDay()
 		const double Hour = Clock.HourOfDay();
 		Clock.bHourHeld = false;
 		Clock.SetHourOfDay(Hour);
+		OnHourAsked.Broadcast(EDreamCityHourAsk::Release, Hour);
 	}
 }
 
