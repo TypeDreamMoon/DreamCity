@@ -357,6 +357,14 @@ The tier of a vehicle, and so whether it is an actor, depends on the players. Wh
 the vehicles as numbers -- is the same every run for the same seed and players; what is near them is decided on the same
 steps, and is the same at any frame rate up to what the physics scene does with its bodies (Near the players, above).
 
+## Blockades closed
+
+A blockade between regions closed (City.md, Regions: `DreamCity::Regions::IsBlockadeClosed`) shuts the lanes its line crosses
+(`FDreamCityLaneGraph::TracksAcross`), as the traffic sees each time the regions change, with `bTrafficReachOnly` (the
+default): vehicles come only on the lanes the players can drive to without crossing one, and on those it cuts off beyond
+only where none could drive anyway; one left there out of sight is taken away (`FDreamCityVehicleSim::SetShut`, `MayBeOn`).
+A vehicle comes on no shut lane; one on it already drives on.
+
 ## Drawing
 
 Each kind is drawn with instances of its mesh, one instance a vehicle for as long as it lives; one whose vehicle went is
@@ -656,3 +664,4 @@ patrol's beat), and a dark red line along the way ahead of each with the way as 
 
 - Riders are not drawn aboard a bus or tram.
 - A vehicle's reversing lamps are not lit: the traffic never reverses.
+- No vehicle finds its way round a closed blockade: it drives on through, as it would anyway; only none comes past it.

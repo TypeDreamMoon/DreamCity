@@ -224,9 +224,19 @@ line. They are of the walk graph as the city is baked; a source tells its own ag
   is no other; none crosses a road away from the crossings onto it or from it;
 - **is left by whoever is on it** away from where it is shut -- by its nearer end, where all of it is -- never past it; someone
   over a road away from its crossings, or at a point someone uses, is left to it;
-- **is come on by none**: no one new comes on it.
+- **is come on by none**: no one new comes on it -- on one shut at a point, only on the side of it where they may be (below).
 
 What is shut is told to the crowd as it is made again, and not written with it: whoever shuts a way tells it again.
+
+### Where people come
+
+With ways shut, people come only where the players can walk to, and as far past what is shut as is in sight of it
+(`FDreamCityCrowdSim::MayBeAt`). Each player is by the walkway nearest them within 50 m -- on one shut at a point, by its side
+of the point. A walkway and its crossings, cut off from where the players are only by what is shut, has people only within
+`SeenPastBlockade` (80 m, along the walkways, never past another way shut) of it; beyond, where none of the players could
+walk anyway, as ever. Whoever is left past that out of sight is taken away. As many come as before: those that would have
+been past go where the players can walk, more there where they were too few to go round. With nothing shut, the crowd is
+the same to the last draw.
 
 A game's areas kept clear shut theirs as the world's direction (Life.md, Profiles: `SetNoCrowdArea`, `bKeepOut`); where it has
 none come, or fades them, no one spawns -- the crowd's own set of walk edges come on by none (`FDreamCityCrowdSim::SetNoneCome`).
