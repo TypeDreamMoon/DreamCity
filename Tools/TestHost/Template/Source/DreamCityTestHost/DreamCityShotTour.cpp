@@ -724,7 +724,8 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 			FString Duty;
 			FString Where;
 			TArray<FString> Numbers;
-			// <Duty>@sent<k>+<cm>,<Seconds>[,<Dwell>]: to that far along the lane the k-th vehicle sent is on, as it is then.
+			// <Duty>@sent<k>+<cm>,<Seconds>[,<Dwell>]: to that far along the lane the k-th vehicle sent is on, as it is then --
+			// past its end, on straight through the junction onto the lane after.
 			if (Entry.Split(TEXT("@"), &Duty, &Where) && Where.StartsWith(TEXT("sent")) && Where.ParseIntoArray(Numbers, TEXT(",")) >= 2)
 			{
 				FString Which;
@@ -1162,9 +1163,33 @@ void UDreamCityShotTour::TendStimuli(UWorld& World, const float DeltaTime)
 					bFound = true;
 					bStands = Vehicle.PullStage == EDreamCityPullStage::Standing;
 					const FDreamCityLaneGraph& Graph = Sim->GetGraph();
-					const double Distance = FMath::Min(Vehicle.Place.Distance + Dispatch.Ahead, Graph.GetTrack(Vehicle.Place.Track).Length - 300.0);
-					Ahead = Distance - Vehicle.Place.Distance;
-					Dispatch.Location = Graph.PointAt(Vehicle.Place.Track, Distance);
+					// Past its lane's end: on straight through the junction onto the lane after it, as far again, up to three.
+					int32 Lane = Vehicle.Place.Track;
+					double Distance = Vehicle.Place.Distance + Dispatch.Ahead;
+					Ahead = 0.0;
+					for (int32 Hop = 0; Hop < 3 && Distance > Graph.GetTrack(Lane).Length - 300.0; ++Hop)
+					{
+						int32 Straight = INDEX_NONE;
+						for (const int32 Through : Graph.NextOf(Lane))
+						{
+							Straight = Straight == INDEX_NONE && Graph.GetTrack(Through).Turn == EDreamCityTurn::Straight && !Graph.NextOf(Through).IsEmpty() ? Through : Straight;
+						}
+						if (Straight == INDEX_NONE || !Graph.GetTrack(Graph.NextOf(Straight)[0]).IsLane())
+						{
+							break;
+						}
+						Distance -= Graph.GetTrack(Lane).Length + Graph.GetTrack(Straight).Length;
+						Ahead += Graph.GetTrack(Lane).Length + Graph.GetTrack(Straight).Length;
+						Lane = Graph.NextOf(Straight)[0];
+					}
+					Distance = FMath::Clamp(Distance, 300.0, Graph.GetTrack(Lane).Length - 300.0);
+					Ahead += Distance - Vehicle.Place.Distance;
+					// Over towards that lane's kerb, so that the place found nearest is on its side of the road, not the other's: the
+					// one sent comes up the same way.
+					FVector Along;
+					const FVector On = Graph.PointAt(Lane, Distance, &Along);
+					const double Kerb = Sim->GetSettings().bKeepRight ? 1.0 : -1.0;
+					Dispatch.Location = On + FVector(-Along.Y, Along.X, 0.0).GetSafeNormal() * (Kerb * 350.0);
 				});
 			}
 			if (bFound && !bStands)
