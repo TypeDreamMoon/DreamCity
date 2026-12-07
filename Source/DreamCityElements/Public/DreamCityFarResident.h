@@ -12,9 +12,10 @@ struct FDreamCityRail;
 /**
  * What a city's far view draws as it is rather than as boxes (Far.md, Landmarks and raised lines): what is seen from all over
  * it and is more than a box. Its landmarks -- its buildings standing LandmarkHeight or more, the lots its anchors name as
- * landmarks and its stations' halls -- by their own pieces; and its raised lines -- their decks, the piers under them, their
- * beds, rails and platforms -- by their own surfaces. Each split by cell as the cells are (UDreamCityData::SplitIntoCells),
- * hidden where its cell is drawn near; the far ground leaves the raised lines out, and the landmarks have no boxes.
+ * landmarks and its stations' halls -- by their own pieces and faces (a grammar's poly); and its raised lines -- their
+ * decks, the piers under them, their beds, rails and platforms -- by their own surfaces. Each split by cell as the cells are
+ * (UDreamCityData::SplitIntoCells), hidden where its cell is drawn near; the far ground leaves the raised lines out, and the
+ * landmarks have no boxes.
  */
 namespace DreamCity::Far
 {
@@ -87,6 +88,6 @@ namespace DreamCity::Far
 	DREAMCITYELEMENTS_API TArray<FDreamCityId> LandmarkLotsOf(const UDreamCityData& City, double Height = LandmarkHeight);
 
 	/** What of a city its far view draws as it is, by cells CellSize across: its landmarks' pieces -- those shown in Round
-	 *  (FDreamCityInstanceGroup::Rounds) -- and its raised lines' surfaces. Done on any thread. */
+	 *  (FDreamCityInstanceGroup::Rounds) -- and own faces, and its raised lines' surfaces. Done on any thread. */
 	DREAMCITYELEMENTS_API FResident ResidentOf(const UDreamCityData& City, double CellSize, double Height = LandmarkHeight, EDreamCityRound Round = EDreamCityRound::R1);
 }

@@ -22,6 +22,81 @@ namespace DreamCityFarResidentPrivate
 		return Kind == EDreamCitySurfaceKind::Viaduct || Kind == EDreamCitySurfaceKind::Trackbed || Kind == EDreamCitySurfaceKind::Rail
 			|| Kind == EDreamCitySurfaceKind::Sidewalk;
 	}
+
+	/** How far past a landmark's box its own surfaces reach -- its eaves, its cornices -- cm. */
+	constexpr double LandmarkSlack = 600.0;
+
+	/** The boxes of a city's landmarks' lots shown in a round, found by where they stand: whether a point is within one, as far
+	 *  out as LandmarkSlack. */
+	class FLandmarkBoxes
+	{
+	public:
+		FLandmarkBoxes(const UDreamCityData& City, const TSet<FDreamCityId>& Lots, const EDreamCityRound Round)
+		{
+			for (const FDreamCityFarMass& Mass : City.FarMasses)
+			{
+				if (!Lots.Contains(Mass.Lot) || !DreamCity::Rounds::ShownIn(Mass.Rounds, Round))
+				{
+					continue;
+				}
+				const double Radians = FMath::DegreesToRadians(static_cast<double>(Mass.Yaw));
+				FBoxOf& Box = Boxes.AddDefaulted_GetRef();
+				Box.Middle = FVector2D(Mass.Base.X, Mass.Base.Y);
+				Box.X = FVector2D(FMath::Cos(Radians), FMath::Sin(Radians));
+				Box.Half = FVector2D(Mass.Half) + FVector2D(LandmarkSlack);
+				Box.Low = Mass.Base.Z - LandmarkSlack;
+				Box.High = Mass.Base.Z + Mass.Height + Mass.RoofHeight + LandmarkSlack;
+				const double Reach = Box.Half.Size();
+				const FIntPoint From = SquareOf(Box.Middle - FVector2D(Reach));
+				const FIntPoint To = SquareOf(Box.Middle + FVector2D(Reach));
+				for (int32 X = From.X; X <= To.X; ++X)
+				{
+					for (int32 Y = From.Y; Y <= To.Y; ++Y)
+					{
+						In.FindOrAdd(FIntPoint(X, Y)).Add(Boxes.Num() - 1);
+					}
+				}
+			}
+		}
+
+		bool IsEmpty() const
+		{
+			return Boxes.IsEmpty();
+		}
+
+		bool Holds(const FVector& Point) const
+		{
+			const TArray<int32>* Here = In.Find(SquareOf(FVector2D(Point)));
+			if (!Here)
+			{
+				return false;
+			}
+			for (const int32 Index : *Here)
+			{
+				const FBoxOf& Box = Boxes[Index];
+				const FVector2D Off = FVector2D(Point) - Box.Middle;
+				const double AlongX = FVector2D::DotProduct(Off, Box.X);
+				const double AlongY = FVector2D::DotProduct(Off, FVector2D(-Box.X.Y, Box.X.X));
+				if (FMath::Abs(AlongX) <= Box.Half.X && FMath::Abs(AlongY) <= Box.Half.Y && Point.Z >= Box.Low && Point.Z <= Box.High)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+	private:
+		struct FBoxOf
+		{
+			FVector2D Middle = FVector2D::ZeroVector;
+			FVector2D X = FVector2D(1.0, 0.0);
+			FVector2D Half = FVector2D::ZeroVector;
+			double Low = 0.0;
+			double High = 0.0;
+		};
+		TArray<FBoxOf> Boxes;
+		TMap<FIntPoint, TArray<int32>> In;
+	};
 }
 
 namespace DreamCity::Far
@@ -160,10 +235,11 @@ namespace DreamCity::Far
 			}
 		}
 
-		// The raised lines' triangles, each surface's in each cell their middles lie in, the vertices each uses in the order they
-		// are first used.
+		// The raised lines' triangles and the landmarks' own -- a grammar's poly(...), which has no pieces -- each surface's in each
+		// cell their middles lie in, the vertices each uses in the order they are first used.
 		const FRaisedLines Raised(City.Transit.Lines);
-		if (Raised.IsEmpty())
+		const DreamCityFarResidentPrivate::FLandmarkBoxes LandmarkBoxes(City, Lots, Round);
+		if (Raised.IsEmpty() && LandmarkBoxes.IsEmpty())
 		{
 			return Out;
 		}
@@ -171,7 +247,9 @@ namespace DreamCity::Far
 		TMap<int32, int32> Remap;
 		for (const FDreamCitySurfaceMesh& Surface : City.Surfaces)
 		{
-			if (!DreamCityFarResidentPrivate::IsRaisedKind(Surface.Kind))
+			const bool bRaised = DreamCityFarResidentPrivate::IsRaisedKind(Surface.Kind) && !Raised.IsEmpty();
+			const bool bLandmark = Surface.Kind == EDreamCitySurfaceKind::Building && !LandmarkBoxes.IsEmpty();
+			if (!bRaised && !bLandmark)
 			{
 				continue;
 			}
@@ -180,7 +258,7 @@ namespace DreamCity::Far
 			{
 				const FVector Middle = FVector(Surface.Positions[Surface.Indices[Triangle * 3]] + Surface.Positions[Surface.Indices[Triangle * 3 + 1]]
 					+ Surface.Positions[Surface.Indices[Triangle * 3 + 2]]) / 3.0;
-				if (Raised.Holds(Surface.Kind, Middle))
+				if (bRaised ? Raised.Holds(Surface.Kind, Middle) : LandmarkBoxes.Holds(Middle))
 				{
 					Here.FindOrAdd(UDreamCityData::CellOf(Middle, CellSize)).Add(Triangle);
 				}
