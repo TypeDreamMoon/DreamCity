@@ -841,6 +841,7 @@ void UDreamCityTrailWriterComponent::OnRegister()
 	}
 	WriterName = FName(*FString::Printf(TEXT("Writer_%u"), GetUniqueID()));
 	bWas = false;
+	SaidFrame = MAX_uint64;
 	const TWeakObjectPtr<UDreamCityTrailWriterComponent> Weak(this);
 	DreamCity::Trails::AddWriter(World, WriterName, [Weak](const UWorld&, const FVector2D&, double, TArray<FDreamCityTrailStamp>& Out)
 	{
@@ -859,6 +860,27 @@ void UDreamCityTrailWriterComponent::OnUnregister()
 }
 
 bool UDreamCityTrailWriterComponent::Stamp(FDreamCityTrailStamp& Out)
+{
+	const AActor* Owner = GetOwner();
+	if (!Owner || !GetWorld())
+	{
+		return false;
+	}
+	const FVector At = Owner->GetActorLocation();
+	if (SaidFrame != GFrameCounter || SaidAt != At)
+	{
+		bSaid = Tread(Said);
+		SaidFrame = GFrameCounter;
+		SaidAt = At;
+	}
+	if (bSaid)
+	{
+		Out = Said;
+	}
+	return bSaid;
+}
+
+bool UDreamCityTrailWriterComponent::Tread(FDreamCityTrailStamp& Out)
 {
 	const AActor* Owner = GetOwner();
 	const UWorld* World = GetWorld();
