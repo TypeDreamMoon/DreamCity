@@ -2301,7 +2301,7 @@ void FDreamCityVehicleSim::Spawn(const TConstArrayView<FDreamCityViewer> Viewers
 		const double Front = Random.Range(Length, Lane.Length);
 		const FVector Middle = Graph->PointAt(Track, Front - Length * 0.5);
 		const double Nearest = DreamCity::Agents::NearestViewer(Middle, Viewers);
-		if (Nearest > Settings.SpawnRadius)
+		if (Nearest > Settings.SpawnRadius || (NoneSpawnAt && NoneSpawnAt(Middle)))
 		{
 			continue;
 		}

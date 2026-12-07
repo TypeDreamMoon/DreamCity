@@ -6,6 +6,7 @@
 #include "DreamCityAgentEvents.h"
 #include "DreamCityAgents.h"
 #include "DreamCityAgentsState.h"
+#include "DreamCityAmbience.h"
 #include "DreamCityBehaviour.h"
 #include "DreamCityClock.h"
 #include "DreamCityNight.h"
@@ -48,8 +49,9 @@ public:
 
 	virtual void SetClockHour(const double Hour) override
 	{
-		// Following a time source, the night's hour is the source's: what the night says is not set back on the clock.
-		if (!HasTimeSource())
+		// Following a time source, the night's hour is the source's: what the night says is not set back on the clock. Nor on
+		// a clock the game has taken (Life.md, Ambience).
+		if (!HasTimeSource() && !bGameClock)
 		{
 			SetHourOfDay(static_cast<float>(Hour));
 		}
@@ -57,7 +59,15 @@ public:
 
 	virtual bool IsClockDriven() const override
 	{
-		return HasTimeSource();
+		return HasTimeSource() || bGameClock;
+	}
+
+	/** Whether the game has taken the clock (FDreamCityAmbience::Clock): it stands at the game's hour until the game moves it
+	 *  -- SetHourOfDay, ReleaseHourOfDay, a time source. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	bool IsGameClock() const
+	{
+		return bGameClock;
 	}
 
 	virtual void Tick(float DeltaTime) override;
@@ -296,6 +306,10 @@ protected:
 private:
 	FDreamCityClock Clock;
 	int32 Round = 0;
+
+	/** Whether the game has the clock, as the world's ambience says; and what it changes as it says another. */
+	bool bGameClock = false;
+	void OnAmbienceChanged(const FDreamCityAmbience& Now, const FDreamCityAmbience& Was);
 
 	/** What the clock follows, and the jump serial it said last. */
 	TWeakObjectPtr<UObject> TimeSource;

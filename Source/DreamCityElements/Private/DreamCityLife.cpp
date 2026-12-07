@@ -4,6 +4,7 @@
 
 #include "Algo/BinarySearch.h"
 
+#include "DreamCityAmbience.h"
 #include "DreamCityConnections.h"
 #include "DreamCityData.h"
 #include "DreamCityGrammarVM.h"
@@ -334,7 +335,7 @@ namespace DreamCity::Life
 		}
 	}
 
-	float ShownAt(const FVector3f& Light, const double Hour)
+	float ShownAt(const FVector3f& Light, const double Hour, const bool bShopsAlwaysOpen)
 	{
 		using namespace DreamCityLifePrivate;
 		const bool bShut = Light.X >= DreamCity::Windows::WhileShut - 0.5f && Light.X < DreamCity::Windows::WhileShut + 0.5f;
@@ -343,8 +344,8 @@ namespace DreamCity::Life
 		{
 			return 1.0f;
 		}
-		// Of no shop's hours: a shutter of no shop rolled up, what is out while it is open out.
-		if (Light.Z < 1.0f)
+		// Of no shop's hours, or every shop open at every hour: a shutter rolled up, what is out while it is open out.
+		if (Light.Z < 1.0f || bShopsAlwaysOpen)
 		{
 			return bShut ? 0.0f : 1.0f;
 		}
@@ -370,14 +371,19 @@ namespace DreamCity::Life
 		return bShut ? 1.0f - Opened : Opened;
 	}
 
-	FString ShownCode()
+	FString ShownCode(const bool bAlwaysOpenInput)
 	{
 		// As ShownAt: the code a whole number, each span's start in quarters (7 bits) and length in half hours (5 bits).
 		FString Code = TEXT(
 			"bool shut = Light.x >= 4.5 && Light.x < 5.5;\n"
 			"bool open = Light.x >= 5.5 && Light.x < 6.5;\n"
 			"if (!shut && !open) { return 1.0; }\n"
-			"if (Light.z < 1.0) { return shut ? 0.0 : 1.0; }\n"
+			"if (Light.z < 1.0) { return shut ? 0.0 : 1.0; }\n");
+		if (bAlwaysOpenInput)
+		{
+			Code += TEXT("if (ShopsAlwaysOpen > 0.5) { return shut ? 0.0 : 1.0; }\n");
+		}
+		Code += TEXT(
 			"uint C = (uint)(Light.z + 0.5);\n"
 			"float at = fmod(Hour, 24.0);\n"
 			"at = at < 0.0 ? at + 24.0 : at;\n"
@@ -663,8 +669,9 @@ namespace DreamCity::Life
 				return *Set;
 			}
 		}
+		// Then open at every hour where the ambience says so (Life.md, Ambience), else by its hours.
 		const FDreamCityShop* Found = FindShop(City, Shop);
-		return Found && IsOpenAt(Found->Hours, Hour);
+		return Found && (DreamCity::Ambience::ShopsAlwaysOpen(World) || IsOpenAt(Found->Hours, Hour));
 	}
 
 	IDreamCityShopStates* ShopStatesOf(const UWorld* World)

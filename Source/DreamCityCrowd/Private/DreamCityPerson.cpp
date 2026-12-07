@@ -165,6 +165,13 @@ void ADreamCityPerson::SetCrowdWalk(const FTransform& Feet, const float InSpeed,
 	{
 		Play(Posed, bPosedLoops);
 	}
+	else if (Speed > StandingSpeed && WalkAnimation && GaitDistance >= 0.0 && DrivesItsAnimation())
+	{
+		// In step with everyone: as far into its walk as the crowd's shared clock has walked.
+		Play(WalkAnimation, true, 0.0f);
+		const double Length = FMath::Max(double(WalkAnimation->GetPlayLength()), UE_DOUBLE_KINDA_SMALL_NUMBER);
+		Body->SetPosition(float(FMath::Fmod(GaitDistance / double(FMath::Max(WalkAnimationSpeed, 1.0f)), Length)), false);
+	}
 	else if (Speed > StandingSpeed && WalkAnimation)
 	{
 		Play(WalkAnimation, true, Speed / FMath::Max(WalkAnimationSpeed, 1.0f));
@@ -236,6 +243,54 @@ void ADreamCityPerson::SetCrowdUmbrella(UStaticMesh* Mesh, const FName Socket, U
 UAnimSequenceBase* ADreamCityPerson::GetUmbrellaPose() const
 {
 	return UmbrellaHeld && UmbrellaHeld->IsVisible() ? UmbrellaPlays.Get() : nullptr;
+}
+
+void ADreamCityPerson::SetCrowdGait(const double Distance)
+{
+	GaitDistance = Distance;
+}
+
+float ADreamCityPerson::GetGaitPhase(const float CycleLength) const
+{
+	return GaitDistance < 0.0 ? -1.0f : float(FMath::Fmod(GaitDistance, double(FMath::Max(CycleLength, 1.0f))) / double(FMath::Max(CycleLength, 1.0f)));
+}
+
+void ADreamCityPerson::SetCrowdFade(const float Whiten, const float Fade)
+{
+	const FVector2f Now(FMath::Clamp(Whiten, 0.0f, 1.0f), FMath::Clamp(Fade, 0.0f, 1.0f));
+	if (Now == Faded)
+	{
+		return;
+	}
+	Faded = Now;
+	SetDrawnData(DreamCity::Crowd::WhitenData, Now.X);
+	SetDrawnData(DreamCity::Crowd::FadeData, Now.Y);
+}
+
+void ADreamCityPerson::SetCrowdGlitch(const bool bInGlitch)
+{
+	if (bInGlitch == bGlitch)
+	{
+		return;
+	}
+	bGlitch = bInGlitch;
+	// Drawn as it stood: its animation held where it was, too.
+	if (HasBody())
+	{
+		Body->bPauseAnims = bGlitch;
+	}
+	SetDrawnData(DreamCity::Crowd::GlitchData, bGlitch ? 1.0f : 0.0f);
+}
+
+void ADreamCityPerson::SetDrawnData(const int32 Index, const float Value)
+{
+	for (UPrimitiveComponent* Each : { static_cast<UPrimitiveComponent*>(Body.Get()), static_cast<UPrimitiveComponent*>(Outfit.Get()), static_cast<UPrimitiveComponent*>(Look.Get()) })
+	{
+		if (Each)
+		{
+			Each->SetCustomPrimitiveDataFloat(Index, Value);
+		}
+	}
 }
 
 void ADreamCityPerson::ReactToHit(const EDreamCityHit Hit, const FVector& Velocity)

@@ -7,11 +7,13 @@
 
 #include "DreamCityActor.h"
 #include "DreamCityAgentsSubsystem.h"
+#include "DreamCityAmbience.h"
 #include "DreamCityData.h"
 #include "DreamCityDctCodes.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityLife.h"
+#include "DreamCityNight.h"
 #include "DreamCityProject.h"
 #include "DreamCityShopsSubsystem.h"
 #include "Engine/World.h"
@@ -250,6 +252,85 @@ bool FDreamCityLifeShutterOtherwiseTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("past its hours in the hold: hidden"), Shops->NumShuttersHidden(), Its);
 	Shops->HoldOpen(*Data, Id, false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLifeShopsAlwaysOpenTest, "DreamCity.Life.Ambience.EveryShopOpenAtEveryHourItsSignsLitAndShuttersUp",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLifeShopsAlwaysOpenTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityLifeShuttersTests;
+	namespace Windows = DreamCity::Windows;
+	const TStrongObjectPtr<UDreamCityData> Data(BakeShutterTown(*this, true));
+	if (!Data)
+	{
+		return false;
+	}
+	DreamCityTests::FPhysicsWorld World;
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&World.Get());
+	UDreamCityShopsSubsystem* Shops = UDreamCityShopsSubsystem::Get(&World.Get());
+	UDreamCityAmbienceSubsystem* Ambience = UDreamCityAmbienceSubsystem::Get(&World.Get());
+	const FShutters Shutters = ShuttersOf(*Data);
+	const TConstArrayView<FDreamCityShop> Each = DreamCity::Life::ShopsOf(*Data);
+	if (!TestTrue(TEXT("a game world's agents, shops and ambience, and the town's shops and shutters"), Agents && Shops && Ambience && Shutters.Count > 0 && Each.Num() > 0))
+	{
+		return false;
+	}
+	ADreamCityActor* City = World.Get().SpawnActor<ADreamCityActor>();
+	City->City = Data.Get();
+	const auto OpenNow = [&](const double Hour)
+	{
+		int32 Open = 0;
+		for (const FDreamCityShop& Shop : Each)
+		{
+			Open += DreamCity::Life::IsOpen(&World.Get(), *Data, Shop.Shop, Hour) ? 1 : 0;
+		}
+		return Open;
+	};
+
+	// Three in the morning, by their hours: shut, as their material draws them.
+	Agents->SetHourOfDay(3.0f);
+	Shops->Tick(0.0f);
+	Shops->Tick(0.0f);
+	TestEqual(TEXT("by their hours, at three in the morning none open"), OpenNow(3.0), 0);
+	TestTrue(TEXT("their shutters as their material has them"), Shops->NumShuttersHidden() == 0 && Shops->NumShuttersDown() == 0);
+
+	// Every one open at every hour: open, and their shutters up -- over their material, where it draws them by their hours alone.
+	FDreamCityAmbience Open = Ambience->GetAmbience();
+	Open.bShopsAlwaysOpen = true;
+	Ambience->SetAmbience(Open);
+	Shops->Tick(0.0f);
+	TestEqual(TEXT("every shop open at three in the morning"), OpenNow(3.0), Each.Num());
+	const bool bKnown = DreamCity::Ambience::MaterialsKnowShopsAlwaysOpen();
+	TestEqual(FString::Printf(TEXT("their shutters up (%s)"), bKnown ? TEXT("as their materials draw them") : TEXT("hidden over their materials")),
+		Shops->NumShuttersHidden(), bKnown ? 0 : Shutters.Count);
+	TestEqual(TEXT("none down"), Shops->NumShuttersDown(), 0);
+	// One a game set shut stays shut.
+	Shops->SetShopState(*Data, Each[0].Shop, EDreamCityShopState::Closed);
+	TestFalse(TEXT("but one a game set shut"), DreamCity::Life::IsOpen(&World.Get(), *Data, Each[0].Shop, 3.0));
+	Shops->SetShopState(*Data, Each[0].Shop, EDreamCityShopState::Auto);
+
+	// Their signs and fronts lit as open, on the CPU and in what the materials are made with.
+	const float Hours = static_cast<float>(DreamCity::Life::HoursCode({ { 10.0f, 21.0f } }));
+	const FVector3f Sign(0.0f, 0.9f, Hours);
+	const FVector3f Front(Windows::Shop, 0.5f, Hours);
+	TestTrue(TEXT("by its hours its sign dark at three and its front"), !DreamCity::Night::WindowLit(Sign, 0.0f, 3.0) && !DreamCity::Night::WindowLit(Front, 0.0f, 3.0));
+	TestTrue(TEXT("every shop open: lit"), DreamCity::Night::WindowLit(Sign, 0.0f, 3.0, true) && DreamCity::Night::WindowLit(Front, 0.0f, 3.0, true));
+	const FVector3f Shutter(Windows::WhileShut, 0.3f, Hours);
+	const FVector3f Out(Windows::WhileOpen, 0.3f, Hours);
+	TestTrue(TEXT("by its hours its shutter down at three, what is out while open in"), DreamCity::Life::ShownAt(Shutter, 3.0) == 1.0f && DreamCity::Life::ShownAt(Out, 3.0) == 0.0f);
+	TestTrue(TEXT("every shop open: its shutter up, what is out out"), DreamCity::Life::ShownAt(Shutter, 3.0, true) == 0.0f && DreamCity::Life::ShownAt(Out, 3.0, true) == 1.0f);
+	TestTrue(TEXT("the material code asks the collection, as made with it"), DreamCity::Night::WindowLitCode(true).Contains(TEXT("ShopsAlwaysOpen > 0.5"))
+		&& DreamCity::Life::ShownCode(true).Contains(TEXT("ShopsAlwaysOpen > 0.5")));
+	TestFalse(TEXT("and not unless made with it, as v3"), DreamCity::Night::WindowLitCode().Contains(TEXT("ShopsAlwaysOpen")) || DreamCity::Life::ShownCode().Contains(TEXT("ShopsAlwaysOpen")));
+
+	// By their hours again: shut, the shutters put back.
+	Open.bShopsAlwaysOpen = false;
+	Ambience->SetAmbience(Open);
+	Shops->Tick(0.0f);
+	TestEqual(TEXT("by their hours again: none open"), OpenNow(3.0), 0);
+	TestTrue(TEXT("the shutters put back"), Shops->NumShuttersHidden() == 0 && Shops->NumShuttersDown() == 0);
 	return true;
 }
 }

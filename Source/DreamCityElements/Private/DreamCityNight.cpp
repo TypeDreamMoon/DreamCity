@@ -7,6 +7,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "DreamCityActor.h"
+#include "DreamCityAmbience.h"
 #include "DreamCityData.h"
 #include "DreamCityLog.h"
 #include "Engine/DirectionalLight.h"
@@ -325,13 +326,13 @@ namespace DreamCity::Night
 		return DreamCityNightPrivate::HomeRoutineShares;
 	}
 
-	bool WindowLit(const FVector3f& Light, const float Rise, const double Hour)
+	bool WindowLit(const FVector3f& Light, const float Rise, const double Hour, const bool bShopsAlwaysOpen)
 	{
 		using namespace DreamCityNightPrivate;
-		// A shop's sign keeping its shop's hours: lit while it is open, and some all night.
+		// A shop's sign keeping its shop's hours: lit while it is open -- at every hour where every shop is -- and some all night.
 		if (Light.X < 0.5f)
 		{
-			return Light.Z >= 1.0f && (DreamCity::Life::IsOpenAt(static_cast<uint32>(Light.Z + 0.5f), Hour) || Light.Y < SignsLitShut);
+			return Light.Z >= 1.0f && (bShopsAlwaysOpen || DreamCity::Life::IsOpenAt(static_cast<uint32>(Light.Z + 0.5f), Hour) || Light.Y < SignsLitShut);
 		}
 		// A piece shown by its shop's hours is no window (DreamCity::Life::ShownAt).
 		if (Light.X >= 4.5f)
@@ -347,7 +348,7 @@ namespace DreamCity::Night
 		// A shop's front keeping its shop's hours: all of it while it is open, some of the shut ones' still.
 		if (Light.X < 2.5f && Light.Z >= 1.0f)
 		{
-			return DreamCity::Life::IsOpenAt(static_cast<uint32>(Light.Z + 0.5f), Hour) || FMath::Frac(Light.Y * 97.0f) < FrontsLitShut;
+			return bShopsAlwaysOpen || DreamCity::Life::IsOpenAt(static_cast<uint32>(Light.Z + 0.5f), Hour) || FMath::Frac(Light.Y * 97.0f) < FrontsLitShut;
 		}
 		if (Light.Z < WindowShare(Light.X, Hour))
 		{
@@ -376,10 +377,11 @@ namespace DreamCity::Night
 			: FMath::Lerp(Warm, White, Lean);
 	}
 
-	FString WindowLitCode()
+	FString WindowLitCode(const bool bAlwaysOpenInput)
 	{
 		using namespace DreamCityNightPrivate;
-		// As WindowLit: the same tables, the same hash, in floats and 32-bit integers.
+		// As WindowLit: the same tables, the same hash, in floats and 32-bit integers; a shop open at every hour where every
+		// shop is.
 		FString Code = TEXT(
 			"float WindowLit = -1.0;\n"
 			"float wlHour = fmod(Hour, 24.0);\n"
@@ -400,7 +402,12 @@ namespace DreamCity::Night
 			"            wlSince -= floor(wlSince / 24.0) * 24.0;\n"
 			"            wlOpen = wlSince < wlLength ? true : wlOpen;\n"
 			"        }\n"
-			"    }\n"
+			"    }\n");
+		if (bAlwaysOpenInput)
+		{
+			Code += TEXT("    wlOpen = wlOpen || ShopsAlwaysOpen > 0.5;\n");
+		}
+		Code += TEXT(
 			"}\n"
 			"if (Light.x < 0.5 && Light.z >= 1.0)\n"
 			"{\n");
@@ -725,18 +732,22 @@ void UDreamCityNightComponent::Refresh(const FVector& View, const FVector& Facin
 		Hour = FMath::Min(Held, 24.0f);
 	}
 	const bool bClockFollowed = !bHeld && Clock && bFollowClock;
-	// A clock a game's time source drives says the hour over the sun: the source sets its sun itself.
+	// A clock a game's time source drives says the hour over the sun: the source sets its sun itself. So does a clock the game
+	// has taken (Life.md, Ambience): nothing of the city's sets it, the level's sun neither.
+	const FDreamCityAmbience& Ambience = DreamCity::Ambience::Of(World);
+	const bool bGameClock = Ambience.Clock == EDreamCityClockOwner::Game;
 	const bool bDriven = bClockFollowed && Clock->IsClockDriven();
-	const bool bSun = !bHeld && !bDriven && bFollowSun && FollowSun(bClockFollowed);
+	const bool bSun = !bHeld && !bDriven && !bGameClock && bFollowSun && FollowSun(bClockFollowed);
 	if (!bSun && bClockFollowed)
 	{
 		Hour = static_cast<float>(Clock->GetClockHour());
 	}
-	else if (Clock && FMath::Abs(Clock->GetClockHour() - Hour) > 1.0 / 60.0)
+	else if (Clock && !bGameClock && FMath::Abs(Clock->GetClockHour() - Hour) > 1.0 / 60.0)
 	{
 		Clock->SetClockHour(Hour);
 	}
-	Night = static_cast<float>(DreamCity::Night::FromHour(Hour));
+	// Day at every hour where the ambience has no night.
+	Night = Ambience.bDayNight ? static_cast<float>(DreamCity::Night::FromHour(Hour)) : 0.0f;
 	// How brightly the city has its shops, windows and lamps lit.
 	const ADreamCityActor* Owner = Cast<ADreamCityActor>(GetOwner());
 	FDreamCityNightLight Glow = Owner && Owner->City ? Owner->City->NightLight : FDreamCityNightLight();
@@ -770,7 +781,7 @@ void UDreamCityNightComponent::Refresh(const FVector& View, const FVector& Facin
 		{
 			Collection = LoadObject<UMaterialParameterCollection>(nullptr, DreamCity::Night::CollectionPath);
 		}
-		Switch->SetNight(bSetMaterials || !Collection ? Night : UKismetMaterialLibrary::GetScalarParameterValue(World, Collection, DreamCity::Night::Parameter));
+		Switch->SetNight(bSetMaterials || !Collection || !Ambience.bDayNight ? Night : UKismetMaterialLibrary::GetScalarParameterValue(World, Collection, DreamCity::Night::Parameter));
 	}
 
 	// The lights nearest the view, each a light of its own while it is dark: as many of the shops' fronts' as the city says,
@@ -782,7 +793,8 @@ void UDreamCityNightComponent::Refresh(const FVector& View, const FVector& Facin
 	TArray<int32> Near;
 	// With MegaLights where they are asked for and the renderer can: the world's turned on by a post-process of the city's own.
 	// Where the level's own turns them off at the view, the city follows it: lit as without, and no post-process of its own.
-	const bool bAsked = DreamCityNightPrivate::MegaLightsAskedOf(*this);
+	// None of the city's own where the ambience has no night: the game's renderer as the game has it.
+	const bool bAsked = Ambience.bDayNight && DreamCityNightPrivate::MegaLightsAskedOf(*this);
 	const bool bCan = bAsked && DreamCity::Night::CanUseMegaLights();
 	OverruledBy.Reset();
 	const bool bOverruled = bCan && World && DreamCityNightPrivate::LevelTurnsOffMegaLights(*World, View, MegaLightsVolume, OverruledBy);

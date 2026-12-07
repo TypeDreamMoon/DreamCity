@@ -640,6 +640,23 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	int32 NumVehicles() const;
 
+	/** How many vehicles have faded from sight in a fade-out and are gone (UDreamCityDirectionSubsystem::FadeOut), and how many
+	 *  fade now. */
+	int32 GetFadedAway() const
+	{
+		return FadedAway;
+	}
+
+	int32 NumFading() const
+	{
+		return Fading.Num();
+	}
+
+	/** Whether it slows vehicles near a stimulus now (Life.md, Reactions). */
+	bool IsSlowing() const
+	{
+		return bSlowing;
+	}
 	/** How many of the traffic's actors are what Mode says; Stored, how many are put away. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	int32 NumActors(EDreamCityVehicleMode Mode) const;
@@ -1102,6 +1119,15 @@ private:
 	void TendSlowSpans();
 	double SlowAt = -1.0;
 	bool bSlowing = false;
+
+	/** The stimuli's incidents not taken as they came, while the world had the traffic take none (Life.md, Profiles): never taken. */
+	TSet<int32> Untaken;
+
+	/** The vehicles in a fade-out that has them fade (FDreamCityFadeOut::bVehiclesToo), by number: since when, by the traffic's clock,
+	 *  and for how long; and how many faded and are gone. */
+	TMap<uint32, TPair<double, double>> Fading;
+	int32 FadedAway = 0;
+	void TendFades();
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Reactions", meta = (Units = "cm", ClampMin = "0"))

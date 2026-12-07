@@ -4,6 +4,7 @@
 
 #include "DreamCityActor.h"
 #include "DreamCityAgentsSubsystem.h"
+#include "DreamCityAmbience.h"
 #include "DreamCityCrowdComponent.h"
 #include "DreamCityData.h"
 #include "DreamCityDoorLocks.h"
@@ -125,6 +126,17 @@ void UDreamCityShopsSubsystem::Tick(const float DeltaTime)
 		return;
 	}
 	const double Hour = Agents->GetHourOfDay();
+	// Every shop open at every hour now, or by its hours again: every door and the shutters, at once.
+	const bool bAllOpen = DreamCity::Ambience::ShopsAlwaysOpen(GetWorld());
+	if (bAllOpen != bAllOpenSeen)
+	{
+		bAllOpenSeen = bAllOpen;
+		SeenJump = Agents->GetTimeJump().Serial;
+		LookedAt = Hour;
+		TellDoors(Hour, Hour, /*bAll*/ true);
+		DrawShuttersOtherwise(Hour);
+		return;
+	}
 	// The first look: nothing told before, nothing to tell.
 	if (LookedAt < 0.0 && !bTellAll)
 	{
@@ -189,8 +201,10 @@ void UDreamCityShopsSubsystem::DrawShutters(const UDreamCityData& City, const FD
 	{
 		return;
 	}
-	// What its material has it -- by its hours -- and what it is: open as a game set it, or held open by a room.
-	const bool bByHours = DreamCity::Life::IsOpenAt(Found->Hours, Hour);
+	// What its material has it -- by its hours, or open at every hour where the ambience says so and the materials know it --
+	// and what it is: open as a game set it, or held open by a room.
+	const bool bByHours = DreamCity::Life::IsOpenAt(Found->Hours, Hour)
+		|| (DreamCity::Ambience::ShopsAlwaysOpen(GetWorld()) && DreamCity::Ambience::MaterialsKnowShopsAlwaysOpen());
 	const bool bUp = DreamCity::Life::IsOpen(GetWorld(), City, Shop, Hour) || Held.Contains(Shop);
 	for (const FShutterPiece& Piece : *Pieces)
 	{
@@ -267,7 +281,9 @@ void UDreamCityShopsSubsystem::DrawShuttersOtherwise(const double Hour)
 			Drawn.Reset();
 		}
 	}
-	if (Set.IsEmpty() && Held.IsEmpty() && Drawn.IsEmpty())
+	// Every shop open at every hour where the materials draw them by their hours alone: every shop's, open over its material.
+	const bool bAllOver = DreamCity::Ambience::ShopsAlwaysOpen(GetWorld()) && !DreamCity::Ambience::MaterialsKnowShopsAlwaysOpen();
+	if (Set.IsEmpty() && Held.IsEmpty() && Drawn.IsEmpty() && !bAllOver)
 	{
 		return;
 	}
@@ -275,6 +291,13 @@ void UDreamCityShopsSubsystem::DrawShuttersOtherwise(const double Hour)
 	{
 		TSet<FDreamCityShopId> Shops;
 		Shops.Append(Held);
+		if (bAllOver)
+		{
+			for (const FDreamCityShop& Shop : DreamCity::Life::ShopsOf(*City))
+			{
+				Shops.Add(Shop.Shop);
+			}
+		}
 		for (const TPair<FDreamCityShopId, bool>& Each : Set)
 		{
 			Shops.Add(Each.Key);
@@ -327,6 +350,11 @@ void UDreamCityShopsSubsystem::TellDoors(const double From, const double To, con
 	if (bAll)
 	{
 		Interaction->DoorRulesChanged();
+		return;
+	}
+	// Open at every hour: none opens or shuts by its hours.
+	if (DreamCity::Ambience::ShopsAlwaysOpen(GetWorld()))
+	{
 		return;
 	}
 	for (const UDreamCityData* City : CitiesOfWorld())

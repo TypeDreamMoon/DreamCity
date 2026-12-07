@@ -282,11 +282,14 @@ namespace DreamCity::Life
 
 	/** How much of a piece of Light (FDreamCityGrammarInstance::Light) is shown at Hour, 0 to 1: one shown while its shop is
 	 *  shut rolled up over RollHours as it opens and down over the last RollHours before it shuts, one shown while it is open
-	 *  the other way about; of no shop's hours, one shown while shut none and one shown while open all; all of any other piece. */
-	DREAMCITYELEMENTS_API float ShownAt(const FVector3f& Light, double Hour);
+	 *  the other way about; of no shop's hours, one shown while shut none and one shown while open all; all of any other piece.
+	 *  With bShopsAlwaysOpen, every shop's as while it is open (Life.md, Ambience). */
+	DREAMCITYELEMENTS_API float ShownAt(const FVector3f& Light, double Hour, bool bShopsAlwaysOpen = false);
 
-	/** The same as material code, for a Custom node: inputs Light (float3) and Hour; returns how much is shown. */
-	DREAMCITYELEMENTS_API FString ShownCode();
+	/** The same as material code, for a Custom node: inputs Light (float3) and Hour; returns how much is shown. With
+	 *  bAlwaysOpenInput, an input ShopsAlwaysOpen too (DreamCity::Ambience::ShopsAlwaysOpenParameter): above 0.5, as ShownAt
+	 *  with bShopsAlwaysOpen. */
+	DREAMCITYELEMENTS_API FString ShownCode(bool bAlwaysOpenInput = false);
 
 	/** A shop's sign's random, of its lot: which of the shut shops' signs stay lit all night. */
 	DREAMCITYELEMENTS_API float SignRandom(const FDreamCityId& Lot);

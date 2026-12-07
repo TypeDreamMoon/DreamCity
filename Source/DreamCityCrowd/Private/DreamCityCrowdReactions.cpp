@@ -512,7 +512,31 @@ void UDreamCityCrowdComponent::TendReactions()
 	// The stimuli as they are now, kept aside: what this step spreads or reports is taken in by the world's agents as it next
 	// looks, which may move them in memory -- not under this step's feet.
 	const int32 Revision = Agents->GetStimuliRevision();
-	const TArray<FDreamCityStimulus> Stimuli(Agents->GetStimuli());
+	// Of them, those the profile has them take (Life.md, Profiles): none while it, or the world, has them off -- and what came
+	// meanwhile, never after.
+	const TConstArrayView<FDreamCityStimulus> All = Agents->GetStimuli();
+	const bool bTakes = TakesStimuli();
+	TArray<FDreamCityStimulus> Stimuli;
+	TSet<int32> StillOut;
+	for (const FDreamCityStimulus& Each : All)
+	{
+		StillOut.Add(Each.Incident);
+		if (!bTakes)
+		{
+			Untaken.Add(Each.Incident);
+		}
+		else if (!Untaken.Contains(Each.Incident) && DreamCityProfileTakes(ProfileNow, Each))
+		{
+			Stimuli.Add(Each);
+		}
+	}
+	for (auto It = Untaken.CreateIterator(); It; ++It)
+	{
+		if (!StillOut.Contains(*It))
+		{
+			It.RemoveCurrent();
+		}
+	}
 	if (Stimuli.IsEmpty() && Reactions.IsEmpty() && GawkersSaid == 0)
 	{
 		return;
@@ -520,6 +544,23 @@ void UDreamCityCrowdComponent::TendReactions()
 	const double Now = Sim->GetTime();
 	const double AgentsNow = Agents->GetClock().Time;
 	const TDreamCityAgentPool<FDreamCityPerson>& Crowd = Sim->GetPeople();
+	// Off: whoever reacts ends it now, back to their way.
+	if (!bTakes && !Reactions.IsEmpty())
+	{
+		TArray<TPair<FDreamCityAgentHandle, uint32>> Reacting;
+		Crowd.ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+		{
+			const FReaction* Reaction = Reactions.Find(Person.Number);
+			if (Reaction && Reaction->Kind != EDreamCityStimulusReaction::None)
+			{
+				Reacting.Emplace(Crowd.HandleOf(Slot), Person.Number);
+			}
+		});
+		for (const TPair<FDreamCityAgentHandle, uint32>& Each : Reacting)
+		{
+			EndReaction(Each.Key, Each.Value);
+		}
+	}
 
 	// Those reacting: on with what they do, on to its next part, or done; those gone, and those cooled, forgotten.
 	TSet<uint32> Present;

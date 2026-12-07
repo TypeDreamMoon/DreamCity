@@ -132,6 +132,9 @@ private:
 	/** A save was taken back: every door is told on the next look. */
 	bool bTellAll = false;
 
+	/** Whether every shop was open at every hour as last looked at (FDreamCityAmbience::bShopsAlwaysOpen). */
+	bool bAllOpenSeen = false;
+
 	/** The doors of the shops of City that opened or shut between From and To, told; every door of every city where bAll. */
 	void TellDoors(double From, double To, bool bAll);
 

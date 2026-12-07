@@ -228,14 +228,21 @@ line. They are of the walk graph as the city is baked; a source tells its own ag
 
 What is shut is told to the crowd as it is made again, and not written with it: whoever shuts a way tells it again.
 
+A game's areas kept clear shut theirs as the world's direction (Life.md, Profiles: `SetNoCrowdArea`, `bKeepOut`); where it has
+none come, or fades them, no one spawns -- the crowd's own set of walk edges come on by none (`FDreamCityCrowdSim::SetNoneCome`).
+
 ## Drawing
 
 Each kind is drawn with instances of its mesh, one instance a person for as long as they live; one whose person went is
 hidden and kept for the next. A person is drawn between where they were a step ago and where they are. Each instance
-has three custom data floats -- how far its person has walked, cm; how fast they walk, cm/s, 0 sitting, leaning or lying;
+has six custom data floats -- how far its person has walked, cm; how fast they walk, cm/s, 0 sitting, leaning or lying;
 and how they are: 0 walking or standing, 1 sitting, 2 leaning, 3 lying; reacting to a stimulus 4 running, 5 cowering, 6 a
 phone up (Life.md, Reactions); and 8 more under an umbrella in the rain (Life.md, Rain) -- for a material that animates the
-mesh in step with them. An umbrella is drawn apart, an instance of it held up with each who carries one. Someone sitting, leaning or lying is drawn at their point, its
+mesh in step with them; then three a game directs (Life.md, Profiles): how far whitened, 0 to 1, and how far faded from sight,
+0 to 1, as they go in a fade-out; and 1 while they drop frames, their instance held where it was. Walking in step, the first
+is the one distance everyone has walked. Near, a person's character is told the same (`IDreamCityCrowdPerson::SetCrowdGait`,
+`SetCrowdFade`, `SetCrowdGlitch`); a Dream City Person writes the fade on its meshes' custom primitive data 28 and 29 and the
+dropped frames on 30, and pauses its animation while they last. An umbrella is drawn apart, an instance of it held up with each who carries one. Someone sitting, leaning or lying is drawn at their point, its
 reference the instance's origin; a material that says it has fewer pose frames than that (its scalar `Poses`) has the mesh
 made to look so: a little lower sat, stood before what it leans on, laid flat lying.
 

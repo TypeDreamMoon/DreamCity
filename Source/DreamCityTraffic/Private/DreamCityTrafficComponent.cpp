@@ -6,6 +6,7 @@
 #include "DreamCityAgentsSettings.h"
 #include "DreamCityAgentsStats.h"
 #include "DreamCityAgentsSubsystem.h"
+#include "DreamCityDirection.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityActor.h"
@@ -1482,6 +1483,7 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 	TendParked(Viewers);
 	TendParkedHours();
 	TendSlowSpans();
+	TendFades();
 	INC_DWORD_STAT_BY(STAT_DreamCityVehicles, NumVehicles());
 	INC_DWORD_STAT_BY(STAT_DreamCityBrains, Brains.Num());
 #if ENABLE_VISUAL_LOG
@@ -2156,9 +2158,19 @@ void UDreamCityTrafficComponent::TendSlowSpans()
 	SlowAt = Sim->GetTime() + 0.5;
 	TArray<FDreamCityTrackSpan> Spans;
 	const FDreamCityLaneGraph& Graph = Sim->GetGraph();
+	// None taken while the world has the traffic take none, nor what came meanwhile after (Life.md, Profiles).
+	const UDreamCityDirectionSubsystem* Direction = UDreamCityDirectionSubsystem::Get(this);
+	const bool bTakes = !Direction || Direction->TrafficTakesStimuli();
+	TSet<int32> Standing;
 	for (const FDreamCityStimulus& Stimulus : Agents->GetStimuli())
 	{
-		if (DreamCity::Stimuli::TierOf(Stimulus.Strength) < EDreamCityReactionTier::Scare)
+		Standing.Add(Stimulus.Incident);
+		if (!bTakes)
+		{
+			Untaken.Add(Stimulus.Incident);
+		}
+		if (Untaken.Contains(Stimulus.Incident) || (Direction && !DreamCityProfileTakes(Direction->GetCrowdProfile(), Stimulus))
+			|| DreamCity::Stimuli::TierOf(Stimulus.Strength) < EDreamCityReactionTier::Scare)
 		{
 			continue;
 		}
@@ -2182,12 +2194,85 @@ void UDreamCityTrafficComponent::TendSlowSpans()
 			}
 		}
 	}
+	for (auto It = Untaken.CreateIterator(); It; ++It)
+	{
+		if (!Standing.Contains(*It))
+		{
+			It.RemoveCurrent();
+		}
+	}
 	if (Spans.IsEmpty() && !bSlowing)
 	{
 		return;
 	}
 	bSlowing = !Spans.IsEmpty();
 	Sim->SetSlowSpans(Spans, SlowSpeed / 0.036);
+}
+
+void UDreamCityTrafficComponent::TendFades()
+{
+	const UDreamCityDirectionSubsystem* Direction = UDreamCityDirectionSubsystem::Get(this);
+	TArray<FDreamCityFadeOut> Volumes;
+	if (Direction)
+	{
+		Direction->GetFadeOuts(Volumes);
+		Volumes.RemoveAll([](const FDreamCityFadeOut& Each) { return !Each.bVehiclesToo; });
+	}
+	// None comes where it fades them.
+	if (Sim)
+	{
+		Sim->SetNoneSpawnAt(Volumes.IsEmpty() ? TFunction<bool(const FVector&)>() : TFunction<bool(const FVector&)>([Volumes](const FVector& At)
+		{
+			return Volumes.ContainsByPredicate([&At](const FDreamCityFadeOut& Volume) { return Volume.Contains(At); });
+		}));
+	}
+	if (!Sim || (Volumes.IsEmpty() && Fading.IsEmpty()))
+	{
+		return;
+	}
+	// In one, faded for as long as it says, then gone; any a game drives, the game's.
+	const double Now = Sim->GetTime();
+	const TDreamCityAgentPool<FDreamCityVehicle>& Traffic = Sim->GetVehicles();
+	TSet<uint32> Present;
+	TArray<TPair<FDreamCityAgentHandle, uint32>> Gone;
+	Traffic.ForEach([&](const int32 Slot, const FDreamCityVehicle& Vehicle)
+	{
+		if (Vehicle.bExternal)
+		{
+			return;
+		}
+		Present.Add(Vehicle.Number);
+		TPair<double, double>* Since = Fading.Find(Vehicle.Number);
+		if (!Since && !Volumes.IsEmpty())
+		{
+			const FVector Here = Sim->TransformOf(Slot, 1.0).GetLocation();
+			for (const FDreamCityFadeOut& Volume : Volumes)
+			{
+				if (Volume.Contains(Here))
+				{
+					Since = &Fading.Add(Vehicle.Number, { Now, double(FMath::Max(Volume.WhitenTime, 0.0f) + FMath::Max(Volume.FadeTime, 0.0f)) });
+					break;
+				}
+			}
+		}
+		if (Since && Now - Since->Key >= Since->Value)
+		{
+			Gone.Emplace(Traffic.HandleOf(Slot), Vehicle.Number);
+		}
+	});
+	for (auto It = Fading.CreateIterator(); It; ++It)
+	{
+		if (!Present.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (const TPair<FDreamCityAgentHandle, uint32>& Each : Gone)
+	{
+		Fading.Remove(Each.Value);
+		Sim->Remove(Each.Key);
+		++FadedAway;
+	}
 }
 
 bool UDreamCityTrafficComponent::IsCrash(const FVector& Mine, const FVector& Theirs, const FVector& Normal, const double Speed)

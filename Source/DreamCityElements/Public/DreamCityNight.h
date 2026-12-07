@@ -130,8 +130,9 @@ namespace DreamCity::Night
 	 * - A shop's sign that keeps its shop's hours (Light.X 0, Light.Z its hours): lit while the shop is open, and half of them
 	 *   all night, by Light.Y.
 	 * - Any other window as the table has it.
+	 * With bShopsAlwaysOpen, every shop's sign and front that keeps its shop's hours as while it is open (Life.md, Ambience).
 	 */
-	DREAMCITYELEMENTS_API bool WindowLit(const FVector3f& Light, float Rise, double Hour);
+	DREAMCITYELEMENTS_API bool WindowLit(const FVector3f& Light, float Rise, double Hour, bool bShopsAlwaysOpen = false);
 
 	/** The library's routines' shares, Worker, Student, Idler, Staff, Nightowl, NightShift, as a home's windows go by them; and
 	 *  the share of the homes of each whose lights are on at Hour. */
@@ -144,8 +145,10 @@ namespace DreamCity::Night
 
 	/** The same as material code, for a Custom node: WindowLitCode with inputs Light (float3), Rise and Hour returns 1 where the
 	 *  window is lit, else 0, and -1 for no window; WindowColourCode with inputs Light and NightColour returns its colour, and
-	 *  NightColour for no window. */
-	DREAMCITYELEMENTS_API FString WindowLitCode();
+	 *  NightColour for no window. With bAlwaysOpenInput, WindowLitCode takes an input ShopsAlwaysOpen too -- the collection's
+	 *  DreamCity::Ambience::ShopsAlwaysOpenParameter -- and above 0.5 lights the shops' signs and fronts as WindowLit does with
+	 *  bShopsAlwaysOpen. */
+	DREAMCITYELEMENTS_API FString WindowLitCode(bool bAlwaysOpenInput = false);
 	DREAMCITYELEMENTS_API FString WindowColourCode();
 
 	/** A home's household's random as material code, for a Custom node (DreamCity::Windows::HouseholdRandom, the formula there):
