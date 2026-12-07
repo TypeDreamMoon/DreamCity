@@ -240,7 +240,12 @@ further one, the nearest first within each budget).
   with the way's, and no more than half the room there is beyond the 30 cm -- or has stood still 3 s, and stops then: a
   body goes over only as it drives on. Where the bodies would leave less than 5 cm over the 30 cm, it does not pull aside
   but goes on slowly ahead of it, as where there is no room at all.
-- **Off its way** -- further than `LoseDistance` from where the traffic draws it, turned more than 60 degrees from it, or on
+  Into a bend tighter than its wheels turn at its speed it slows first, braking at 3 m/s² to the speed it can turn it at
+  (no less than 1.5 m/s for one tighter than they turn at all), and stays that slow until all of it is round
+  (`DreamCity::Traffic::BendSpeed`). How far they turn at a speed the vehicle says (`GetTrafficSteerAngleAt`): a Chaos
+  vehicle by its `SteeringCurve`, which takes most cars' steering back well below its full lock.
+- **Off its way** -- its rear axle further than `LoseDistance` from where the traffic draws it (a long car's front swings
+  wide of a tight corner as it should), turned more than 60 degrees from it, or on
   its side -- a body is let go of: the traffic drives it no more and the vehicles in its lane stop behind it. Once it has
   stood still `RejoinTime` upright in a lane, facing along it, with room, it takes the lane up again; where no player sees
   it, beyond `ActorRadius`, it is put away.
@@ -307,7 +312,9 @@ brake and steering; it gives the body its hits are told by, where it stands in t
 and it is told when a player takes it and gives it back (`SetTaken`), to be driven as the player drives it meanwhile.
 Its steering, -1 to 1, right more than 0, is an angle: the part of `GetTrafficMaxSteerAngle` its front wheels are to be
 turned by, the mean of them where they turn by different angles. The driver works out that angle from the way and the
-wheelbase, so a vehicle whose physics makes something else of what it is given is to take that back.
+wheelbase, so a vehicle whose physics makes something else of what it is given is to take that back. One whose wheels turn
+less the faster it goes says how far at a speed (`GetTrafficSteerAngleAt`, its full lock unless overridden), and is slowed
+for a bend to where it can turn it.
 `ADreamCityVehicle` is one that needs nothing but a mesh: a box gliding on the road, driven by forces -- sped up and braked
 along it, held across it by its grip, turned as its wheels' angle and its speed say -- so that hit hard it slides and
 spins. A player drives it by `SetInputs`. As a body it is driven each step of the physics scene, on whichever thread that

@@ -129,6 +129,43 @@ bool FDreamCityDrivingBendTest::RunTest(const FString& Parameters)
 	}
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDrivingBendSpeedTest, "DreamCity.Traffic.Driving.ACarWhoseSteeringIsTakenBackAsItGoesFasterSlowsForATightBend",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDrivingBendSpeedTest::RunTest(const FString& Parameters)
+{
+	constexpr double WheelBase = 280.0;
+	constexpr double Braking = 300.0;
+	constexpr double Least = 150.0;
+	constexpr double Most = 1500.0;
+	// 40 degrees standing, 15 at 10 m/s; and one whose wheels turn 35 degrees however fast it goes.
+	const auto TakenBack = [](const double Speed) { return FMath::Max(40.0 - 25.0 * Speed / 1000.0, 5.0); };
+	const auto Kept = [](const double) { return 35.0; };
+
+	const TArray<FVector> Straight = Bend(20000.0, 1000.0, true);
+	const double OnStraight = DreamCity::Traffic::BendSpeed(TArrayView<const FVector>(Straight.GetData(), 30), WheelBase, TakenBack, Braking, Least, Most);
+	TestEqual(TEXT("on a straight way it goes as fast as it may"), OnStraight, Most);
+
+	// A corner of 3.6 m, tighter than its wheels turn at all: a crawl round it, and no faster ahead of it than it can brake to that.
+	const TArray<FVector> Corner = Bend(2000.0, 360.0, true);
+	const double Before = DreamCity::Traffic::BendSpeed(Corner, WheelBase, TakenBack, Braking, Least, Most);
+	const double Expected = FMath::Sqrt(Least * Least + 2.0 * Braking * 2000.0);
+	AddInfo(FString::Printf(TEXT("20 m short of a 3.6 m corner: %.0f cm/s (braking to it from there: %.0f)"), Before, Expected));
+	TestTrue(TEXT("20 m short of it, no faster than it can brake from to a crawl"), Before < Most && FMath::Abs(Before - Expected) < 80.0);
+	const TArray<FVector> InCorner(Corner.GetData() + 20, Corner.Num() - 20);
+	const double In = DreamCity::Traffic::BendSpeed(InCorner, WheelBase, TakenBack, Braking, Least, Most);
+	TestTrue(FString::Printf(TEXT("at it, a crawl: %.0f cm/s"), In), In < Least + 60.0);
+
+	// A bend of 10 m: slower only for the one whose steering is taken back, and not to a crawl.
+	const TArray<FVector> Wide = Bend(200.0, 1000.0, true);
+	const double WideTakenBack = DreamCity::Traffic::BendSpeed(Wide, WheelBase, TakenBack, Braking, Least, Most);
+	const double WideKept = DreamCity::Traffic::BendSpeed(Wide, WheelBase, Kept, Braking, Least, Most);
+	AddInfo(FString::Printf(TEXT("a 10 m bend just ahead: %.0f cm/s steering taken back, %.0f kept"), WideTakenBack, WideKept));
+	TestTrue(TEXT("a 10 m bend slows one whose steering is taken back, not to a crawl"), WideTakenBack < Most && WideTakenBack > 500.0);
+	TestEqual(TEXT("and not one whose wheels turn as far however fast"), WideKept, Most);
+	return true;
+}
 }
 
 #endif

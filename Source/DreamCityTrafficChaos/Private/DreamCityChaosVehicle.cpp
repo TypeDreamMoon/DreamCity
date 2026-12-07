@@ -331,6 +331,12 @@ double ADreamCityChaosVehicle::GetTrafficWheelBase() const
 	return WheelBase;
 }
 
+double ADreamCityChaosVehicle::GetTrafficSteerAngleAt(const double Speed)
+{
+	const DreamCity::Traffic::ChaosSteering::FSteering* How = HowSteered();
+	return How ? How->MostAt(Speed, GetTrafficMaxSteerAngle()) : GetTrafficMaxSteerAngle();
+}
+
 const DreamCity::Traffic::ChaosSteering::FSteering* ADreamCityChaosVehicle::HowSteered()
 {
 	using namespace DreamCity::Traffic::ChaosSteering;

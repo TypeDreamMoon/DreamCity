@@ -71,6 +71,10 @@ namespace DreamCity::Traffic::ChaosSteering
 		 */
 		DREAMCITYTRAFFICCHAOS_API float Give(float Asked, double Speed, EWhy& OutWhy) const;
 
+		/** The furthest the mean of its front wheels turns, degrees, going at Speed, cm/s, to the side it turns least to: no
+		 *  more than Full. Fallback where what is asked of it is not worked out. */
+		DREAMCITYTRAFFICCHAOS_API double MostAt(double Speed, double Fallback) const;
+
 	private:
 		EWhy Why = EWhy::None;
 		bool bSquared = false;

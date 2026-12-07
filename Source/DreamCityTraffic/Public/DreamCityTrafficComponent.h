@@ -1295,6 +1295,11 @@ private:
 
 		/** The throttle its body was last given. */
 		float Throttle = 0.0f;
+
+		/** The speed a bend held its body to, cm/s, and until when in the traffic's time: until all of it is round, not its
+		 *  front alone. */
+		double BendHeld = 0.0;
+		double BendHeldUntil = -1.0;
 	};
 	TArray<FNear> Near;
 

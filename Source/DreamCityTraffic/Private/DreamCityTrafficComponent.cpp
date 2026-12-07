@@ -96,6 +96,11 @@ namespace DreamCityTrafficComponentPrivate
 	/** Slower than this, cm/s, such a body goes nowhere: one creeping on -- over a kerb, along one -- is still going. */
 	constexpr double PressedSpeed = 10.0;
 
+	/** A body slows for a bend it cannot turn at its speed by this, cm/s², and never below BendLeast, cm/s, for one tighter
+	 *  than its wheels turn at all. */
+	constexpr double BendBraking = 300.0;
+	constexpr double BendLeast = 150.0;
+
 	/** How far from a lane something may stand and still be in it: its height above the road and some of the lane's width, cm. */
 	constexpr double InALane = 300.0;
 
@@ -2123,7 +2128,21 @@ void UDreamCityTrafficComponent::DriveBodies()
 			Settings.MaxSteerAngle = Vehicle->GetTrafficMaxSteerAngle();
 			Settings.LookAheadTime = SteerLookAhead;
 			Settings.MinLookAhead = MinSteerLookAhead;
-			const FDreamCityDriveInputs Inputs = DreamCity::Traffic::Drive(GroundOf(*Actor), BodyVelocity(Actor), Way, State.Command, Settings, Body.Speed, Clock.Step);
+			const FTransform Ground = GroundOf(*Actor);
+			const FVector Velocity = BodyVelocity(Actor);
+			// No faster into a bend than it can turn: the traffic's speed for one is for how hard it is thrown out of it, and a
+			// car whose steering is taken back as it goes faster runs wide of a tight corner at that. Held so until all of it is
+			// round -- the way ahead is from its front on.
+			const double Now = Sim->GetTime();
+			const double Bend = DreamCity::Traffic::BendSpeed(Way, Settings.WheelBase, [Vehicle](const double Speed) { return Vehicle->GetTrafficSteerAngleAt(Speed); },
+				BendBraking, BendLeast, FMath::Max(State.Command, BendLeast));
+			if (Bend < State.Command)
+			{
+				Body.BendHeld = Now < Body.BendHeldUntil ? FMath::Min(Body.BendHeld, Bend) : Bend;
+				Body.BendHeldUntil = Now + Sim->GetKinds()[State.Kind].Length / FMath::Max(Bend, BendLeast);
+			}
+			const double Target = FMath::Min3(State.Command, Bend, Now < Body.BendHeldUntil ? Body.BendHeld : State.Command);
+			const FDreamCityDriveInputs Inputs = DreamCity::Traffic::Drive(Ground, Velocity, Way, Target, Settings, Body.Speed, Clock.Step);
 			Body.Throttle = Inputs.Throttle;
 			Vehicle->SetDriveInputs(Inputs);
 		}
