@@ -289,6 +289,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles", meta = (Units = "s", ClampMin = "1"))
 	float StuckTime = 60.0f;
 
+	/** New vehicles come only on the lanes the players' own reach, none past a closed blockade (Traffic.md, Where vehicles
+	 *  come), and one left beyond it out of sight is taken away: whatever the crowd's people may go through. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles")
+	bool bTrafficReachOnly = true;
+
 	/** The limit on a road, km/h, by the rank of its class: the first for rank 0 and 1, the next for 2, and so on; the last
 	 *  for every rank beyond. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving")
@@ -1128,6 +1133,12 @@ private:
 	TMap<uint32, TPair<double, double>> Fading;
 	int32 FadedAway = 0;
 	void TendFades();
+
+	/** The lanes the closed blockades cross, told the vehicles each time the regions change (bTrafficReachOnly). */
+	void TendShut();
+	uint32 ShutVersion = 0;
+	const void* ShutState = nullptr;
+	bool bShutTold = false;
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Reactions", meta = (Units = "cm", ClampMin = "0"))

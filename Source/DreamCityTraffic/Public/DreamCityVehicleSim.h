@@ -537,6 +537,16 @@ public:
 	void SetSlowSpans(TConstArrayView<FDreamCityTrackSpan> Spans, double Speed);
 	bool IsSlowAt(int32 Track, double Distance) const;
 
+	/**
+	 * The tracks a closed blockade crosses (Traffic.md, Where vehicles come): new vehicles come only on the lanes the viewers'
+	 * own reach -- the tracks joined to the nearest open to them, none of these between -- and one out of sight on any other is
+	 * taken away; those the lanes reach that nothing shut parts from the viewers', as ever. None given, none shut.
+	 */
+	void SetShut(TBitArray<> InShut);
+
+	/** Whether a vehicle comes on Track, and stays on it where none sees it, as the viewers stood when last gathered. */
+	bool MayBeOn(int32 Track) const;
+
 	/** None spawned whose middle Where says so of -- where a game fades the city from sight (Life.md, Profiles); unset, anywhere. */
 	void SetNoneSpawnAt(TFunction<bool(const FVector&)> Where)
 	{
@@ -864,6 +874,14 @@ private:
 	TMap<int32, TArray<TPair<double, double>>> Slow;
 	double SlowSpeed = 0.0;
 	TFunction<bool(const FVector&)> NoneSpawnAt;
+
+	/** The tracks shut (SetShut); which piece of the tracks each is of, whole and without them -- INDEX_NONE for one shut --
+	 *  worked out while any is; and the pieces the viewers stood in, whole and open, as last gathered. */
+	TBitArray<> Shut;
+	TArray<int32> WholePieces;
+	TArray<int32> OpenPieces;
+	TArray<int32> ViewerWhole;
+	TArray<int32> ViewerOpen;
 
 	/** Where vehicles moving over still are, half in the lane they left, by track, front first: made with the step's order. */
 	TMap<int32, TArray<FDreamCityObstacle>> Ghosts;

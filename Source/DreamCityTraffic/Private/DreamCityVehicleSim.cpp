@@ -2194,6 +2194,91 @@ FTransform FDreamCityVehicleSim::TransformOf(const int32 Slot, const double Alph
 	return Between;
 }
 
+namespace DreamCityVehicleSimPrivate
+{
+	/** A viewer is by the piece of the tracks of the nearest open within this of them, cm. */
+	constexpr double ViewerReach = 5000.0;
+
+	/** Which piece each track is of: joined to those it goes on to; none by one Shut sets, which is INDEX_NONE. Each numbered
+	 *  by its smallest track. */
+	void PiecesOfTracks(const FDreamCityLaneGraph& Graph, const TBitArray<>* Shut, TArray<int32>& Out)
+	{
+		const int32 Num = Graph.GetTracks().Num();
+		const auto IsShut = [Shut](const int32 Track) { return Shut && Shut->IsValidIndex(Track) && (*Shut)[Track]; };
+		TArray<int32> Parent;
+		Parent.SetNumUninitialized(Num);
+		for (int32 Track = 0; Track < Num; ++Track)
+		{
+			Parent[Track] = Track;
+		}
+		const auto Find = [&Parent](int32 Track)
+		{
+			while (Parent[Track] != Track)
+			{
+				Parent[Track] = Parent[Parent[Track]];
+				Track = Parent[Track];
+			}
+			return Track;
+		};
+		for (int32 Track = 0; Track < Num; ++Track)
+		{
+			if (IsShut(Track))
+			{
+				continue;
+			}
+			for (const int32 Next : Graph.NextOf(Track))
+			{
+				if (!IsShut(Next))
+				{
+					const int32 RootA = Find(Track);
+					const int32 RootB = Find(Next);
+					Parent[FMath::Max(RootA, RootB)] = FMath::Min(RootA, RootB);
+				}
+			}
+		}
+		Out.SetNumUninitialized(Num);
+		for (int32 Track = 0; Track < Num; ++Track)
+		{
+			Out[Track] = IsShut(Track) ? INDEX_NONE : Find(Track);
+		}
+	}
+}
+
+void FDreamCityVehicleSim::SetShut(TBitArray<> InShut)
+{
+	using namespace DreamCityVehicleSimPrivate;
+	if (InShut.Find(true) == INDEX_NONE)
+	{
+		InShut.Reset();
+	}
+	if (InShut == Shut)
+	{
+		return;
+	}
+	Shut = MoveTemp(InShut);
+	OpenPieces.Reset();
+	ViewerWhole.Reset();
+	ViewerOpen.Reset();
+	if (!Shut.IsEmpty())
+	{
+		if (WholePieces.IsEmpty())
+		{
+			PiecesOfTracks(*Graph, nullptr, WholePieces);
+		}
+		PiecesOfTracks(*Graph, &Shut, OpenPieces);
+	}
+	// The lanes round the viewers found again.
+	GatheredAt.Reset();
+}
+
+bool FDreamCityVehicleSim::MayBeOn(const int32 Track) const
+{
+	// Nothing shut, no viewer by an open track, the track shut itself; or of no piece of the viewers' however it is shut, or of
+	// one they reach: on it.
+	return ViewerOpen.IsEmpty() || !OpenPieces.IsValidIndex(Track) || OpenPieces[Track] == INDEX_NONE || !ViewerWhole.Contains(WholePieces[Track])
+		|| ViewerOpen.Contains(OpenPieces[Track]);
+}
+
 void FDreamCityVehicleSim::Gather(const TConstArrayView<FDreamCityViewer> Viewers)
 {
 	using namespace DreamCityVehicleSimPrivate;
@@ -2218,10 +2303,33 @@ void FDreamCityVehicleSim::Gather(const TConstArrayView<FDreamCityViewer> Viewer
 	}
 	Candidates.Reset();
 	CandidateLengths.Reset();
+	// With any shut, the pieces of the tracks the viewers are by: of the nearest open to each.
+	ViewerWhole.Reset();
+	ViewerOpen.Reset();
+	if (!OpenPieces.IsEmpty())
+	{
+		for (const FDreamCityViewer& Viewer : Viewers)
+		{
+			// The nearest track; one shut, what it comes from or goes on to, by its nearer end.
+			FDreamCityTrackPoint Nearest = Graph->FindNearest(Viewer.Location, ViewerReach, false);
+			if (Nearest.IsValid() && OpenPieces[Nearest.Track] == INDEX_NONE)
+			{
+				const TConstArrayView<int32> Others = Nearest.Distance < Graph->GetTrack(Nearest.Track).Length * 0.5 ? Graph->PreviousOf(Nearest.Track) : Graph->NextOf(Nearest.Track);
+				const int32* Open = Others.FindByPredicate([this](const int32 Track) { return OpenPieces[Track] != INDEX_NONE; });
+				Nearest.Track = Open ? *Open : INDEX_NONE;
+			}
+			if (Nearest.Track != INDEX_NONE)
+			{
+				ViewerWhole.AddUnique(WholePieces[Nearest.Track]);
+				ViewerOpen.AddUnique(OpenPieces[Nearest.Track]);
+			}
+		}
+	}
 	double Total = 0.0;
 	for (const int32 Track : Near)
 	{
-		if (Graph->GetTrack(Track).IsLane() && Graph->GetTrack(Track).Length > 0.0 && !Graph->GetTrack(Track).bBus)
+		// Lanes for all, where the viewers' own lanes reach.
+		if (Graph->GetTrack(Track).IsLane() && Graph->GetTrack(Track).Length > 0.0 && !Graph->GetTrack(Track).bBus && MayBeOn(Track))
 		{
 			Candidates.Add(Track);
 		}
@@ -2254,7 +2362,9 @@ void FDreamCityVehicleSim::Despawn(const TConstArrayView<FDreamCityViewer> Viewe
 		}
 		// Standing pulled over, it is not stuck: it stands as long as it was told.
 		const bool bStuck = Vehicle.Standing > Settings.StuckTime && Vehicle.PullStage == EDreamCityPullStage::None;
-		if (Vehicle.Leaves() || (!Vehicle.TrafficOrders.bStay && (DreamCity::Agents::NearestViewer(Middle, Viewers) > Settings.DespawnRadius || bStuck)))
+		// Away from the viewers, stuck, or where their lanes do not reach past what is shut.
+		if (Vehicle.Leaves() || (!Vehicle.TrafficOrders.bStay && (DreamCity::Agents::NearestViewer(Middle, Viewers) > Settings.DespawnRadius || bStuck
+			|| !MayBeOn(Vehicle.Place.Track))))
 		{
 			Gone.Add(Vehicles.HandleOf(Slot));
 		}

@@ -19,6 +19,7 @@
 #include "DreamCityLaneGraph.h"
 #include "DreamCityNight.h"
 #include "DreamCityRandom.h"
+#include "DreamCityRegionState.h"
 #include "DreamCityTrafficTrails.h"
 #include "DreamCityTrainsComponent.h"
 #include "DreamCityTransit.h"
@@ -421,6 +422,7 @@ void UDreamCityTrafficComponent::Discard()
 	PreparedCity.Reset();
 	PreparedRevision = INDEX_NONE;
 	bPopulated = false;
+	bShutTold = false;
 	Places.Reset();
 	TripsByNumber.Reset();
 	NextToSend = 0;
@@ -1423,6 +1425,7 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 	const TArray<FDreamCityViewer> Viewers = GivenViewers ? *GivenViewers : Agents ? Agents->GetViewers() : World ? DreamCity::Agents::ViewersOf(*World) : TArray<FDreamCityViewer>();
 	// As many as the hour and the place say, from the first of them on.
 	TendDensity();
+	TendShut();
 	if (!bPopulated && !Viewers.IsEmpty())
 	{
 		Sim->Populate(Viewers);
@@ -2207,6 +2210,38 @@ void UDreamCityTrafficComponent::TendSlowSpans()
 	}
 	bSlowing = !Spans.IsEmpty();
 	Sim->SetSlowSpans(Spans, SlowSpeed / 0.036);
+}
+
+void UDreamCityTrafficComponent::TendShut()
+{
+	const UWorld* World = GetWorld();
+	const UDreamCityData* Data = PreparedCity.Get();
+	const IDreamCityRegionState* State = World && bTrafficReachOnly ? DreamCity::Regions::StateOf(*World) : nullptr;
+	const uint32 Version = State ? State->GetRegionsVersion() : 0;
+	if (!Sim || !Data || (bShutTold && State == ShutState && Version == ShutVersion))
+	{
+		return;
+	}
+	bShutTold = true;
+	ShutState = State;
+	ShutVersion = Version;
+	// Each lane each closed blockade of the city crosses; none where the regions are not kept, or vehicles go anywhere.
+	const FDreamCityLaneGraph& Graph = Sim->GetGraph();
+	TBitArray<> Shut(false, Graph.GetTracks().Num());
+	if (State)
+	{
+		for (const FDreamCityBlockade& Blockade : Data->Blockades)
+		{
+			if (State->IsBlockadeClosed(Blockade.Id))
+			{
+				for (const int32 Track : Graph.TracksAcross(Blockade.Location, FVector(Blockade.Across, 0.0), Blockade.Width, Blockade.MinZ, Blockade.MaxZ))
+				{
+					Shut[Track] = true;
+				}
+			}
+		}
+	}
+	Sim->SetShut(MoveTemp(Shut));
 }
 
 void UDreamCityTrafficComponent::TendFades()
