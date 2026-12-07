@@ -1084,10 +1084,11 @@ void UDreamCityCrowdComponent::UpdateTiers(const TConstArrayView<FDreamCityViewe
 		// On the walkways where the crowd has them; off them where their own steps took them, or where they fell.
 		const FVector Where = !Person.bExternal || !AsCrowd ? Sim->TransformOf(Slot, 1.0).GetLocation()
 			: Actor.State == ENearState::Reacting ? AsCrowd->GetCrowdFeet().GetLocation() : Actor.At;
-		Distances[Slot] = DreamCity::Agents::NearestViewer(Where, Viewers);
 		Tiers[Slot] = Actor.Actor.IsValid() ? 1 : 0;
 		// Off the walkways, it stays an actor until it is back on them.
 		Forced[Slot] = Actor.Actor.IsValid() && Actor.State != ENearState::Walking ? 1 : 0;
+		// Out of the active areas (Agents.md, Active areas), none an actor but one off the walkways.
+		Distances[Slot] = Person.Every > 1 && !Forced[Slot] ? TNumericLimits<double>::Max() : DreamCity::Agents::NearestViewer(Where, Viewers);
 	});
 	const TArray<FDreamCityTierRule> Rules = { { ActorRadius, ActorRadius * 1.15, MaxActors } };
 	DreamCity::Agents::AssignTiers(Distances, Rules, Forced, Tiers);
@@ -2111,7 +2112,9 @@ void UDreamCityCrowdComponent::Think(const TConstArrayView<FDreamCityViewer> Vie
 		Brain->Agent.Tier = Agent.Tier;
 		Brain->Agent.Standing = Agent.Standing;
 		Brain->Actor = ActorOf(Slot, Person);
-		if (FDreamCityBrains::IsTurnOf(*Brain, ThinkSteps, FarEvery))
+		// Out of the active areas, as many times less often again as they walk.
+		const int32 Every = Person.Every > 1 ? (FarEvery >= MAX_int32 / Person.Every ? MAX_int32 : FarEvery * Person.Every) : FarEvery;
+		if (FDreamCityBrains::IsTurnOf(*Brain, ThinkSteps, Every))
 		{
 			Brains.Think(*Brain, Now);
 		}
