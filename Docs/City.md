@@ -148,6 +148,7 @@ Each is bound one way:
 | `Landmark = <name>` | a landmark's lot, the anchor at the middle of its footprint; a plot drawn in the level is `Plot-<its PlotId>` |
 | `Lot = <anchor>` | the lot another anchor is bound to, where that one stands in it |
 | `Street = <road>; Near = (x, y)` | the lot fronting the road where it comes nearest the point, the anchor on that lot's front |
+| `Gate = <wall>` | the gatehouse lot of a gate where a road passes through the wall, the anchor where the road crosses its middle; `Near = (x, y)` picks the gate nearest the point, else the wall's first |
 
 | Property | |
 | --- | --- |
@@ -172,7 +173,7 @@ KeepAnchors`, the compile commandlet and the editor alike):
   drift quietly.
 
 An anchor whose statement changed is bound as it says now, not held. One bound to no lot -- `At` with no lot near, a landmark
-the city does not make, a road no lot fronts near `Near` -- is an error (`DCT6103`).
+the city does not make, a road no lot fronts near `Near`, a wall no road passes through -- is an error (`DCT6103`).
 
 Either error stops the bake, and so does a reserve's or a sightline's of an anchor bound to none (`DCT6104`, `DCT6112`):
 nothing is written, the city's asset and its map left as they were (`DreamCity::Project::AnchorsStopTheBake`), the compile
@@ -180,6 +181,21 @@ commandlet exiting 1, the editor's compile saying so. To bake them where they st
 commandlet's `-AcceptAnchorMoves`, or **Accept Anchor Moves** ticked on the city actor (`bAcceptAnchorMoves`) for the one
 compile; each is then a warning (`DreamCity::Project::AcceptAnchorMoves`)
 (`DreamCity.Editor.Anchors.ACompileWhoseAnchorMovedTooFarWritesNothingUnlessTheMoveIsAccepted`).
+
+### Story pieces
+
+What a story changes of a place is one of the pieces on its anchor's lot: a kiosk to keep whole, a shop's window to write on,
+a gate to open. The bake keeps, for each lot an anchor is bound to, every piece grown on it that is tagged -- by its slot's
+`Tags` or by the grammar placing it, `mesh(..., Tags = "story")` -- with its tags in lower case and where it stands
+(`FDreamCityStoryPiece`, `UDreamCityData::StoryPieces`), each lot once however many anchors share it.
+
+A game finds them by the anchor and a tag, the nearest where the anchor stands first: `DreamCity::Story::FindPieces(Data,
+Anchor, Tag)` or `FindPiece`, and from a blueprint `UDreamCityStoryLibrary::FindStoryPiece`. `ReskinStoryPiece` draws the
+nearest as another mesh or in other materials, owned by the story (`DreamCity::Story::Owner`) until it is restored or a
+round begins, as `ReskinPiece` does (Interaction.md); `SetGateOpen(Gate, bOpen)` opens every door tagged `gate` on the
+anchor's lot whatever its lock, the story's lock taken off it, or shuts and locks it, the story's
+(`DreamCity.Story.AGatesAnchorIsItsGatehouseAndItsTaggedPiecesAreKept`,
+`DreamCity.Story.AStoryOpensAGateWhateverItsLockAndShutsAndLocksIt`).
 
 ## Reserves
 

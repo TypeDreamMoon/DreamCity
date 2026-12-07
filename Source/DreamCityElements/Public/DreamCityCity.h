@@ -618,8 +618,11 @@ struct FDreamCityAnchorDefinition
 	FName Id;
 	EDreamCityAnchorKind Kind = EDreamCityAnchorKind::Lot;
 
-	/** At, or a street's Near: world cm. */
+	/** At, or a street's or a gate's Near: world cm. */
 	FVector2D At = FVector2D::ZeroVector;
+
+	/** Whether it says Near: a gate's, the nearest of its wall's gates, else the first. */
+	bool bNear = false;
 
 	/** The landmark, the road, or the anchor whose lot it shares. */
 	FName Of;

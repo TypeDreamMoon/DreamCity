@@ -862,7 +862,12 @@ stays connected however often the library's are made again
 - Its news kiosk for a square, `Kiosk`, 2.4 m wide, 1.6 m deep and 2.6 m high, its counter on its front: a dark body to 1 m
   with a lit poster across it, a wooden counter, glass sides, a roof with its sign lit along its edge and a name board on
   it; and `KioskWrecked`, as big, its front stove in, its glass out, its roof fallen askew onto a snapped post and its sign
-  on the ground -- for a round's pieces to show one or the other (`Grammar.md`, Terminals: `Rounds`).
+  on the ground -- for a round's pieces to show one or the other (`Grammar.md`, Terminals: `Rounds`). Driven into, the
+  kiosk breaks (`react { Knock = Break; }`): `Kiosk_Broken`, its body stove in and its back left, where it stood, and
+  `Kiosk_Piece1` to `Kiosk_Piece6` flung -- its roof, its two glass sides, its counter, its sign and its name board.
+- A leaf of a wide sliding gate, `GateLeaf`, 6 m wide, 4 m high and 20 cm thick, modelled as a wall's piece is: a dark
+  steel frame, a rail along its middle and bars every 30 cm; slid open towards its start, shut only when told, nothing
+  driving through it -- two to a gateway, the right one mirrored, for a gate a story opens (`City.md`, Story pieces).
 - The tower's advertisements: `L00_Posters`, a ground floor's module where there is no shop, as wide and high as its shop
   front `L00_Foundation_02` and with its piers, plinth and sign band, a wall where the glass would be and two posters'
   frames on it side by side, 1.12 m wide and 1.65 m high from 80 cm up, each a 4-sheet's, marked `point("ad")` 63 cm

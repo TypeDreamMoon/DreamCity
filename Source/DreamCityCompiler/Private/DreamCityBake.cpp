@@ -902,6 +902,62 @@ namespace DreamCityBakePrivate
 		}
 		return Glass;
 	}
+
+	/**
+	 * The pieces grown on the lots its anchors are bound to that are tagged -- by their slots or by the grammar placing them --
+	 * for a story to find by the anchor and the tag (City.md, Story pieces): each lot once, however many anchors it has, in the
+	 * order the lots grew them.
+	 */
+	TArray<FDreamCityStoryPiece> StoryPiecesOf(const FDreamCityLayout& Layout, const FDreamCityBuiltCity& Built, const TConstArrayView<const FDreamCityKit*> LotKits,
+		const TConstArrayView<FDreamCityAnchor> Anchors)
+	{
+		TArray<FDreamCityStoryPiece> Out;
+		TSet<int32> Done;
+		for (const FDreamCityAnchor& Anchor : Anchors)
+		{
+			const int32 Lot = Layout.FindLot(Anchor.Lot);
+			if (Lot == INDEX_NONE || !Built.Buildings.IsValidIndex(Lot) || Done.Contains(Lot))
+			{
+				continue;
+			}
+			Done.Add(Lot);
+			const FDreamCityGrammarOutput& Output = Built.Buildings[Lot];
+			const FDreamCityKit* Kit = LotKits.IsValidIndex(Lot) ? LotKits[Lot] : nullptr;
+			TMap<FDreamCityId, const FDreamCityGrammarSettle*> Tagged;
+			for (const FDreamCityGrammarSettle& Settle : Output.Settles)
+			{
+				if (!Settle.bPoint && !Settle.Tags.IsEmpty())
+				{
+					Tagged.Add(Settle.Of, &Settle);
+				}
+			}
+			for (const FDreamCityGrammarInstance& Instance : Output.Instances)
+			{
+				TArray<FName> Tags;
+				const int32 Slot = Kit && !Instance.Slot.IsNone() ? Kit->FindSlot(Instance.Slot) : INDEX_NONE;
+				if (Slot != INDEX_NONE)
+				{
+					for (const FString& Tag : Kit->Slots[Slot].Tags)
+					{
+						Tags.AddUnique(FName(Tag.ToLower()));
+					}
+				}
+				if (const FDreamCityGrammarSettle* const* Said = Tagged.Find(Instance.Instance))
+				{
+					for (const FName Tag : (*Said)->Tags)
+					{
+						Tags.AddUnique(FName(Tag.ToString().ToLower()));
+					}
+				}
+				if (!Tags.IsEmpty())
+				{
+					Out.Add({ Layout.Lots[Lot].Id, Instance.Instance, MoveTemp(Tags), Instance.Transform.GetLocation() });
+				}
+			}
+		}
+		return Out;
+	}
+
 }
 
 namespace DreamCity::Project
@@ -1113,6 +1169,7 @@ namespace DreamCity::Project
 		{
 			Kits[Index] = KitOf(City, Layout.Lots[Index]);
 		}
+		Out.StoryPieces = DreamCityBakePrivate::StoryPiecesOf(Layout, Built, Kits, Out.Anchors);
 		// The brands its shops are of: its brands table's, what their signs say.
 		const TArray<FDreamCityBrand> Brands = BrandsOf(City);
 		// The pictures its faces show: its adverts tables', in the order it names them, those of its own brands table alone.

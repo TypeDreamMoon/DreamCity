@@ -838,6 +838,10 @@ public:
 	UPROPERTY()
 	TArray<FDreamCityAnchor> Anchors;
 
+	/** The tagged pieces the bake drew on its anchors' lots, for a story to find (City.md, Story pieces). */
+	UPROPERTY()
+	TArray<FDreamCityStoryPiece> StoryPieces;
+
 	/** The lots it reserves for levels made by hand, each with where its level instance stands (City.md, Reserves). */
 	UPROPERTY()
 	TArray<FDreamCityReserve> Reserves;

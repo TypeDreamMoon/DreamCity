@@ -22,6 +22,8 @@ enum class EDreamCityAnchorKind : uint8
 	Shared,
 	/** The lot fronting a street where a point given comes nearest it: Street = <name>; Near = (x, y). */
 	Street,
+	/** The gatehouse lot of a gate in a wall: Gate = <wall>; Near = (x, y), the one nearest it -- else the wall's first. */
+	Gate,
 };
 
 /**
@@ -71,6 +73,32 @@ struct DREAMCITYELEMENTS_API FDreamCityAnchor
 	 *  being held to where it stood. */
 	UPROPERTY()
 	uint64 Definition = 0;
+};
+
+/**
+ * A piece the bake drew on an anchor's lot with a tag -- its slot's or its grammar's -- for a game's story to find by the anchor
+ * and the tag (City.md, Story pieces; DreamCity::Story::FindPieces): a kiosk to keep, a window to write on, a gate to open.
+ */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityStoryPiece
+{
+	GENERATED_BODY()
+
+	/** The anchor's lot. */
+	UPROPERTY()
+	FDreamCityId Lot;
+
+	/** The piece's identity, as the interaction knows it. */
+	UPROPERTY()
+	FDreamCityId Piece;
+
+	/** Its slot's tags and its grammar's, lower case. */
+	UPROPERTY()
+	TArray<FName> Tags;
+
+	/** Where it stands in the world. */
+	UPROPERTY()
+	FVector Location = FVector::ZeroVector;
 };
 
 /**

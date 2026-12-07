@@ -5567,7 +5567,7 @@ namespace DreamCity::Dct
 				FDreamCityAnchorDefinition Anchor;
 				Anchor.Id = FName(Block.Name);
 				Anchor.Position = PositionOf(Block.Pos);
-				const TCHAR* const Usage = TEXT("an anchor is bound by At = (x, y), Landmark = <landmark>, Lot = <anchor> or Street = <road> with Near = (x, y), and takes Offset, Facing, Tags and Tolerance");
+				const TCHAR* const Usage = TEXT("an anchor is bound by At = (x, y), Landmark = <landmark>, Lot = <anchor>, Street = <road> with Near = (x, y) or Gate = <wall>, Near = (x, y) if it has more than one, and takes Offset, Facing, Tags and Tolerance");
 				if (Block.Call != INDEX_NONE)
 				{
 					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("anchor %s takes its values in braces"), *Block.Name));
@@ -5603,7 +5603,7 @@ namespace DreamCity::Dct
 						}
 						bNear = bNear || Name == TEXT("Near");
 					}
-					else if (Name == TEXT("Landmark") || Name == TEXT("Lot") || Name == TEXT("Street"))
+					else if (Name == TEXT("Landmark") || Name == TEXT("Lot") || Name == TEXT("Street") || Name == TEXT("Gate"))
 					{
 						const FString Word = WordOf(Statement);
 						if (Word.IsEmpty())
@@ -5612,7 +5612,8 @@ namespace DreamCity::Dct
 							continue;
 						}
 						Anchor.Of = FName(Word);
-						Anchor.Kind = Name == TEXT("Landmark") ? EDreamCityAnchorKind::Landmark : Name == TEXT("Lot") ? EDreamCityAnchorKind::Shared : EDreamCityAnchorKind::Street;
+						Anchor.Kind = Name == TEXT("Landmark") ? EDreamCityAnchorKind::Landmark : Name == TEXT("Lot") ? EDreamCityAnchorKind::Shared
+							: Name == TEXT("Gate") ? EDreamCityAnchorKind::Gate : EDreamCityAnchorKind::Street;
 						++Bound;
 						if (Anchor.Kind == EDreamCityAnchorKind::Shared && !AnchorNames.Contains(Word))
 						{
@@ -5625,6 +5626,10 @@ namespace DreamCity::Dct
 						else if (Anchor.Kind == EDreamCityAnchorKind::Street && !RoadNames.Contains(Word))
 						{
 							Error(Codes::UnknownName, Statement.ValuePos, FString::Printf(TEXT("the city's network has no road %s"), *Word));
+						}
+						else if (Anchor.Kind == EDreamCityAnchorKind::Gate && !RoadNames.Contains(Word))
+						{
+							Error(Codes::UnknownName, Statement.ValuePos, FString::Printf(TEXT("the city's network has no wall %s"), *Word));
 						}
 					}
 					else if (Name == TEXT("Offset"))
@@ -5703,11 +5708,12 @@ namespace DreamCity::Dct
 				{
 					Error(Bound == 0 ? Codes::MissingArgument : Codes::WrongArgument, Block.Pos, FString::Printf(TEXT("anchor %s is bound one way: %s"), *Block.Name, Usage));
 				}
-				if (Anchor.Kind == EDreamCityAnchorKind::Street ? !bNear : bNear)
+				if (Anchor.Kind == EDreamCityAnchorKind::Street ? !bNear : bNear && Anchor.Kind != EDreamCityAnchorKind::Gate)
 				{
 					Error(Anchor.Kind == EDreamCityAnchorKind::Street ? Codes::MissingArgument : Codes::UnknownArgument, Block.Pos,
-						FString::Printf(TEXT("anchor %s: a street's anchor, and only one, says Near = (x, y), where along the street it stands"), *Block.Name));
+						FString::Printf(TEXT("anchor %s: a street's anchor says Near = (x, y), where along the street it stands, a gate's may say which of its wall's gates, and no other does"), *Block.Name));
 				}
+				Anchor.bNear = bNear;
 				// What it says, as one number: written anew, it stands where it says now, not held to where it stood.
 				const FString Said = FString::Printf(TEXT("%d|%.3f|%.3f|%s|%.3f|%.3f|%.3f|%s|%.6f"), static_cast<int32>(Anchor.Kind), Anchor.At.X, Anchor.At.Y, *Anchor.Of.ToString(),
 					Anchor.Offset.X, Anchor.Offset.Y, Anchor.Offset.Z, *Anchor.FacingTarget.ToString(), Anchor.Yaw);

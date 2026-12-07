@@ -224,6 +224,25 @@ namespace DreamCity::Project
 					}
 					Why = FString::Printf(TEXT("no lot fronts %s within %.0f m of (%.1fm, %.1fm)"), *Said.Of.ToString(), AtReach / 100.0, Said.At.X / 100.0, Said.At.Y / 100.0);
 					break;
+				case EDreamCityAnchorKind::Gate:
+				{
+					// The nearest of its wall's gates to where it says, else its first, as the layout orders them.
+					const FDreamCityGate* Gate = nullptr;
+					for (const FDreamCityGate& Each : Layout.Gates)
+					{
+						if (Each.Wall == Said.Of && (!Gate || (Said.bNear && FVector2D::DistSquared(FVector2D(Each.Position), Said.At) < FVector2D::DistSquared(FVector2D(Gate->Position), Said.At))))
+						{
+							Gate = &Each;
+						}
+					}
+					if (Gate)
+					{
+						Lot = Layout.FindLot(Gate->Id);
+						Point = FVector2D(Gate->Position);
+					}
+					Why = FString::Printf(TEXT("no road passes through wall %s"), *Said.Of.ToString());
+					break;
+				}
 				case EDreamCityAnchorKind::Shared:
 					if (const FDreamCityAnchor* Other = DreamCity::Anchors::Find(Anchors, Said.Of))
 					{

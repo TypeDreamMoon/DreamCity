@@ -469,6 +469,66 @@ namespace DreamCity::KitMeshes
 			B.Box(FVector(30, 2, 0), FVector(240, 14, 10), ESurface::Lightbox, 0);
 		}
 
+
+		/** What is left of the kiosk where it stood once it is broken (Kiosk's react Broken): its body, stove in at its front, its
+		 *  back wall and the stump of a post. */
+		void KioskBroken(FPieceBuilder& B)
+		{
+			B.Box(FVector(10, 40, 0), FVector(230, 160, 100), ESurface::Paint, 0);
+			B.Box(FVector(10, 150, 100), FVector(230, 160, 200), ESurface::Paint, 0);
+			B.Box(FVector(10, 20, 100), FVector(16, 26, 150), ESurface::Paint, 0);
+		}
+
+		/** The six pieces the kiosk breaks into, each where it stood in it: its roof; its two glass sides; its counter; its sign;
+		 *  and the name board off its roof. */
+		void KioskPiece1(FPieceBuilder& B)
+		{
+			B.Box(FVector(0, 1, 236), FVector(240, 160, 248), ESurface::Paint, 0);
+		}
+
+		void KioskPiece2(FPieceBuilder& B)
+		{
+			B.Box(FVector(10, 26, 106), FVector(12, 150, 236), ESurface::Pane, 0);
+		}
+
+		void KioskPiece3(FPieceBuilder& B)
+		{
+			B.Box(FVector(228, 26, 106), FVector(230, 150, 236), ESurface::Pane, 0);
+		}
+
+		void KioskPiece4(FPieceBuilder& B)
+		{
+			B.Box(FVector(0, 0, 100), FVector(240, 40, 106), ESurface::Wood, 0);
+		}
+
+		void KioskPiece5(FPieceBuilder& B)
+		{
+			B.Box(FVector(4, 0, 237), FVector(236, 1, 247), ESurface::Lightbox, 0);
+		}
+
+		void KioskPiece6(FPieceBuilder& B)
+		{
+			B.Box(FVector(60, 74, 248), FVector(180, 86, 260), ESurface::Paint, 0);
+		}
+
+		/**
+		 * A leaf of a wide sliding gate, modelled as a wall's piece is -- X along it, Y up, Z through it -- 6 m wide, 4 m high and
+		 * 20 cm thick, stretched to the half of its gateway it shuts: a dark steel frame, a rail along its middle, and bars every
+		 * 30 cm between, 4 cm square.
+		 */
+		void GateLeaf(FPieceBuilder& B)
+		{
+			B.Box(FVector(0, 0, 0), FVector(600, 20, 20), ESurface::Paint, 0);
+			B.Box(FVector(0, 380, 0), FVector(600, 400, 20), ESurface::Paint, 0);
+			B.Box(FVector(0, 190, 2), FVector(600, 204, 18), ESurface::Paint, 0);
+			B.Box(FVector(0, 20, 0), FVector(14, 380, 20), ESurface::Paint, 0);
+			B.Box(FVector(586, 20, 0), FVector(600, 380, 20), ESurface::Paint, 0);
+			for (double X = 44.0; X < 580.0; X += 30.0)
+			{
+				B.Box(FVector(X - 2, 20, 8), FVector(X + 2, 380, 12), ESurface::Metal, 0);
+			}
+		}
+
 		/** A hologram's projector on the ground, 120 cm across and 31 cm high: a dark drum, a satin rim, and its lens, a pale disc
 		 *  70 cm across standing a centimetre proud of the top. */
 		void HoloBase(FPieceBuilder& B)
@@ -866,11 +926,20 @@ namespace DreamCity::KitMeshes
 			Out.bLightOnly = true;
 			return Out;
 		}
+
+		/** A piece standing in a wall's face, modelled as a wall's piece is: X along it, Y up, Z through it. */
+		FKitPiece FacePiece(const TCHAR* Slot, const FVector& Size, const FVector& Pivot, void (*Build)(FPieceBuilder&))
+		{
+			FKitPiece Out = StreetPiece(Slot, Size, Pivot, Build);
+			Out.Up = FVector::ZAxisVector;
+			return Out;
+		}
 	}
 
 	TArray<FKitPiece> StreetPieces()
 	{
 		using StreetMeshes::DecalPiece;
+		using StreetMeshes::FacePiece;
 		using StreetMeshes::LightPiece;
 		using StreetMeshes::StreetPiece;
 		return {
@@ -904,6 +973,14 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("AdCylinder"), FVector(160, 160, 400), FVector(80, 80, 0), &StreetMeshes::AdCylinder),
 			StreetPiece(TEXT("Kiosk"), FVector(240, 160, 260), FVector(120, 80, 0), &StreetMeshes::Kiosk),
 			StreetPiece(TEXT("Kiosk_Wrecked"), FVector(240, 160, 260), FVector(120, 80, 0), &StreetMeshes::KioskWrecked),
+			StreetPiece(TEXT("Kiosk_Broken"), FVector(240, 160, 260), FVector(120, 80, 0), &StreetMeshes::KioskBroken),
+			StreetPiece(TEXT("Kiosk_Piece1"), FVector(240, 160, 260), FVector(120, 80, 0), &StreetMeshes::KioskPiece1),
+			StreetPiece(TEXT("Kiosk_Piece2"), FVector(240, 160, 260), FVector(120, 80, 0), &StreetMeshes::KioskPiece2),
+			StreetPiece(TEXT("Kiosk_Piece3"), FVector(240, 160, 260), FVector(120, 80, 0), &StreetMeshes::KioskPiece3),
+			StreetPiece(TEXT("Kiosk_Piece4"), FVector(240, 160, 260), FVector(120, 80, 0), &StreetMeshes::KioskPiece4),
+			StreetPiece(TEXT("Kiosk_Piece5"), FVector(240, 160, 260), FVector(120, 80, 0), &StreetMeshes::KioskPiece5),
+			StreetPiece(TEXT("Kiosk_Piece6"), FVector(240, 160, 260), FVector(120, 80, 0), &StreetMeshes::KioskPiece6),
+			FacePiece(TEXT("GateLeaf"), FVector(600, 400, 20), FVector(0, 0, 10), &StreetMeshes::GateLeaf),
 			StreetPiece(TEXT("HoloBase"), FVector(120, 120, 31), FVector(60, 60, 0), &StreetMeshes::HoloBase),
 			LightPiece(TEXT("Hologram"), FVector(240, 240, 400), FVector(120, 120, 0), &StreetMeshes::Hologram),
 			StreetPiece(TEXT("Rail"), FVector(10, 100, 90), FVector(5, 0, 0), &StreetMeshes::Rail),
