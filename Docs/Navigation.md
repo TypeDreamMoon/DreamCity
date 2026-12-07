@@ -239,9 +239,9 @@ shut, nothing stopping it: from all the ground open, out over the mesh by no blo
 first comes onto ground shut -- the gap -- and the way the public would walk there (`FDreamCityNavLeak`), one to each gap. Ground
 is a lot's region's; on a road, between its street lines, the road's (`UDreamCityData::RoadRegions`), open where any road of a
 region open is -- but a road running out past the city's edge, a side of no block of a region, and a road's way in from the
-ground of no region up to past its blockade there, round its end, are no one's; near a road open -- where a blockade across a
-road turning off it may yet stand ahead -- no one's; else its
-block's. Ground of no region, off the city's blocks, is gone over: a way round the end of a road, over ground a map goes on
+ground of no region up to past its blockade there, round its end, are no one's, as is a road's way in at any junction it is
+stopped up at, up to past its blockade as it stands (`UDreamCityData::Blockades`); near a road open -- where a blockade
+across a road turning off it may yet stand ahead -- no one's; else its block's. Ground of no region, off the city's blocks, is gone over: a way round the end of a road, over ground a map goes on
 with past the city, is a leak. A city's regions with no leak have every way out stopped by a blockade or a locked door
 (`DreamCityHost.Navigation.Leaks.*`, `DreamCityHost.Navigation.Regions.*`).
 

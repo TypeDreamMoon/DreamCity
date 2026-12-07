@@ -128,7 +128,8 @@ namespace DreamCityReachSubsystemPrivate
 	 * Whose ground a point is, as a city's leaks are judged (Navigation.md, Leaks): a lot's region's; on a road -- between its
 	 * street lines -- the road's (UDreamCityData::RoadRegions), any road of a region open there making it open; near enough a
 	 * road of a region open that a blockade across a road turning off it may yet be ahead -- RoadBlockadeIn past its street line
-	 * and the blockade's depth -- no one's to say; else its block's. A lot or block of no region, no one's.
+	 * and the blockade's depth -- or on a road's way in where it is stopped up, up to past its blockade, no one's to say; else
+	 * its block's. A lot or block of no region, no one's.
 	 */
 	class FGroundRegions
 	{
@@ -225,6 +226,40 @@ namespace DreamCityReachSubsystemPrivate
 					{
 						Cells.FindOrAdd(FIntPoint(X, Y)).Add(Roads.Num() - 1);
 					}
+				}
+				IndexOf.Add(Road.Id, Roads.Num() - 1);
+			}
+			// At every junction, a road stopped up there: its way in up to past its blockade, as it stands -- past the street lines
+			// of the roads there, round a corner's or a junction's far side -- too near the roads open to say.
+			for (const FDreamCityBlockade& Blockade : City.Blockades)
+			{
+				const int32* Index = Blockade.Kind == EDreamCityBlockadeKind::Road ? IndexOf.Find(Blockade.Way) : nullptr;
+				if (!Index)
+				{
+					continue;
+				}
+				FRoad& Of = Roads[*Index];
+				double Least = TNumericLimits<double>::Max();
+				double Along = 0.0;
+				double Gone = 0.0;
+				for (int32 At = 0; At + 1 < Of.Points.Num(); ++At)
+				{
+					const FVector2D On = FMath::ClosestPointOnSegment2D(FVector2D(Blockade.Location), Of.Points[At], Of.Points[At + 1]);
+					const double Distance = FVector2D::Distance(On, FVector2D(Blockade.Location));
+					if (Distance < Least)
+					{
+						Least = Distance;
+						Along = Gone + FVector2D::Distance(Of.Points[At], On);
+					}
+					Gone += FVector2D::Distance(Of.Points[At], Of.Points[At + 1]);
+				}
+				if (Along <= Of.Length * 0.5)
+				{
+					Of.FreeStart = FMath::Max(Of.FreeStart, Along + DreamCity::Navigation::BlockadeDepth);
+				}
+				else
+				{
+					Of.FreeEnd = FMath::Max(Of.FreeEnd, Of.Length - Along + DreamCity::Navigation::BlockadeDepth);
 				}
 			}
 		}
@@ -323,6 +358,7 @@ namespace DreamCityReachSubsystemPrivate
 		const UDreamCityData& City;
 		const FDreamCityWhereIndex Places;
 		TArray<FRoad> Roads;
+		TMap<FDreamCityId, int32> IndexOf;
 		TMap<FIntPoint, TArray<int32>> Cells;
 	};
 
