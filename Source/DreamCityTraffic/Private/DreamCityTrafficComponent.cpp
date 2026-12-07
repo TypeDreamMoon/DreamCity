@@ -291,6 +291,40 @@ void UDreamCityTrafficComponent::SetOtherObstacles(TArray<FDreamCityObstacle> In
 	OtherObstacles = MoveTemp(InObstacles);
 }
 
+void UDreamCityTrafficComponent::SetClosedRoads(const UObject* Source, TArray<FDreamCityId> SubEdges)
+{
+	const TObjectKey<UObject> Key(Source);
+	const TArray<FDreamCityId>* Was = ClosedRoads.Find(Key);
+	if (SubEdges.IsEmpty() ? !Was : Was && *Was == SubEdges)
+	{
+		return;
+	}
+	if (SubEdges.IsEmpty())
+	{
+		ClosedRoads.Remove(Key);
+	}
+	else
+	{
+		ClosedRoads.Add(Key, MoveTemp(SubEdges));
+	}
+	// Told again, now.
+	bShutTold = false;
+	TendShut();
+}
+
+TArray<FDreamCityId> UDreamCityTrafficComponent::GetClosedRoads() const
+{
+	TArray<FDreamCityId> Out;
+	for (const TPair<TObjectKey<UObject>, TArray<FDreamCityId>>& Each : ClosedRoads)
+	{
+		for (const FDreamCityId& Road : Each.Value)
+		{
+			Out.AddUnique(Road);
+		}
+	}
+	return Out;
+}
+
 void UDreamCityTrafficComponent::GetMovers(TArray<FDreamCityMover>& Out) const
 {
 	using namespace DreamCityTrafficComponentPrivate;
@@ -2218,7 +2252,7 @@ void UDreamCityTrafficComponent::TendShut()
 {
 	const UWorld* World = GetWorld();
 	const UDreamCityData* Data = PreparedCity.Get();
-	const IDreamCityRegionState* State = World && bTrafficReachOnly ? DreamCity::Regions::StateOf(*World) : nullptr;
+	const IDreamCityRegionState* State = World && (bTrafficReachOnly || bRouteRoundBlockades) ? DreamCity::Regions::StateOf(*World) : nullptr;
 	const uint32 Version = State ? State->GetRegionsVersion() : 0;
 	if (!Sim || !Data || (bShutTold && State == ShutState && Version == ShutVersion))
 	{
@@ -2243,7 +2277,26 @@ void UDreamCityTrafficComponent::TendShut()
 			}
 		}
 	}
-	Sim->SetShut(MoveTemp(Shut));
+	// Closed to the vehicles' ways: the blockades', and each road closed, its lanes and the movements onto them.
+	TBitArray<> Closed = bRouteRoundBlockades ? Shut : TBitArray<>(false, Graph.GetTracks().Num());
+	if (!ClosedRoads.IsEmpty())
+	{
+		const TArray<FDreamCityId> Roads = GetClosedRoads();
+		const int32 Lanes = FMath::Min(Graph.NumLanes(), Data->Traffic.Lanes.Num());
+		for (int32 Lane = 0; Lane < Lanes; ++Lane)
+		{
+			if (Roads.Contains(Data->Traffic.Lanes[Lane].SubEdge))
+			{
+				Closed[Lane] = true;
+				for (const int32 Movement : Graph.PreviousOf(Lane))
+				{
+					Closed[Movement] = true;
+				}
+			}
+		}
+	}
+	Sim->SetClosed(MoveTemp(Closed));
+	Sim->SetShut(bTrafficReachOnly ? MoveTemp(Shut) : TBitArray<>());
 }
 
 void UDreamCityTrafficComponent::TendFades()
@@ -4000,7 +4053,7 @@ bool UDreamCityTrafficComponent::ParkVehicle(const int32 Number, const FVector W
 		if (Lane == INDEX_NONE || (Car.Kind != INDEX_NONE && !Car.bGone) || Car.bComing || Slides.Contains(Spot) || Distance > Least
 			|| !KindSizes.IsValidIndex(Vehicle->Kind) || KindSizes[Vehicle->Kind].X > Data->Traffic.Parking[Spot].Length
 			|| (Lane == Vehicle->Place.Track && SpotAlongs[Spot] - Vehicle->Place.Distance < Length + 1500.0)
-			|| (Lane != Vehicle->Place.Track && Sim->GetGraph().FindRoute(Vehicle->Place.Track, Lane).IsEmpty()))
+			|| (Lane != Vehicle->Place.Track && Sim->GetGraph().FindRoute(Vehicle->Place.Track, Lane, Sim->GetClosed()).IsEmpty()))
 		{
 			continue;
 		}
@@ -4265,7 +4318,7 @@ bool UDreamCityTrafficComponent::ChooseStoppingPlace(FDreamCityStopAtRule& Rule,
 			continue;
 		}
 		const double Far = FVector::Dist2D(Graph.PointAt(Track, Here), Point);
-		if (Far <= Least && (Track == Vehicle->Place.Track || !Graph.FindRoute(Vehicle->Place.Track, Track).IsEmpty()))
+		if (Far <= Least && (Track == Vehicle->Place.Track || !Graph.FindRoute(Vehicle->Place.Track, Track, Sim->GetClosed()).IsEmpty()))
 		{
 			Least = Far;
 			Rule.Track = Track;
@@ -4314,7 +4367,7 @@ FDreamCityAgentHandle UDreamCityTrafficComponent::AddUnseen(const int32 Kind, co
 		const double Away = FVector::Dist2D(Point, From);
 		const bool bSeen = DreamCity::Agents::IsSeen(Point, Length, Viewers, ViewDistance);
 		const bool bNear = !Viewers.IsEmpty() && DreamCity::Agents::NearestViewer(Point, Viewers) < MinSpawnDistance;
-		if (Away < Nearest || Away > Farthest || bSeen || bNear || (Toward != INDEX_NONE && Track != Toward && Graph.FindRoute(Track, Toward).IsEmpty()))
+		if (Away < Nearest || Away > Farthest || bSeen || bNear || (Toward != INDEX_NONE && Track != Toward && Graph.FindRoute(Track, Toward, Sim->GetClosed()).IsEmpty()))
 		{
 			continue;
 		}
