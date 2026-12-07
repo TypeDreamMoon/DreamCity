@@ -401,11 +401,19 @@ namespace DreamCity::Project
 	DREAMCITYCOMPILER_API void KeepAnchors(const FDreamCityCompiledCity& City, TConstArrayView<FDreamCityAnchor> Before, FDreamCityBuiltCity& Built);
 
 	/**
+	 * Draws anew to its Outline the lot of each anchor a reserve with one names, as the anchor binds to the lots the city cut,
+	 * and makes the lots beside them give way (DreamCity::Lots::GiveWay): before the anchors are bound for good, so that they
+	 * stand in the lots' frames as drawn. Returns the lot each such reserve drew, by the reserve's name.
+	 */
+	DREAMCITYCOMPILER_API TMap<FName, FDreamCityId> ShapeReserves(const FDreamCityCompiledCity& City, FDreamCityLayout& Layout, TArray<FDreamCityDiagnostic>& OutDiagnostics);
+
+	/**
 	 * Reserves for levels made by hand the lots of the anchors City's reserves name (City.md, Reserves): nothing grown on each,
 	 * its height the reserve's, and where its level instance stands, into Built's Reserves. One whose anchor is bound to no
-	 * lot, or to a landmark's, is said (DCT6104).
+	 * lot, or to a landmark's, is said (DCT6104); so is one ShapeReserves drew a lot for (Drawn) whose anchor is bound to
+	 * another.
 	 */
-	DREAMCITYCOMPILER_API void StageReserves(const FDreamCityCompiledCity& City, FDreamCityBuiltCity& Built);
+	DREAMCITYCOMPILER_API void StageReserves(const FDreamCityCompiledCity& City, FDreamCityBuiltCity& Built, const TMap<FName, FDreamCityId>& Drawn = TMap<FName, FDreamCityId>());
 
 	/**
 	 * Holds every lot City's sightlines cross below them, Margin under the line where it comes nearest the line's start

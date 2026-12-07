@@ -1956,13 +1956,14 @@ namespace DreamCity::Project
 
 		// The places the .dct names, each bound to a lot and held to where the bake before put it (City.md, Anchors); the lots
 		// it reserves for levels made by hand on them, and the lots its sightlines hold down -- before the lots' heights are
-		// shared between their walls and their buildings grow.
+		// shared between their walls and their buildings grow. A reserve drawn anew has its lot reshaped first.
+		const TMap<FName, FDreamCityId> ReservesDrawn = ShapeReserves(City, Out.Layout, Out.Diagnostics);
 		Out.Anchors = BindAnchors(City, Out.Layout, Out.Diagnostics);
 		if (!City.Definition.AnchorsBefore.IsEmpty())
 		{
 			KeepAnchors(City, City.Definition.AnchorsBefore, Out);
 		}
-		StageReserves(City, Out);
+		StageReserves(City, Out, ReservesDrawn);
 		HoldSightlines(City, Out);
 
 		if (!City.Definition.ClaimedPlaces.IsEmpty())

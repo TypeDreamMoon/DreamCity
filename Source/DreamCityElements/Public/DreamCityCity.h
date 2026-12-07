@@ -660,6 +660,12 @@ struct FDreamCityReserveDefinition
 	FVector Offset = FVector::ZeroVector;
 	double Yaw = 0;
 
+	/** The rectangle its lot is drawn anew to (Outline = rect(Size, Center)), cm, in the lot's frame as the city cut it: Size
+	 *  along the frame's X and into the lot, its middle at Center, its first edge the side nearest the front. A zero Size
+	 *  leaves the lot as cut. */
+	FVector2D OutlineSize = FVector2D::ZeroVector;
+	FVector2D OutlineCenter = FVector2D::ZeroVector;
+
 	FDreamCitySourcePosition Position;
 };
 

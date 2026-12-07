@@ -5724,7 +5724,7 @@ namespace DreamCity::Dct
 				return Word;
 			}
 
-			/** reserve Name { Anchor = A; Height; Level = "/Game/..."; Offset = (x, y, z); Facing; } */
+			/** reserve Name { Anchor = A; Height; Level = "/Game/..."; Offset; Facing; Outline = rect(Size, Center); } */
 			void CompileReserve(const FDctStatement& Block)
 			{
 				if (Block.Name.IsEmpty())
@@ -5734,7 +5734,7 @@ namespace DreamCity::Dct
 				FDreamCityReserveDefinition Reserve;
 				Reserve.Id = FName(Block.Name);
 				Reserve.Position = PositionOf(Block.Pos);
-				const TCHAR* const Usage = TEXT("a reserve names its Anchor, and takes Height, Level, Offset and Facing");
+				const TCHAR* const Usage = TEXT("a reserve names its Anchor, and takes Height, Level, Offset, Facing and Outline");
 				if (Block.Call != INDEX_NONE)
 				{
 					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("reserve %s takes its values in braces"), *Block.Name));
@@ -5780,6 +5780,39 @@ namespace DreamCity::Dct
 					else if (Name == TEXT("Facing"))
 					{
 						ReadFixed(ExprOf(Statement, TEXT("an angle")), EDim::Angle, TEXT("Facing"), Reserve.Yaw);
+					}
+					else if (Name == TEXT("Outline"))
+					{
+						const FAstCall* Rect = CallOf(Statement);
+						TArray<const FAstArg*> Bound;
+						if (!Rect || Rect->Name != TEXT("rect"))
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("a reserve's Outline is a rectangle in its lot's frame, as in Outline = rect(Size = (30m, 14m), Center = (0m, 7m))"));
+							continue;
+						}
+						if (!Bind(*Rect, { TEXT("Size"), TEXT("Center") }, Bound))
+						{
+							continue;
+						}
+						Bound.SetNumZeroed(2);
+						FVector2D Size = FVector2D::ZeroVector;
+						FVector Center = FVector::ZeroVector;
+						if (!Bound[0])
+						{
+							Error(Codes::MissingArgument, Rect->Pos, TEXT("rect() needs a Size, as in rect(Size = (30m, 14m))"));
+							continue;
+						}
+						if (!ReadPair(Bound[0], EDim::Length, TEXT("Size"), Size) || (Bound[1] && !ReadPoint(ArgExpr(*Bound[1], TEXT("Center")), TEXT("Center"), Center)))
+						{
+							continue;
+						}
+						if (Size.X <= 0 || Size.Y <= 0)
+						{
+							Error(Codes::BadShape, Bound[0]->Pos, TEXT("a rectangle's sides are longer than nothing"));
+							continue;
+						}
+						Reserve.OutlineSize = Size;
+						Reserve.OutlineCenter = FVector2D(Center);
 					}
 					else
 					{

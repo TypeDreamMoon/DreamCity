@@ -103,6 +103,76 @@ bool FDreamCityReserveTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityReserveOutlineTest, "DreamCity.Reserves.AReserveDrawnAnewTakesItsOutlineAndTheLotsBesideItGiveWay",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityReserveOutlineTest::RunTest(const FString& Parameters)
+{
+	// The lot as the city cuts it, and drawn anew to a rectangle larger than it, its front on the lot's.
+	const FDreamCityCompiledCity Cut = Compile(Reserved);
+	const FDreamCityCompiledCity Drawn = Compile(*FString(Reserved).Replace(TEXT("Facing = 90deg; }"), TEXT("Facing = 90deg; Outline = rect(Size = (30m, 14m), Center = (0m, 7m)); }")));
+	if (!TestFalse(TEXT("both compile"), Cut.HasErrors() || Drawn.HasErrors()))
+	{
+		for (const FDreamCityDiagnostic& Each : Drawn.Diagnostics)
+		{
+			AddInfo(Each.ToString());
+		}
+		return false;
+	}
+	const FDreamCityBuiltCity Before = DreamCity::Project::BuildCity(Cut);
+	const FDreamCityBuiltCity After = DreamCity::Project::BuildCity(Drawn);
+	if (!TestEqual(TEXT("one reserve"), After.Reserves.Num(), 1) || !TestEqual(TEXT("one reserve before"), Before.Reserves.Num(), 1))
+	{
+		return false;
+	}
+	const int32 Was = Before.Layout.FindLot(Before.Reserves[0].Lot);
+	const int32 Index = After.Layout.FindLot(After.Reserves[0].Lot);
+	if (!TestEqual(TEXT("the same lot"), After.Reserves[0].Lot, Before.Reserves[0].Lot) || !TestTrue(TEXT("made"), Was != INDEX_NONE && Index != INDEX_NONE))
+	{
+		return false;
+	}
+	const FDreamCityLot& Lot = After.Layout.Lots[Index];
+	const FTransform Frame = DreamCity::Anchors::LotFrame(Before.Layout.Lots[Was]);
+	const FVector2D Corners[] = { { -1500.0, 0.0 }, { 1500.0, 0.0 }, { 1500.0, 1400.0 }, { -1500.0, 1400.0 } };
+	bool bOutline = Lot.Polygon.Num() == 4;
+	for (int32 Corner = 0; bOutline && Corner < 4; ++Corner)
+	{
+		bOutline = FVector2D::Distance(Lot.Polygon[Corner], FVector2D(Frame.TransformPosition(FVector(Corners[Corner], 0.0)))) < 1.0;
+	}
+	TestTrue(TEXT("its lot the rectangle, its front first"), bOutline);
+	TestTrue(TEXT("its frame turned as before"), DreamCity::Anchors::LotFrame(Lot).GetRotation().Equals(Frame.GetRotation(), 1e-4));
+	TestTrue(TEXT("its level instance in its frame as drawn"),
+		After.Reserves[0].Transform.Equals(FTransform(FRotator(0.0, 90.0, 0.0), FVector(200.0, 300.0, 0.0)) * DreamCity::Anchors::LotFrame(Lot), 0.01));
+	TestTrue(TEXT("its anchor on it"), After.Anchors.Num() == 1 && After.Anchors[0].Lot == Lot.Id);
+
+	// No other lot keeps ground inside it; some gave way.
+	int32 Kept = 0;
+	for (double X = -1450.0; X <= 1450.0; X += 100.0)
+	{
+		for (double Y = 50.0; Y <= 1350.0; Y += 100.0)
+		{
+			const FVector2D Point(Frame.TransformPosition(FVector(X, Y, 0.0)));
+			for (const FDreamCityLot& Other : After.Layout.Lots)
+			{
+				Kept += Other.Id != Lot.Id && DreamCityReservedLotTests::Inside(Other.Polygon, Point) ? 1 : 0;
+			}
+		}
+	}
+	TestEqual(TEXT("no other lot inside it"), Kept, 0);
+	TestTrue(TEXT("the lots beside it changed"), After.Layout.Lots.Num() < Before.Layout.Lots.Num()
+		|| After.Layout.Lots.ContainsByPredicate([&Before](const FDreamCityLot& Each)
+		{
+			const int32 Then = Before.Layout.FindLot(Each.Id);
+			return Then != INDEX_NONE && Before.Layout.Lots[Then].Polygon != Each.Polygon;
+		}));
+
+	TestTrue(TEXT("an outline that is no rectangle"),
+		Compile(TEXT("    anchor A { At = (40m, 50m); }\n    reserve R { Anchor = A; Outline = circle(Radius = 5m); }\n")).HasErrors());
+	TestTrue(TEXT("a rectangle of no size"),
+		Compile(TEXT("    anchor A { At = (40m, 50m); }\n    reserve R { Anchor = A; Outline = rect(Size = (0m, 14m)); }\n")).HasErrors());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySightlineTest, "DreamCity.Sightlines.EveryLotALineOfSightCrossesIsHeldBelowItAndNoOtherIsTouched",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

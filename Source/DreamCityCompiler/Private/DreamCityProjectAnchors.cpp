@@ -4,6 +4,7 @@
 #include "DreamCityCity.h"
 #include "DreamCityDctCodes.h"
 #include "DreamCityLayout.h"
+#include "DreamCityLotReshape.h"
 #include "DreamCityProject.h"
 #include "Misc/PackageName.h"
 
@@ -347,7 +348,50 @@ namespace DreamCityProjectReservesPrivate
 
 namespace DreamCity::Project
 {
-	void StageReserves(const FDreamCityCompiledCity& City, FDreamCityBuiltCity& Built)
+	TMap<FName, FDreamCityId> ShapeReserves(const FDreamCityCompiledCity& City, FDreamCityLayout& Layout, TArray<FDreamCityDiagnostic>& OutDiagnostics)
+	{
+		const bool bAny = City.Definition.Reserves.ContainsByPredicate([](const FDreamCityReserveDefinition& Said) { return Said.OutlineSize.X > 0.0 && Said.OutlineSize.Y > 0.0; });
+		TMap<FName, FDreamCityId> Drawn;
+		if (!bAny)
+		{
+			return Drawn;
+		}
+		// The lots the anchors are bound to as the city cut them; what binding says is said when they are bound for good.
+		TArray<FDreamCityDiagnostic> Unheard;
+		const TArray<FDreamCityAnchor> Anchors = BindAnchors(City, Layout, Unheard);
+		TArray<int32> Reshaped;
+		for (const FDreamCityReserveDefinition& Said : City.Definition.Reserves)
+		{
+			const FDreamCityAnchor* Anchor = Said.OutlineSize.X > 0.0 && Said.OutlineSize.Y > 0.0 ? DreamCity::Anchors::Find(Anchors, Said.Anchor) : nullptr;
+			const int32 Index = Anchor ? Layout.FindLot(Anchor->Lot) : INDEX_NONE;
+			if (Index == INDEX_NONE || Reshaped.Contains(Index) || Layout.Lots[Index].Values.FindRef(DreamCity::LotValues::Landmark) == 1.0)
+			{
+				continue;
+			}
+			// Its front first, along the frame's X, nearest the street.
+			FDreamCityLot& Lot = Layout.Lots[Index];
+			const FTransform Frame = DreamCity::Anchors::LotFrame(Lot);
+			const FVector2D Half = Said.OutlineSize * 0.5;
+			TArray<FVector2D> Outline;
+			for (const FVector2D& Corner : { FVector2D(-Half.X, -Half.Y), FVector2D(Half.X, -Half.Y), FVector2D(Half.X, Half.Y), FVector2D(-Half.X, Half.Y) })
+			{
+				Outline.Add(FVector2D(Frame.TransformPosition(FVector(Said.OutlineCenter + Corner, 0.0))));
+			}
+			if (DreamCity::Lots::Reshape(Lot, Outline))
+			{
+				Reshaped.Add(Index);
+				Drawn.Add(Said.Id, Lot.Id);
+			}
+		}
+		// The lots beside them give way.
+		if (!Reshaped.IsEmpty())
+		{
+			DreamCity::Lots::GiveWay(Layout.Lots, Reshaped, OutDiagnostics);
+		}
+		return Drawn;
+	}
+
+	void StageReserves(const FDreamCityCompiledCity& City, FDreamCityBuiltCity& Built, const TMap<FName, FDreamCityId>& Drawn)
 	{
 		using namespace DreamCityProjectAnchorsPrivate;
 
@@ -360,6 +404,15 @@ namespace DreamCity::Project
 				Say(Built.Diagnostics, EDreamCityDiagnosticSeverity::Error, DreamCity::DctCodes::ReserveUnbound, City.File, Said.Position,
 					FString::Printf(TEXT("reserve %s reserves no lot: anchor %s is bound %s"), *Said.Id.ToString(), *Said.Anchor.ToString(),
 						Index == INDEX_NONE ? TEXT("to none") : TEXT("to a landmark's, which stands as the city places it")));
+				continue;
+			}
+			// Drawn anew, its anchor on the lot drawn: a point the outline leaves out binds it to another.
+			const FDreamCityId* DrawnLot = Drawn.Find(Said.Id);
+			if (DrawnLot && *DrawnLot != Anchor->Lot)
+			{
+				Say(Built.Diagnostics, EDreamCityDiagnosticSeverity::Error, DreamCity::DctCodes::ReserveUnbound, City.File, Said.Position,
+					FString::Printf(TEXT("reserve %s draws lot %s anew, but anchor %s is bound to %s now: its point lies outside the Outline"), *Said.Id.ToString(),
+						*DrawnLot->ToString(), *Said.Anchor.ToString(), *Anchor->Lot.ToString()));
 				continue;
 			}
 			// Nothing grows on it; as tall as what stands there, to the lots beside it and the far view.

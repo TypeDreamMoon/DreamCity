@@ -195,8 +195,16 @@ reserve RIN_APARTMENT {
     Level  = "/Game/Ring/Levels/LI_RinApartment";
     Offset = (0m, 0m, 0m);                    // where the level instance stands in the lot's frame
     Facing = 0deg;
+    Outline = rect(Size = (30m, 14m), Center = (-10m, 7m));   // optional: the lot drawn anew to this
 }
 ```
+
+- `Outline` draws the lot anew to a rectangle in its frame as the city cut it -- `Size` along the frame's X and into the
+  lot, its middle at `Center`, its side nearest the street its first edge -- for a building larger than the lot it is
+  bound to (`DreamCity::Project::ShapeReserves`). It keeps its identity; the lots beside it give way as to one reshaped by
+  hand (`DreamCity::Lots::GiveWay`, `DCT6006`), and the anchors are bound after, in its frame as drawn. An anchor said
+  `At` must lie inside it, or it binds to another lot, said (`DCT6104`). Lay it inside the block: nothing keeps it off a
+  street.
 
 - Its lot grows nothing (`lot.staged` is 1) and is `Height` tall to the lots beside it, their shared walls, the far view and
   the sightlines: as tall as the building in the level. It keeps its ground, its roads and its door numbers.
