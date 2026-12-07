@@ -150,6 +150,65 @@ namespace DreamCityShotTourPrivate
 	{
 		return FMath::Max(1.0, Box.GetSize().X / 450.0);
 	}
+
+	/** The round the city is in, 1 to 4 (4 the final one), its look with it; any other left as it is. */
+	void SetRound(UWorld& World, const int32 Round)
+	{
+		if (Round < 1 || Round > 4)
+		{
+			return;
+		}
+		if (UDreamCityRoundSubsystem* Rounds = World.GetSubsystem<UDreamCityRoundSubsystem>())
+		{
+			Rounds->SetRound(static_cast<EDreamCityRound>(Round - 1));
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: round %d"), Round);
+		}
+	}
+
+	/** Story gates opened by their anchors, <anchor>[,<anchor>...]. */
+	void OpenGates(UWorld& World, const FString& Text)
+	{
+		TArray<FString> Names;
+		Text.ParseIntoArray(Names, TEXT(","));
+		for (const FString& Name : Names)
+		{
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: gate %s opened, %d doors"), *Name, UDreamCityStoryLibrary::SetGateOpen(&World, FName(*Name), true));
+		}
+	}
+
+	/** Story pieces knocked, <anchor>:<tag>@VX,VY,VZ[;...], the velocity in cm/s, each kept over rounds as a story keeps it. */
+	void KnockPieces(UWorld& World, const FString& Text)
+	{
+		TArray<FString> Entries;
+		Text.ParseIntoArray(Entries, TEXT(";"));
+		UDreamCityInteractionSubsystem* Interaction = World.GetSubsystem<UDreamCityInteractionSubsystem>();
+		const UDreamCityQuerySubsystem* Query = World.GetSubsystem<UDreamCityQuerySubsystem>();
+		for (const FString& Entry : Entries)
+		{
+			FString Which;
+			FString Where;
+			FString Anchor;
+			FString Tag;
+			TArray<FString> Numbers;
+			const UDreamCityData* City = nullptr;
+			if (!Interaction || !Query || !Entry.Split(TEXT("@"), &Which, &Where) || !Which.Split(TEXT(":"), &Anchor, &Tag) || Where.ParseIntoArray(Numbers, TEXT(",")) < 3
+				|| !Query->FindAnchor(FName(*Anchor), &City) || !City)
+			{
+				UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: nothing to knock for %s"), *Entry);
+				continue;
+			}
+			const FDreamCityId Piece = DreamCity::Story::FindPiece(*City, FName(*Anchor), FName(*Tag));
+			const FVector Velocity(FCString::Atod(*Numbers[0]), FCString::Atod(*Numbers[1]), FCString::Atod(*Numbers[2]));
+			// Kept first, as a game keeps a story's piece it changes for good: else the city, changing as many pieces as it keeps in
+			// a minute or so, puts it back before the picture.
+			if (Piece.IsValid())
+			{
+				Interaction->SetPieceKept(*City, Piece, true);
+			}
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s knocked at %s: %s"), *Piece.ToString(), *Velocity.ToString(),
+				Piece.IsValid() && Interaction->Knock(*City, Piece, Velocity) ? TEXT("done") : TEXT("not done"));
+		}
+	}
 }
 
 bool UDreamCityShotTour::ShouldCreateSubsystem(UObject* Outer) const
@@ -321,6 +380,18 @@ void UDreamCityShotTour::OnWorldBeginPlay(UWorld& InWorld)
 			else if (Words[Word].StartsWith(TEXT("at=")))
 			{
 				Shot.At = FCString::Atod(*Words[Word].Mid(3));
+			}
+			else if (Words[Word].StartsWith(TEXT("round=")))
+			{
+				Shot.Round = FCString::Atoi(*Words[Word].Mid(6));
+			}
+			else if (Words[Word].StartsWith(TEXT("gates=")))
+			{
+				Shot.Gates = Words[Word].Mid(6);
+			}
+			else if (Words[Word].StartsWith(TEXT("knock=")))
+			{
+				Shot.Knock = Words[Word].Mid(6);
 			}
 		}
 	}
@@ -611,54 +682,23 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 		}
 	}
 
-	// The round the city is in, 1 to 4 (4 the final one), its look with it: -DreamCityShotRound=<n>.
+	// The round the city is in, 1 to 4 (4 the final one): -DreamCityShotRound=<n>; story gates opened by their anchors:
+	// -DreamCityShotGates=<anchor>[,<anchor>...]; story pieces knocked: -DreamCityShotKnock=<anchor>:<tag>@VX,VY,VZ[;...], the
+	// velocity in cm/s. A shot's own round=, gates= and knock= do the same as the tour comes to it.
 	int32 RoundSet = 0;
-	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotRound="), RoundSet) && RoundSet >= 1 && RoundSet <= 4)
+	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotRound="), RoundSet))
 	{
-		if (UDreamCityRoundSubsystem* Rounds = World.GetSubsystem<UDreamCityRoundSubsystem>())
-		{
-			Rounds->SetRound(static_cast<EDreamCityRound>(RoundSet - 1));
-			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: round %d"), RoundSet);
-		}
+		DreamCityShotTourPrivate::SetRound(World, RoundSet);
 	}
-	// Story gates opened by their anchors: -DreamCityShotGates=<anchor>[,<anchor>...].
 	FString GatesText;
 	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotGates="), GatesText, /*bShouldStopOnSeparator*/ false))
 	{
-		TArray<FString> Names;
-		GatesText.ParseIntoArray(Names, TEXT(","));
-		for (const FString& Name : Names)
-		{
-			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: gate %s opened, %d doors"), *Name, UDreamCityStoryLibrary::SetGateOpen(&World, FName(*Name), true));
-		}
+		DreamCityShotTourPrivate::OpenGates(World, GatesText);
 	}
-	// Story pieces knocked: -DreamCityShotKnock=<anchor>:<tag>@VX,VY,VZ[;...], the velocity in cm/s.
 	FString KnockText;
 	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotKnock="), KnockText, /*bShouldStopOnSeparator*/ false))
 	{
-		TArray<FString> Entries;
-		KnockText.ParseIntoArray(Entries, TEXT(";"));
-		UDreamCityInteractionSubsystem* Interaction = World.GetSubsystem<UDreamCityInteractionSubsystem>();
-		const UDreamCityQuerySubsystem* Query = World.GetSubsystem<UDreamCityQuerySubsystem>();
-		for (const FString& Entry : Entries)
-		{
-			FString Which;
-			FString Where;
-			FString Anchor;
-			FString Tag;
-			TArray<FString> Numbers;
-			const UDreamCityData* City = nullptr;
-			if (!Interaction || !Query || !Entry.Split(TEXT("@"), &Which, &Where) || !Which.Split(TEXT(":"), &Anchor, &Tag) || Where.ParseIntoArray(Numbers, TEXT(",")) < 3
-				|| !Query->FindAnchor(FName(*Anchor), &City) || !City)
-			{
-				UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: nothing to knock for %s"), *Entry);
-				continue;
-			}
-			const FDreamCityId Piece = DreamCity::Story::FindPiece(*City, FName(*Anchor), FName(*Tag));
-			const FVector Velocity(FCString::Atod(*Numbers[0]), FCString::Atod(*Numbers[1]), FCString::Atod(*Numbers[2]));
-			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s knocked at %s: %s"), *Piece.ToString(), *Velocity.ToString(),
-				Piece.IsValid() && Interaction->Knock(*City, Piece, Velocity) ? TEXT("done") : TEXT("not done"));
-		}
+		DreamCityShotTourPrivate::KnockPieces(World, KnockText);
 	}
 
 	// The meshes the tour stands in the world: -DreamCityShotSpawn=<mesh>[|<material>,...]@X,Y,Z,Yaw[,ScaleX,ScaleY,ScaleZ];...
@@ -925,6 +965,18 @@ void UDreamCityShotTour::Place(const FShot& Shot)
 		{
 			Agents->HoldHourOfDay(Shot.Hour.GetValue());
 			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s with the clock held at %.2f h"), *Shot.Name, Shot.Hour.GetValue());
+		}
+	}
+	if (UWorld* World = Camera->GetWorld())
+	{
+		DreamCityShotTourPrivate::SetRound(*World, Shot.Round);
+		if (!Shot.Gates.IsEmpty())
+		{
+			DreamCityShotTourPrivate::OpenGates(*World, Shot.Gates);
+		}
+		if (!Shot.Knock.IsEmpty())
+		{
+			DreamCityShotTourPrivate::KnockPieces(*World, Shot.Knock);
 		}
 	}
 	Waited = 0.0;
