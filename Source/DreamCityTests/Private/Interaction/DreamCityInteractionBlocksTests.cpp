@@ -17,6 +17,7 @@
 #include "DreamCityInteraction.h"
 #include "DreamCityInteractionFixture.h"
 #include "DreamCityInteractionSubsystem.h"
+#include "DreamCityRoadNetwork.h"
 #include "Engine/World.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Misc/AutomationTest.h"
@@ -189,7 +190,7 @@ bool FDreamCityBlocksQueryTest::RunTest(const FString& Parameters)
 
 	// Found again by its print: by identity; with another, the same where it is; not where too far, too unlike or of another
 	// region.
-	FDreamCityBlockPrint Print = DreamCity::Blocks::PrintOf(Data->Blocks[1]);
+	FDreamCityBlockPrint Print = DreamCity::Blocks::PrintOf(*Data, Data->Blocks[1]);
 	bool bById = false;
 	TestTrue(TEXT("by its identity"), DreamCity::Blocks::Follow(*Data, Print, &bById) == &Data->Blocks[1] && bById);
 	Print.Id = FDreamCityId(EDreamCityIdKind::Face, 0xDEAD);
@@ -209,6 +210,57 @@ bool FDreamCityBlocksQueryTest::RunTest(const FString& Parameters)
 	// Baked anew, its index made again.
 	Data->Blocks[1].Id = FDreamCityId(EDreamCityIdKind::Face, 0xB10C3);
 	TestEqual(TEXT("asked again, the block as it is now"), DreamCity::Blocks::BlockAt(*Data, FVector2D(500, 500)), Data->Blocks[1].Id);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBlocksCornersTest, "DreamCity.Interact.Blocks.OfTwoBlocksByTheSameRoadsThePrintFindsTheOneOfItsCorners",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBlocksCornersTest::RunTest(const FString& Parameters)
+{
+	// Two blocks 2 m apart round by the same roads, as large, of the same region: P turning from road 1 to road 2 at node 1, Q
+	// from road 3 to road 4 at node 4.
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	FDreamCityNetwork& Network = Data->Network;
+	Network.Nodes.SetNum(6);
+	const auto AddSubEdge = [&Network](const uint64 Parent, const int32 Start, const int32 End)
+	{
+		FDreamCitySubEdge& SubEdge = Network.SubEdges.AddDefaulted_GetRef();
+		SubEdge.Parent = FDreamCityId(EDreamCityIdKind::Edge, Parent);
+		SubEdge.StartNode = Start;
+		SubEdge.EndNode = End;
+		SubEdge.StartParam = 0.0;
+		SubEdge.EndParam = 1.0;
+		return Network.SubEdges.Num() - 1;
+	};
+	const FName Region(TEXT("Inner"));
+	FDreamCityBlock P = MakeBlock(0xC0A1, { FVector2D(0, 0), FVector2D(2000, 0), FVector2D(2000, 2000), FVector2D(0, 2000) }, Region, { 9 });
+	FDreamCityBlock Q = MakeBlock(0xC0A2, { FVector2D(200, 0), FVector2D(2200, 0), FVector2D(2200, 2000), FVector2D(200, 2000) }, Region, { 9 });
+	for (const TPair<int32, int32>& Roads : { TPair<int32, int32>(1, 2), TPair<int32, int32>(3, 4) })
+	{
+		FDreamCityBlock& Block = Roads.Key == 1 ? P : Q;
+		const int32 First = Roads.Key == 1 ? 0 : 3;
+		for (const int32 SubEdge : { AddSubEdge(Roads.Key, First, First + 1), AddSubEdge(Roads.Value, First + 1, First + 2) })
+		{
+			FDreamCityBlockSide& Side = Block.Sides.AddDefaulted_GetRef();
+			Side.SubEdge = SubEdge;
+			Side.bRight = true;
+		}
+	}
+	Data->Blocks = { P, Q };
+
+	const FDreamCityBlockPrint OfP = DreamCity::Blocks::PrintOf(*Data, Data->Blocks[0]);
+	const FDreamCityBlockPrint OfQ = DreamCity::Blocks::PrintOf(*Data, Data->Blocks[1]);
+	TestTrue(TEXT("a corner each, not the same"), OfP.Corners.Num() == 1 && OfQ.Corners.Num() == 1 && OfP.Corners[0] != OfQ.Corners[0]);
+
+	// Baked anew, P's print set where Q's middle is: P by its corner, though Q is nearer; with no corners, Q.
+	FDreamCityBlockPrint Print = OfP;
+	Print.Id = FDreamCityId(EDreamCityIdKind::Face, 0xDEAD);
+	Print.Centroid = Data->Blocks[1].Centroid;
+	TestTrue(TEXT("P, by its corner"), DreamCity::Blocks::Follow(*Data, Print) == &Data->Blocks[0]);
+	Print.Corners.Reset();
+	TestTrue(TEXT("with none kept, the nearer"), DreamCity::Blocks::Follow(*Data, Print) == &Data->Blocks[1]);
 	return true;
 }
 

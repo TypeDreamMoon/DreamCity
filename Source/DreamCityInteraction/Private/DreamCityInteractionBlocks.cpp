@@ -203,7 +203,7 @@ FDreamCityBlockSnapshot UDreamCityInteractionSubsystem::CaptureBlocks(const UDre
 	{
 		for (const FDreamCityBlock& Block : City.Blocks)
 		{
-			Snapshot.Prints.Add(DreamCity::Blocks::PrintOf(Block));
+			Snapshot.Prints.Add(DreamCity::Blocks::PrintOf(City, Block));
 			Wanted.Add(Block.Id);
 		}
 	}
@@ -219,7 +219,7 @@ FDreamCityBlockSnapshot UDreamCityInteractionSubsystem::CaptureBlocks(const UDre
 			}
 			if (const FDreamCityBlock* Block = DreamCity::Blocks::FindBlock(City, Id))
 			{
-				Snapshot.Prints.Add(DreamCity::Blocks::PrintOf(*Block));
+				Snapshot.Prints.Add(DreamCity::Blocks::PrintOf(City, *Block));
 			}
 			else
 			{

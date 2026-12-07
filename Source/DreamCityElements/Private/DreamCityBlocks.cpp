@@ -435,68 +435,18 @@ namespace DreamCity
 		}
 		TArray<TArray<FDreamCityId>> Corners;
 		Corners.SetNum(Blocks.Num());
-		// Where along each parent edge meeting there each node lies, the least where a closed road meets itself.
-		TArray<TMap<FDreamCityId, double>> Along;
-		const auto AlongOf = [&Network, &Along]() -> const TArray<TMap<FDreamCityId, double>>&
-		{
-			if (Along.IsEmpty() && !Network.Nodes.IsEmpty())
-			{
-				Along.SetNum(Network.Nodes.Num());
-				for (const FDreamCitySubEdge& SubEdge : Network.SubEdges)
-				{
-					for (const TPair<int32, double> End : { TPair<int32, double>(SubEdge.StartNode, SubEdge.StartParam), TPair<int32, double>(SubEdge.EndNode, SubEdge.EndParam) })
-					{
-						if (Along.IsValidIndex(End.Key))
-						{
-							double& Param = Along[End.Key].FindOrAdd(SubEdge.Parent, End.Value);
-							Param = FMath::Min(Param, End.Value);
-						}
-					}
-				}
-			}
-			return Along;
-		};
+		TOptional<FDreamCityBlockCorners> CornersOf;
 		for (int32 Index = 0; Index < Blocks.Num(); ++Index)
 		{
 			if (Groups.FindChecked(DreamCityIds::Face(Blocks[Index].Parents, INDEX_NONE, false).Id).Num() < 2)
 			{
 				continue;
 			}
-			TMap<int32, TArray<FDreamCityId>> ParentsAt;
-			for (const FDreamCityBlockSide& Side : Blocks[Index].Sides)
+			if (!CornersOf)
 			{
-				const FDreamCitySubEdge& SubEdge = Network.SubEdges[Side.SubEdge];
-				for (const int32 Node : { SubEdge.StartNode, SubEdge.EndNode })
-				{
-					if (Network.Nodes.IsValidIndex(Node))
-					{
-						ParentsAt.FindOrAdd(Node).AddUnique(SubEdge.Parent);
-					}
-				}
+				CornersOf.Emplace(Network);
 			}
-			// A corner is its own parent edges meeting there, and how many nodes where they all meet come before it along the
-			// smallest of them: a road from beyond ending at the corner, which renames the junction, leaves the block's name.
-			for (TPair<int32, TArray<FDreamCityId>>& At : ParentsAt)
-			{
-				if (At.Value.Num() < 2)
-				{
-					continue;
-				}
-				At.Value.Sort();
-				const TArray<TMap<FDreamCityId, double>>& Params = AlongOf();
-				const double* Here = Params[At.Key].Find(At.Value[0]);
-				int32 Before = 0;
-				for (int32 Node = 0; Here && Node < Params.Num(); ++Node)
-				{
-					const double* There = Node == At.Key ? nullptr : Params[Node].Find(At.Value[0]);
-					if (There && *There < *Here && !At.Value.ContainsByPredicate([&Params, Node](const FDreamCityId& Parent) { return !Params[Node].Contains(Parent); }))
-					{
-						++Before;
-					}
-				}
-				Corners[Index].AddUnique(DreamCityIds::JunctionNode(At.Value, Before, false).Id);
-			}
-			Corners[Index].Sort();
+			Corners[Index] = CornersOf->Of(Blocks[Index]);
 		}
 		TMap<FDreamCityId, TArray<int32>> Ties;
 		for (int32 Index = 0; Index < Blocks.Num(); ++Index)
@@ -576,4 +526,66 @@ namespace DreamCity
 		Result.Blocks = MoveTemp(Blocks);
 		return Result;
 	}
+}
+
+FDreamCityBlockCorners::FDreamCityBlockCorners(const FDreamCityNetwork& InNetwork)
+	: Network(InNetwork)
+{
+	Along.SetNum(Network.Nodes.Num());
+	for (const FDreamCitySubEdge& SubEdge : Network.SubEdges)
+	{
+		for (const TPair<int32, double> End : { TPair<int32, double>(SubEdge.StartNode, SubEdge.StartParam), TPair<int32, double>(SubEdge.EndNode, SubEdge.EndParam) })
+		{
+			if (Along.IsValidIndex(End.Key))
+			{
+				double& Param = Along[End.Key].FindOrAdd(SubEdge.Parent, End.Value);
+				Param = FMath::Min(Param, End.Value);
+				NodesAlong.FindOrAdd(SubEdge.Parent).AddUnique(End.Key);
+			}
+		}
+	}
+}
+
+TArray<FDreamCityId> FDreamCityBlockCorners::Of(const FDreamCityBlock& Block) const
+{
+	TArray<FDreamCityId> Out;
+	TMap<int32, TArray<FDreamCityId>> ParentsAt;
+	for (const FDreamCityBlockSide& Side : Block.Sides)
+	{
+		if (!Network.SubEdges.IsValidIndex(Side.SubEdge))
+		{
+			continue;
+		}
+		const FDreamCitySubEdge& SubEdge = Network.SubEdges[Side.SubEdge];
+		for (const int32 Node : { SubEdge.StartNode, SubEdge.EndNode })
+		{
+			if (Along.IsValidIndex(Node))
+			{
+				ParentsAt.FindOrAdd(Node).AddUnique(SubEdge.Parent);
+			}
+		}
+	}
+	for (TPair<int32, TArray<FDreamCityId>>& At : ParentsAt)
+	{
+		if (At.Value.Num() < 2)
+		{
+			continue;
+		}
+		At.Value.Sort();
+		const double* Here = Along[At.Key].Find(At.Value[0]);
+		const TArray<int32>* Nodes = Here ? NodesAlong.Find(At.Value[0]) : nullptr;
+		int32 Before = 0;
+		for (int32 Each = 0; Nodes && Each < Nodes->Num(); ++Each)
+		{
+			const int32 Node = (*Nodes)[Each];
+			const double* There = Node == At.Key ? nullptr : Along[Node].Find(At.Value[0]);
+			if (There && *There < *Here && !At.Value.ContainsByPredicate([this, Node](const FDreamCityId& Parent) { return !Along[Node].Contains(Parent); }))
+			{
+				++Before;
+			}
+		}
+		Out.AddUnique(DreamCityIds::JunctionNode(At.Value, Before, false).Id);
+	}
+	Out.Sort();
+	return Out;
 }

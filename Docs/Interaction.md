@@ -345,12 +345,14 @@ changed.
 A snapshot (`FDreamCityBlockSnapshot`) keeps what a save keeps of each piece that stands other than baked -- knocked over,
 broken, bent, moved, a door open, a game's flags; one going where it is now, one carried put down where it is, taken from
 whoever carries it as the snapshot is taken back (`OnCarryLost`) -- and of each block its print: where its middle is, how
-large it is, its region and the roads round it. What an owner hid or drew another in place of is the owner's, and a door's
-lock a game's to set as it goes: neither is taken, put back or reset. What was flung from a piece broken is not kept: a
-piece broken is taken back broken, nothing flung. A snapshot is kept in memory; every field is a save's, should a game write it.
+large it is, its region, the roads round it and its corners -- where its boundary turns from one of them to another. What an
+owner hid or drew another in place of is the owner's, and a door's lock a game's to set as it goes: neither is taken, put
+back or reset. What was flung from a piece broken is not kept: a piece broken is taken back broken, nothing flung. A snapshot
+is kept in memory; every field is a save's, should a game write it.
 
 Baked anew, a block whose identity is no more is found again by its print (`DreamCity::Blocks::Follow`): the block of its
-region whose middle is within 8 m and whose area is from half to twice, sharing the most of its roads, then the nearest; a
+region whose middle is within 8 m and whose area is from half to twice, sharing the most of its roads, then of its corners,
+then the nearest; a
 piece whose identity is no more, by its kit's slot within a metre of where it was baked, in its block. A block not found is
 left as the city has it, its pieces lost. `RestoreBlocks` gives back what it did block by block
 (`FDreamCityBlockRestoreReport`) and says it in a line (`DCI1025`), a warning where a block or a piece was not found.
