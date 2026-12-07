@@ -285,7 +285,8 @@ region Restricted  { Outline = polygon((400m, 900m), (700m, 900m), (700m, 1200m)
   is closed and hidden while it is open (`UDreamCityBlockadePropsSubsystem`): as the world's region state says and tells, as
   the world begins, and again the frame after a new round puts every piece back. They are hidden as the world's interaction
   hides a piece (`HidePiece`, owner `DreamCity.Blockades`), in every cell drawn of them; what it hid alone is put back, as it
-  was baked, and a piece another has hidden is left to it.
+  was baked, and a piece another has hidden is left to it. So a barrier knocked over, then hidden as its blockade opens,
+  stands again where it was baked as the blockade closes.
 - A blockade's pieces collide with nothing. In a game, the city actor's `Blockades` (`UDreamCityBlockadeComponent`) keeps a
   box at each blockade the world's region state keeps closed (`DreamCity::Regions::IsBlockadeClosed`), made again as the
   regions open and shut: 1 m along its way, as wide as it, from its `MinZ` to its `MaxZ` (`DreamCity::Blockades::BoxOf`);
