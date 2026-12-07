@@ -696,6 +696,8 @@ namespace DreamCity
 				Walk.Points = { Out.WalkNodes[Left], (Crossing.Left[0] + Crossing.Left.Last()) * 0.5, (Crossing.Right[0] + Crossing.Right.Last()) * 0.5, Out.WalkNodes[Right] };
 			}
 		}
+		// The ways on through roads with no sidewalk of their own already walked, by the walk nodes they join, the smaller first.
+		TSet<FIntPoint> Onward;
 		for (int32 NodeIndex = 0; NodeIndex < NumNodes && NodeIndex < Streets.Junctions.Num(); ++NodeIndex)
 		{
 			const FDreamCityJunction& Junction = Streets.Junctions[NodeIndex];
@@ -705,19 +707,69 @@ namespace DreamCity
 				continue;
 			}
 			const FDreamCityNode& Node = Network.Nodes[NodeIndex];
-			// A leg's side, as seen leaving the node, is its road's own side at its start, and the other side at its end.
-			const auto SideNode = [&](const int32 Leg, const bool bRight)
+			// A leg's side, as seen leaving the node, is its road's own side at its start, and the other side at its end. A road with
+			// no surface of its own -- the few metres between a wall's faces at a gate, all taken in by the junctions of the streets
+			// along the wall either side -- has no sidewalk: the side is the one of the road beyond it, on through each node it only
+			// passes through, two roads there and nothing else of the streets. Whether it went on so, in bOnward.
+			const auto SideNode = [&](const int32 Leg, const bool bRight, bool* bOnward = nullptr)
 			{
-				const FDreamCityNodeLink& Link = Node.Links[(*LegLinks)[Leg]];
-				return Link.bLeaves ? WalkNode[KeyOf(Link.SubEdge, 0, bRight ? 1 : 0)] : WalkNode[KeyOf(Link.SubEdge, 1, bRight ? 0 : 1)];
+				const FDreamCityNodeLink& First = Node.Links[(*LegLinks)[Leg]];
+				int32 SubEdge = First.SubEdge;
+				bool bLeaves = First.bLeaves;
+				int32 From = NodeIndex;
+				for (int32 Hop = 0; Hop < 8; ++Hop)
+				{
+					const int32 Walk = bLeaves ? WalkNode[KeyOf(SubEdge, 0, bRight ? 1 : 0)] : WalkNode[KeyOf(SubEdge, 1, bRight ? 0 : 1)];
+					if (Walk != INDEX_NONE || !Streets.Roads.IsValidIndex(SubEdge) || Streets.Roads[SubEdge].Carriageway.Left.Num() >= 2)
+					{
+						if (bOnward)
+						{
+							*bOnward = Hop > 0;
+						}
+						return Walk;
+					}
+					const FDreamCitySubEdge& Sub = Network.SubEdges[SubEdge];
+					const int32 Far = bLeaves ? Sub.EndNode : Sub.StartNode;
+					if (Far == From || !Streets.LegLinks.IsValidIndex(Far) || Streets.LegLinks[Far].Num() != 2)
+					{
+						return int32(INDEX_NONE);
+					}
+					int32 Next = INDEX_NONE;
+					for (const int32 Link : Streets.LegLinks[Far])
+					{
+						if (Network.Nodes[Far].Links[Link].SubEdge != SubEdge)
+						{
+							Next = Link;
+						}
+					}
+					if (Next == INDEX_NONE)
+					{
+						return int32(INDEX_NONE);
+					}
+					SubEdge = Network.Nodes[Far].Links[Next].SubEdge;
+					bLeaves = Network.Nodes[Far].Links[Next].bLeaves;
+					From = Far;
+				}
+				return int32(INDEX_NONE);
 			};
 			const auto Corner = [&](const int32 LegA, const int32 LegB, const FVector* Via)
 			{
-				const int32 Start = SideNode(LegA, true);
-				const int32 End = SideNode(LegB, false);
+				bool bOnwardA = false;
+				bool bOnwardB = false;
+				const int32 Start = SideNode(LegA, true, &bOnwardA);
+				const int32 End = SideNode(LegB, false, &bOnwardB);
 				if (Start == INDEX_NONE || End == INDEX_NONE || Start == End)
 				{
 					return;
+				}
+				// A way on through a road with no sidewalk is found from the nodes at both its ends: walked once.
+				if ((bOnwardA || bOnwardB) && Onward.Contains(FIntPoint(FMath::Min(Start, End), FMath::Max(Start, End))))
+				{
+					return;
+				}
+				if (bOnwardA || bOnwardB)
+				{
+					Onward.Add(FIntPoint(FMath::Min(Start, End), FMath::Max(Start, End)));
 				}
 				const FDreamCityId& EdgeA = Network.SubEdges[Node.Links[(*LegLinks)[LegA]].SubEdge].Id;
 				const FDreamCityId& EdgeB = Network.SubEdges[Node.Links[(*LegLinks)[LegB]].SubEdge].Id;

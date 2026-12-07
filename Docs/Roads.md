@@ -523,7 +523,10 @@ game may run its own on it instead. Traffic keeps to the side the city's `Drive`
 - **Walkways** (`FDreamCityWalkway`, between `WalkNodes`): along the middle of each sidewalk, round each junction's
   corner from the end of one sidewalk to the next, and over each crossing from kerb to kerb, each as wide as what it
   walks on. Where a node has no corner to go round -- a road carrying straight on, a dead end -- the sidewalks join
-  across. A raised road without sidewalks has none. A way for people on foot alone is walked along its middle, as wide
+  across. A road with no surface of its own between two such nodes -- the few metres between a wall's faces at a gate,
+  all taken in by the junctions of the streets along the wall either side -- has no sidewalk to join: the sidewalks join
+  across it, on through to the road beyond, once (`DreamCity.Agents.Graph.SidewalksGoOnThroughAGateTheJunctionsBesideItTakeIn`).
+  A raised road without sidewalks has none. A way for people on foot alone is walked along its middle, as wide
   as it is -- one the junctions at its ends cover from end to end, a short landing a stair's top takes in, along its
   line all the same -- and where an end of it meets no other road, a landing (a `Corner` walkway) steps across from it onto the
   nearest sidewalk, or the middle of another way on foot, within `LandingReach` (3 m) and `LandingHeight` (1.5 m) above or
