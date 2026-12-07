@@ -499,6 +499,13 @@ bool UDreamCityFarComponent::IsCellHidden(const FIntPoint& Cell) const
 	return bHiding && At.X >= 0 && At.Y >= 0 && At.X < GridSize.X && At.Y < GridSize.Y && Hidden[At.Y * GridSize.X + At.X] != 0;
 }
 
+EDreamCityRound UDreamCityFarComponent::RoundNow() const
+{
+	const UWorld* World = GetWorld();
+	const UDreamCityShownSubsystem* Shown = World ? World->GetSubsystem<UDreamCityShownSubsystem>() : nullptr;
+	return Shown ? Shown->GetRound() : EDreamCityRound::R1;
+}
+
 int32 UDreamCityFarComponent::WantedQuality() const
 {
 	return DreamCity::Far::QualityOf(DreamCityFarComponentPrivate::CVarQuality.GetValueOnGameThread(), GetDefault<UDreamCityFarSettings>()->DefaultQuality,
@@ -665,6 +672,7 @@ void UDreamCityFarComponent::Start()
 	}
 	BuiltFor = City;
 	BuiltRevision = City->Revision;
+	BuiltRound = RoundNow();
 	BuildBegan = FPlatformTime::Seconds();
 	// Grown at run time, its cells the size its grower grows them; else baked, the size the cell bake made them.
 	const UDreamCityRuntimeComponent* Grows = CityActor->FindComponentByClass<UDreamCityRuntimeComponent>();
@@ -688,17 +696,27 @@ void UDreamCityFarComponent::Start()
 	{
 		Landmarks = DreamCity::Far::LandmarkLotsOf(*City);
 		const double Size = CellSize;
-		PendingResident = Async(EAsyncExecution::ThreadPool, [City, Size]() { return DreamCity::Far::ResidentOf(*City, Size); });
+		const EDreamCityRound Round = BuiltRound;
+		PendingResident = Async(EAsyncExecution::ThreadPool, [City, Size, Round]() { return DreamCity::Far::ResidentOf(*City, Size, DreamCity::Far::LandmarkHeight, Round); });
 	}
 	if (!City->FarMasses.IsEmpty())
 	{
+		// Those standing in the round alone, where any stand in some rounds alone.
+		const bool bByRound = DreamCity::Far::AnyByRound(City->FarMasses);
 		if (City->FarMassCellSize > 0.0 && City->FarMassCellSize == CellSize && LotCells.IsEmpty())
 		{
-			Build(*City, City->FarMasses, CellSize);
+			if (bByRound)
+			{
+				Build(*City, DreamCity::Far::MassesIn(City->FarMasses, BuiltRound), CellSize);
+			}
+			else
+			{
+				Build(*City, City->FarMasses, CellSize);
+			}
 			return;
 		}
 		// Kept, but never baked into cells of its size: their cells as a bake of that size would make them.
-		TArray<FDreamCityFarMass> Celled = City->FarMasses;
+		TArray<FDreamCityFarMass> Celled = bByRound ? DreamCity::Far::MassesIn(City->FarMasses, BuiltRound) : City->FarMasses;
 		DreamCity::Far::SetCells(Celled, CellSize);
 		DreamCity::Far::SetLotCells(Celled, LotCells);
 		Build(*City, Celled, CellSize);
@@ -1302,7 +1320,9 @@ void UDreamCityFarComponent::TickComponent(const float DeltaTime, const ELevelTi
 	// made again.
 	const UDreamCityRuntimeComponent* Grows = CityActor ? CityActor->FindComponentByClass<UDreamCityRuntimeComponent>() : nullptr;
 	const bool bRecut = BuiltFor.IsValid() && (Grows != Grower.Get() || (Grows && Grows->CellSize != CellSize));
-	if ((bWanted && (City != BuiltFor.Get() || (City && City->Revision != BuiltRevision) || bRecut)) || (!bDrawn && BuiltFor.IsValid()))
+	// The game's round changed: what stands in it alone drawn, the cells drawn as they are.
+	const bool bRound = BuiltFor.IsValid() && RoundNow() != BuiltRound;
+	if ((bWanted && (City != BuiltFor.Get() || (City && City->Revision != BuiltRevision) || bRecut || bRound)) || (!bDrawn && BuiltFor.IsValid()))
 	{
 		// Its city baked again at the same cells' size: the cells drawn as they are, whoever told of them first.
 		Rebuild(bWanted && City && City == BuiltFor.Get() && !bRecut);
@@ -1314,7 +1334,7 @@ void UDreamCityFarComponent::TickComponent(const float DeltaTime, const ELevelTi
 		if (const UDreamCityData* For = BuiltFor.Get())
 		{
 			BuildBegan = FPlatformTime::Seconds();
-			TArray<FDreamCityFarMass> Celled = Worked;
+			TArray<FDreamCityFarMass> Celled = DreamCity::Far::MassesIn(Worked, BuiltRound);
 			DreamCity::Far::SetLotCells(Celled, LotCells);
 			Build(*For, Celled, CellSize);
 		}

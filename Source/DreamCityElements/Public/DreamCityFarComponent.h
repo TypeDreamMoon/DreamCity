@@ -192,6 +192,9 @@ public:
 	/** The masses it draws now. */
 	TConstArrayView<FDreamCityFarMass> GetMasses() const { return Masses; }
 
+	/** The game's round it was built for (UDreamCityShownSubsystem::GetRound; Far.md, Rounds): the round changed, made again. */
+	EDreamCityRound GetBuiltRound() const { return BuiltRound; }
+
 	/** What it draws as it is (DreamCityFarResident.h): its landmarks' lots, which have no boxes; how many of their pieces it
 	 *  draws and in how many groups; in how many cells it draws its raised lines, and how many triangles. */
 	TConstArrayView<FDreamCityId> GetLandmarks() const { return Landmarks; }
@@ -347,6 +350,9 @@ private:
 	FIntPoint LightCellOf(const DreamCity::Far::FFarLight& Light) const;
 	/** Its city's revision as it was built: baked again since, made again. */
 	int32 BuiltRevision = INDEX_NONE;
+	EDreamCityRound BuiltRound = EDreamCityRound::R1;
+	/** The game's round now in its world: the first where none says. */
+	EDreamCityRound RoundNow() const;
 	TFuture<TArray<FDreamCityFarMass>> Pending;
 	TArray<FDreamCityFarMass> Masses;
 	double CellSize = DreamCity::Far::BakedCellSize;
