@@ -1830,6 +1830,32 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 							*Shots[Current].Name, Moved, Number, *Sim->GetGraph().PointAt(Vehicle->Place.Track, Vehicle->Place.Distance).ToCompactString(), Vehicle->Speed * 0.036,
 							Vehicle->HasWay() ? TEXT("on") : TEXT("off"), int32(Vehicle->PullStage), It->HasCall(Number), Vehicle->Leaves(),
 							FVector::Dist(Sim->GetGraph().PointAt(Vehicle->Place.Track, Vehicle->Place.Distance), Camera->GetActorLocation()) / 100.0);
+						// Slow or standing: what it is held by -- the one ahead on its track or the next, its light, its turn at its line.
+						if (Vehicle->Speed < 100.0)
+						{
+							const FDreamCityLaneGraph& Graph = Sim->GetGraph();
+							const FDreamCityTrack& On = Graph.GetTrack(Vehicle->Place.Track);
+							const FDreamCityVehicle* Ahead = nullptr;
+							double Gap = TNumericLimits<double>::Max();
+							const int32 Next = Vehicle->NextMovement;
+							Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Each)
+							{
+								const double Back = Each.Place.Distance - Sim->GetKinds()[Each.Kind].Length;
+								const double Between = Each.Place.Track == Vehicle->Place.Track && Each.Place.Distance > Vehicle->Place.Distance ? Back - Vehicle->Place.Distance
+									: Each.Place.Track == Next && Next != INDEX_NONE ? On.Length - Vehicle->Place.Distance + Back : TNumericLimits<double>::Max();
+								if (&Each != Vehicle && Between < Gap)
+								{
+									Gap = Between;
+									Ahead = &Each;
+								}
+							});
+							const EDreamCitySignal Light = Next != INDEX_NONE ? Sim->SignalOf(Next) : EDreamCitySignal::None;
+							UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d vehicle #%d held: %s %d at %.0f of %.0f, next %d light %d, at its line %d, waiting %.1f s, yield %d; ahead %s"),
+								*Shots[Current].Name, Moved, Number, On.IsLane() ? TEXT("lane") : TEXT("movement"), Vehicle->Place.Track, Vehicle->Place.Distance, On.Length,
+								Next, int32(Light), Vehicle->bStoppedAtLine, Vehicle->WaitingSince >= 0.0 ? Sim->GetTime() - Vehicle->WaitingSince : -1.0, int32(Vehicle->Yield),
+								Ahead ? *FString::Printf(TEXT("#%u %.0f cm on, %.0f km/h, stage %d, standing %.0f s, way %d"), Ahead->Number, Gap, Ahead->Speed * 0.036,
+									int32(Ahead->PullStage), Ahead->Standing, Ahead->HasWay()) : TEXT("none"));
+						}
 					}
 				}
 				if (!bThere)
