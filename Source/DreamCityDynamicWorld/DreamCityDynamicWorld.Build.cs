@@ -26,6 +26,7 @@ public class DreamCityDynamicWorld : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"DreamCityElements",
+			"GameplayTags",
 		});
 
 		bool bWithDynamicWorld = HasDynamicWorld(Target, EngineDirectory);
