@@ -365,6 +365,28 @@ default): vehicles come only on the lanes the players can drive to without cross
 only where none could drive anyway; one left there out of sight is taken away (`FDreamCityVehicleSim::SetShut`, `MayBeOn`).
 A vehicle comes on no shut lane; one on it already drives on.
 
+## Roads closed
+
+What is closed to the traffic the vehicles find their way round: with `bRouteRoundBlockades` (the default), the lanes a
+closed blockade crosses, as the regions change; and the roads a game closes, by who closes them,
+`SetClosedRoads(Source, SubEdges)` -- each road by its sub-edge (`FDreamCityLane::SubEdge`), its lanes both ways and the
+movements onto them; every source's together, until each says again, an empty list clearing its; kept as the traffic is
+made again.
+
+- No way is found into what is closed (`FDreamCityLaneGraph::FindRoute`, its `Closed`), but off the track it starts on.
+- A track whose every way on is closed is closed with them, back as far as that holds: nothing leads a vehicle into a
+  corner it can only drive out of through what is closed.
+- As what is closed changes, each vehicle whose way left goes into it finds another; one that can get there no more goes
+  nowhere in particular -- its goal cleared, as when a goal is given that cannot be reached, for whoever sent it to send
+  it again. One going nowhere in particular turns at the junction ahead onto none closed where it has another way, chosen
+  again where it was to; where every way is closed it goes on as ever.
+- A vehicle on a closed track already drives off it as ever; no new vehicle comes on one.
+- What is chosen by whether a vehicle can drive there -- a spot to park, a place to pull over, where one made out of sight
+  to drive somewhere comes on -- is chosen by the ways open.
+
+The crowd's people keep to the walk edges what is shut leaves open as before (Crowd.md, Where people come): their routes
+are found again as the ways shut change.
+
 ## Drawing
 
 Each kind is drawn with instances of its mesh, one instance a vehicle for as long as it lives; one whose vehicle went is
@@ -664,4 +686,3 @@ patrol's beat), and a dark red line along the way ahead of each with the way as 
 
 - Riders are not drawn aboard a bus or tram.
 - A vehicle's reversing lamps are not lit: the traffic never reverses.
-- No vehicle finds its way round a closed blockade: it drives on through, as it would anyway; only none comes past it.
