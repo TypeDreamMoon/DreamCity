@@ -110,6 +110,10 @@ namespace DreamCity::DctCodes
 	inline const TCHAR* const SightlineCapped = TEXT("DCT6111");
 	/** A sightline from or to an anchor bound to no lot (error). */
 	inline const TCHAR* const SightlineUnbound = TEXT("DCT6112");
+	/** A variant whose anchor is bound to no lot, or to one nothing grows on (error). */
+	inline const TCHAR* const VariantUnbound = TEXT("DCT6113");
+	/** A variant whose Grammar or Overlay the city has not, or is grown with a kit other than its lot's grammar's (error). */
+	inline const TCHAR* const VariantGrammar = TEXT("DCT6114");
 	/** A road or a junction a city's edits name twice: the first edit of it is kept (warning). What applying the edits says --
 	 *  DCT5210 to DCT5212 -- the build says (DreamCityRoadEdits.h). */
 	inline const TCHAR* const EditTwice = TEXT("DCT5213");

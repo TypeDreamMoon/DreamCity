@@ -136,7 +136,7 @@ void ADreamCityCellActor::PostRegisterAllComponents()
 		{
 			if (Each.Component)
 			{
-				DreamCity::ApplyShown(*Each.Component, Each.Shown);
+				DreamCity::ApplyShown(*Each.Component, Each.Shown, Each.Rounds);
 			}
 		}
 	}

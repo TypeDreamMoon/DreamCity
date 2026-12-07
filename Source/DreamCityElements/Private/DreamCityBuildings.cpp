@@ -193,7 +193,7 @@ FDreamCitySurfaceMesh& FDreamCityBuildingTarget::SurfaceFor(const FString& Mater
 }
 
 FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh, const TConstArrayView<FString> Materials, const bool bDecal, const EDreamCityShown Shown,
-	const EDreamCityCollision Collision, const float CullDistance)
+	const EDreamCityCollision Collision, const float CullDistance, const uint8 Rounds)
 {
 	// A group is a mesh made of given materials, drawn as a decal or not, by day, by night or always, colliding as its slots
 	// say where they say, drawn near alone or at any distance: the key holds them all, a character no path has between them. A
@@ -213,6 +213,7 @@ FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh,
 	{
 		Key += DreamCity::ShownKey(Shown);
 	}
+	Key += DreamCity::Rounds::Key(Rounds);
 	if (Collision != EDreamCityCollision::Unsaid)
 	{
 		Key += Collision == EDreamCityCollision::Own ? TEXT("|own") : Collision == EDreamCityCollision::Merged ? TEXT("|merged")
@@ -230,6 +231,7 @@ FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh,
 		Added.Materials = TArray<FString>(Materials.GetData(), Materials.Num());
 		Added.bDecal = bDecal;
 		Added.Shown = Shown;
+		Added.Rounds = DreamCity::Rounds::Normal(Rounds);
 		Added.Collision = Collision;
 		Added.CullDistance = CullDistance;
 		if (const int32* Expected = ExpectedPieces.Find(Key))
@@ -245,7 +247,7 @@ FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh,
 
 void FDreamCityBuildingTarget::AddPiece(const FDreamCityPlacedPiece& Piece, const FDreamCityId& Lot)
 {
-	FDreamCityInstanceGroup& Group = GroupFor(Piece.Mesh, Piece.Materials, Piece.bDecal, Piece.Shown, Piece.Collision, Piece.CullDistance);
+	FDreamCityInstanceGroup& Group = GroupFor(Piece.Mesh, Piece.Materials, Piece.bDecal, Piece.Shown, Piece.Collision, Piece.CullDistance, Piece.Rounds);
 	Group.Transforms.Add(Piece.Transform);
 	Group.Instances.Add(Piece.Instance);
 	Group.Lots.Add(Lot);
@@ -299,7 +301,7 @@ void FDreamCityBuildingTarget::Append(const TConstArrayView<FDreamCitySurfaceMes
 	}
 	for (const FDreamCityInstanceGroup& Part : OtherGroups)
 	{
-		FDreamCityInstanceGroup& Group = GroupFor(Part.Mesh, Part.Materials, Part.bDecal, Part.Shown, Part.Collision, Part.CullDistance);
+		FDreamCityInstanceGroup& Group = GroupFor(Part.Mesh, Part.Materials, Part.bDecal, Part.Shown, Part.Collision, Part.CullDistance, Part.Rounds);
 		const int32 Before = Group.Transforms.Num();
 		Group.Transforms.Append(Part.Transforms);
 		Group.Instances.Append(Part.Instances);
@@ -437,6 +439,7 @@ namespace DreamCity
 				const int32 SlotOf = Kit && !Instance.Slot.IsNone() ? Kit->FindSlot(Instance.Slot) : INDEX_NONE;
 				Piece.bDecal = SlotOf != INDEX_NONE && Kit->Slots[SlotOf].bDecal;
 				Piece.Shown = Instance.Shown;
+				Piece.Rounds = Instance.Rounds;
 				Piece.Collision = SlotOf != INDEX_NONE ? Kit->Slots[SlotOf].Collision : EDreamCityCollision::Unsaid;
 				if (Deform && !Piece.Mesh.IsEmpty())
 				{
@@ -1018,7 +1021,7 @@ namespace DreamCity
 			return Building;
 		}
 		const FDreamCityKit* Kit = Expansion.FindKit(Grammar->Kit);
-		FDreamCityGrammarOutput Expanded = Grammar::Expand(Lot, *Grammar, Kit ? *Kit : NoKit);
+		FDreamCityGrammarOutput Expanded = Grammar::ExpandLot(Lot, *Grammar, Kit ? *Kit : NoKit, [&Expansion](const FName Name) { return Expansion.FindGrammar(Name); });
 		// Its shop's hours on its front's windows, as the bake gave them.
 		const uint32 ShopHours = Expansion.HoursOf(Lot.Id);
 		DreamCity::Life::StampHours(Expanded.Instances, ShopHours, Lot.Id);

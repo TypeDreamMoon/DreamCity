@@ -231,6 +231,29 @@ two ends and the landmarks' is held `Margin` below it where it runs lowest over 
 each time the city is laid out, before the lots' shared walls are found and their buildings grow. What it held is said, an
 info (`DCT6111`): how many lots, and the most any was cut by. One from or to an anchor bound to no lot is an error (`DCT6112`).
 
+## Variants
+
+A lot that shows something else in some of a game's rounds -- a cafe boarded up, then a vacant lot behind a hoarding -- is
+named by a variant: the lot an anchor is bound to, the rounds, and a grammar laid in place of its own in them, an overlay
+laid over what stands there in them, or both. Every round is grown from one bake; the game's round says which pieces are
+drawn (`Runtime.md`, Rounds).
+
+```
+variant CAFE_SHUTTERED { Anchor = CAFE; Rounds = R2; Overlay = XinduShuttered; }
+variant CAFE_EMPTY     { Anchor = CAFE; Rounds = (R3, RF); Grammar = XinduVacant; }
+```
+
+- `Rounds` names rounds of `R1`, `R2`, `R3` and `RF`, the last the final round (`EDreamCityRound`).
+- `Grammar` is grown on the lot as its own is, and what it lays is drawn in `Rounds`; what the lot's own grammar lays is
+  drawn in the rest, each piece within the rounds its own `Rounds` gives it (`Grammar.md`, Terminals) -- one left with none
+  is not laid. `Overlay` is grown on the lot too, and what it lays is drawn over what stands there in `Rounds`.
+- Only pieces are taken from them: the lot's footprint, rooms, ways, points and far mass are its own grammar's. Both are
+  grown with the lot's grammar's kit, and must be of it, under identities of their own, so that no piece of theirs takes
+  the name of one of the lot's (`DreamCity::Grammar::ExpandLot`): a city grown at run time grows them as the bake did.
+- A lot has one variant's `Grammar` and one's `Overlay`: a second of either takes its place.
+- One whose anchor is bound to no lot, or to one nothing grows on -- a reserve's -- is an error (`DCT6113`); so is one that
+  lays a grammar the city has not, or one of another kit than its lot's (`DCT6114`).
+
 ## Regions
 
 A region is blocks a game opens to the player together -- a story's first districts, then the next -- and keeps shut until

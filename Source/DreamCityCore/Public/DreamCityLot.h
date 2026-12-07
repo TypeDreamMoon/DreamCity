@@ -146,6 +146,20 @@ struct DREAMCITYCORE_API FDreamCityLot
 	UPROPERTY()
 	FName Grammar;
 
+	/** The grammar a .dct's variant lays on it in some rounds in place of its own (variant <Name> { Grammar }; City.md,
+	 *  Variants), and those rounds, a bit each (DreamCity::Rounds). None for none. */
+	UPROPERTY()
+	FName VariantGrammar;
+	UPROPERTY()
+	uint8 VariantRounds = 0;
+
+	/** The grammar a .dct's variant lays over what stands on it in some rounds (variant <Name> { Overlay }), and those
+	 *  rounds. None for none. */
+	UPROPERTY()
+	FName OverlayGrammar;
+	UPROPERTY()
+	uint8 OverlayRounds = 0;
+
 	/** The yard grammar the ground round its building is dressed with (DreamCityYards.h), as chosen by zoning: a zone's over
 	 *  it, else its district's; a landmark's own. None leaves that ground as it is. */
 	UPROPERTY()

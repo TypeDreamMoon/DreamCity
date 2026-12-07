@@ -4645,6 +4645,7 @@ namespace DreamCityGrammarVMPrivate
 					Instance.Asset = Own ? Own->Mesh : Member ? Member->Mesh : Terminal.Asset;
 					Instance.Transform = PieceTransform;
 					Instance.Shown = Member && Member->Shown != EDreamCityShown::Always ? Member->Shown : Terminal.Shown;
+					Instance.Rounds = Terminal.Rounds;
 					Instance.Rule = RuleName;
 					Instance.Material = Terminal.Material;
 					Instance.Materials = MaterialsOf(Own, Terminal.Material);
@@ -4881,6 +4882,55 @@ namespace DreamCity::Grammar
 			Output.Polygons.RemoveAll([&Over](const FDreamCityGrammarPolygon& Polygon) { return Polygon.Points.ContainsByPredicate(Over); });
 			Output.Points.RemoveAll([Top](const FDreamCityGrammarPoint& Point) { return Point.Transform.GetLocation().Z >= Top - 1.0; });
 			Output.RoofLines.RemoveAll([&Over](const FDreamCityGrammarRoofLine& Line) { return Over(Line.A) || Over(Line.B); });
+		}
+		return Output;
+	}
+
+	FDreamCityGrammarOutput ExpandLot(const FDreamCityLot& Lot, const FDreamCityGrammarIR& Grammar, const FDreamCityKit& Kit,
+		const TFunctionRef<const FDreamCityGrammarIR*(FName)> FindGrammar, const FDreamCityExpandOptions& Options)
+	{
+		FDreamCityGrammarOutput Output = Expand(Lot, Grammar, Kit, Options);
+		const FDreamCityGrammarIR* Variant = Lot.VariantGrammar.IsNone() || (Lot.VariantRounds & DreamCity::Rounds::All) == 0 ? nullptr : FindGrammar(Lot.VariantGrammar);
+		const FDreamCityGrammarIR* Overlay = Lot.OverlayGrammar.IsNone() || (Lot.OverlayRounds & DreamCity::Rounds::All) == 0 ? nullptr : FindGrammar(Lot.OverlayGrammar);
+		if (!Variant && !Overlay)
+		{
+			return Output;
+		}
+		// Its own pieces in the rounds the variant leaves it; one shown in none of them is not laid.
+		if (Variant)
+		{
+			for (FDreamCityGrammarInstance& Instance : Output.Instances)
+			{
+				Instance.Rounds = DreamCity::Rounds::Within(Instance.Rounds, Lot.VariantRounds, false);
+			}
+			Output.Instances.RemoveAll([](const FDreamCityGrammarInstance& Instance) { return Instance.Rounds == DreamCity::Rounds::Never; });
+		}
+		// What the variant and the overlay lay, each grown on the lot as its own grammar is but under an identity of its own, so
+		// that no piece of theirs takes the name of one of the lot's.
+		const auto Lay = [&Lot, &Kit, &Options, &Output](const FDreamCityGrammarIR& Laid, const TCHAR* const As, const uint8 Rounds)
+		{
+			FDreamCityLot Under = Lot;
+			Under.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lot, Lot.Id).Text(As).Build();
+			Under.VariantGrammar = NAME_None;
+			Under.OverlayGrammar = NAME_None;
+			FDreamCityGrammarOutput Grown = Expand(Under, Laid, Kit, Options);
+			for (FDreamCityGrammarInstance& Instance : Grown.Instances)
+			{
+				Instance.Rounds = DreamCity::Rounds::Within(Instance.Rounds, Rounds, true);
+				if (Instance.Rounds != DreamCity::Rounds::Never)
+				{
+					Output.Instances.Add(MoveTemp(Instance));
+				}
+			}
+			Output.Diagnostics.Append(MoveTemp(Grown.Diagnostics));
+		};
+		if (Variant)
+		{
+			Lay(*Variant, TEXT("variant"), Lot.VariantRounds);
+		}
+		if (Overlay)
+		{
+			Lay(*Overlay, TEXT("overlay"), Lot.OverlayRounds);
 		}
 		return Output;
 	}

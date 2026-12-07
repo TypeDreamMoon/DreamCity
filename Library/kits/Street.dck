@@ -79,6 +79,10 @@ kit "@dreamcity/kits/Street"
     AdCylinder { Mesh = "/DreamCity/Kits/Street/SM_AdCylinder"; Size = (160cm, 160cm, 400cm); Pivot = (80cm, 80cm, 0); Up = Y; Material = Paint; Tags = "column"; }
     HoloBase   { Mesh = "/DreamCity/Kits/Street/SM_HoloBase";   Size = (120cm, 120cm, 31cm);  Pivot = (60cm, 60cm, 0); Up = Y; Material = Paint; }
     Hologram   { Mesh = "/DreamCity/Kits/Street/SM_Hologram";   Size = (240cm, 240cm, 400cm); Pivot = (120cm, 120cm, 0); Up = Y; }
+    // A news kiosk for a square, its counter on its front, and the same kiosk wrecked, as big: a round's pieces (Rounds) show
+    // one or the other.
+    Kiosk         { Mesh = "/DreamCity/Kits/Street/SM_Kiosk";         Size = (240cm, 160cm, 260cm); Pivot = (120cm, 80cm, 0); Up = Y; Material = Paint; Tags = "kiosk"; }
+    KioskWrecked  { Mesh = "/DreamCity/Kits/Street/SM_Kiosk_Wrecked"; Size = (240cm, 160cm, 260cm); Pivot = (120cm, 80cm, 0); Up = Y; Material = Paint; Tags = "kiosk"; }
 
     // A guard rail along a kerb: its span, 1 m along Y, and the post at either end of one; a litter bin; and litter scattered
     // over a metre of the ground.

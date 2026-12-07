@@ -669,6 +669,25 @@ struct FDreamCityReserveDefinition
 	FDreamCitySourcePosition Position;
 };
 
+/** What a lot shows in some rounds alone (variant <Name> { ... }; City.md, Variants), as the .dct says it: a grammar laid in
+ *  place of its own in Rounds, an overlay laid over what stands there in them, or both. */
+struct FDreamCityVariantDefinition
+{
+	FName Id;
+
+	/** The anchor whose lot it is. */
+	FName Anchor;
+
+	/** A bit for each round (DreamCity::Rounds). */
+	uint8 Rounds = 0;
+
+	/** The grammar laid in place of the lot's own, and the one laid over it; None for none. */
+	FName Grammar;
+	FName Overlay;
+
+	FDreamCitySourcePosition Position;
+};
+
 /** A line of sight a .dct keeps clear (sightline <Name> { ... }; City.md, Sightlines): from one anchor to Down below another,
  *  Width wide, every lot it crosses held Margin below it. */
 struct FDreamCitySightlineDefinition
@@ -892,6 +911,9 @@ struct FDreamCityDefinition
 	/** The lots it reserves for levels made by hand, and the lines of sight it keeps clear. */
 	TArray<FDreamCityReserveDefinition> Reserves;
 	TArray<FDreamCitySightlineDefinition> Sightlines;
+
+	/** What some of its lots show in some rounds alone. */
+	TArray<FDreamCityVariantDefinition> Variants;
 
 	/** In declaration order: the first region whose Where holds at a block's middle, or whose Outline it lies in, takes it. */
 	TArray<FDreamCityRegionDefinition> Regions;

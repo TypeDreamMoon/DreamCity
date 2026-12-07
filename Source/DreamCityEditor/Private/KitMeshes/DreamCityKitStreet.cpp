@@ -414,6 +414,61 @@ namespace DreamCity::KitMeshes
 			Drum(B, 80, 80, 80, 355, 400, 24, ESurface::Paint);
 		}
 
+		/**
+		 * A news kiosk for a square, 240 cm wide, 160 cm deep and 2.6 m high, its counter on its front (-Y): a dark body to 1 m
+		 * with a lit poster across its front, a wooden counter over it, glass sides and a back between two posts, a roof
+		 * 12 cm thick at 2.36 m with its sign lit along its front edge, and a name board standing on it.
+		 */
+		void Kiosk(FPieceBuilder& B)
+		{
+			B.Box(FVector(10, 20, 0), FVector(230, 160, 100), ESurface::Paint, 0);
+			B.Box(FVector(20, 19.5, 15), FVector(220, 20, 90), ESurface::Lightbox, 0);
+			B.Box(FVector(0, 0, 100), FVector(240, 40, 106), ESurface::Wood, 0);
+			for (const double X0 : { 10.0, 224.0 })
+			{
+				B.Box(FVector(X0, 20, 106), FVector(X0 + 6, 26, 236), ESurface::Paint, 0);
+			}
+			B.Box(FVector(10, 150, 106), FVector(230, 160, 236), ESurface::Paint, 0);
+			B.Box(FVector(10, 26, 106), FVector(12, 150, 236), ESurface::Pane, 0);
+			B.Box(FVector(228, 26, 106), FVector(230, 150, 236), ESurface::Pane, 0);
+			B.Box(FVector(0, 1, 236), FVector(240, 160, 248), ESurface::Paint, 0);
+			B.Box(FVector(4, 0, 237), FVector(236, 1, 247), ESurface::Lightbox, 0);
+			B.Box(FVector(60, 74, 248), FVector(180, 86, 260), ESurface::Paint, 0);
+		}
+
+		/** A slab of Thickness standing straight up over the quad Corners, bottom first, in order round it: a roof fallen askew. */
+		void Askew(FPieceBuilder& B, const FVector (&Corners)[4], const double Thickness, const ESurface Surface)
+		{
+			const FVector Up(0, 0, Thickness);
+			const FVector Middle = (Corners[0] + Corners[1] + Corners[2] + Corners[3]) / 4.0 + Up / 2.0;
+			const FVector Top[] = { Corners[0] + Up, Corners[1] + Up, Corners[2] + Up, Corners[3] + Up };
+			const FVector Facing = FVector::CrossProduct(Corners[1] - Corners[0], Corners[2] - Corners[0]).GetSafeNormal();
+			const FVector Lifted = Facing.Z >= 0.0 ? Facing : -Facing;
+			B.Polygon(Top, Lifted, Surface);
+			B.Polygon(Corners, -Lifted, Surface);
+			for (int32 Side = 0; Side < 4; ++Side)
+			{
+				const int32 Next = (Side + 1) % 4;
+				const FVector Edge[] = { Corners[Side], Corners[Next], Top[Next], Top[Side] };
+				const FVector Mid = (Corners[Side] + Corners[Next]) / 2.0 + Up / 2.0;
+				B.Polygon(Edge, (Mid - Middle).GetSafeNormal2D(), Surface);
+			}
+		}
+
+		/** The kiosk wrecked: its front stove in and its counter half gone, its glass out, a post snapped, its roof fallen onto
+		 *  the stump from 2.6 m at one end to 1.7 m at the other, and its sign on the ground before it. As big as the kiosk. */
+		void KioskWrecked(FPieceBuilder& B)
+		{
+			B.Box(FVector(10, 40, 0), FVector(230, 160, 100), ESurface::Paint, 0);
+			B.Box(FVector(0, 0, 100), FVector(120, 40, 106), ESurface::Wood, 0);
+			B.Box(FVector(10, 20, 106), FVector(16, 26, 248), ESurface::Paint, 0);
+			B.Box(FVector(224, 20, 106), FVector(230, 26, 160), ESurface::Paint, 0);
+			B.Box(FVector(10, 150, 106), FVector(230, 160, 236), ESurface::Paint, 0);
+			const FVector Roof[] = { FVector(0, 1, 248), FVector(240, 1, 160), FVector(240, 160, 160), FVector(0, 160, 248) };
+			Askew(B, Roof, 12.0, ESurface::Paint);
+			B.Box(FVector(30, 2, 0), FVector(240, 14, 10), ESurface::Lightbox, 0);
+		}
+
 		/** A hologram's projector on the ground, 120 cm across and 31 cm high: a dark drum, a satin rim, and its lens, a pale disc
 		 *  70 cm across standing a centimetre proud of the top. */
 		void HoloBase(FPieceBuilder& B)
@@ -847,6 +902,8 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("BusShelter_Glass4"), FVector(150, 400, 260), FVector(75, 200, 0), &StreetMeshes::BusShelterGlass4),
 			StreetPiece(TEXT("AdColumn"), FVector(120, 120, 300), FVector(60, 60, 0), &StreetMeshes::AdColumn),
 			StreetPiece(TEXT("AdCylinder"), FVector(160, 160, 400), FVector(80, 80, 0), &StreetMeshes::AdCylinder),
+			StreetPiece(TEXT("Kiosk"), FVector(240, 160, 260), FVector(120, 80, 0), &StreetMeshes::Kiosk),
+			StreetPiece(TEXT("Kiosk_Wrecked"), FVector(240, 160, 260), FVector(120, 80, 0), &StreetMeshes::KioskWrecked),
 			StreetPiece(TEXT("HoloBase"), FVector(120, 120, 31), FVector(60, 60, 0), &StreetMeshes::HoloBase),
 			LightPiece(TEXT("Hologram"), FVector(240, 240, 400), FVector(120, 120, 0), &StreetMeshes::Hologram),
 			StreetPiece(TEXT("Rail"), FVector(10, 100, 90), FVector(5, 0, 0), &StreetMeshes::Rail),

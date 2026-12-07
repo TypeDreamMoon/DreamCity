@@ -295,6 +295,11 @@ struct DREAMCITYELEMENTS_API FDreamCityInstanceGroup
 	UPROPERTY()
 	EDreamCityShown Shown = EDreamCityShown::Always;
 
+	/** The rounds its pieces are drawn in, a bit each (DreamCity::Rounds): none, every round; switched as the game's round
+	 *  changes (UDreamCityShownSubsystem::SetRound). */
+	UPROPERTY()
+	uint8 Rounds = 0;
+
 	/** How its pieces collide where their slots say (FDreamCityKitSlot::Collision): pieces of the same mesh whose slots say
 	 *  otherwise are gathered apart. Unsaid, as where they stand says (DreamCity::Collision::ModeOf). */
 	UPROPERTY()
@@ -1267,7 +1272,7 @@ namespace DreamCity
 
 	/** An instanced mesh of pieces drawn by day alone or by night alone: switched with its world's night
 	 *  (UDreamCityShownSubsystem) from now on, as it is now, and kept out of HLODs, which cannot switch. Always: nothing. */
-	DREAMCITYELEMENTS_API void ApplyShown(UPrimitiveComponent& Component, EDreamCityShown Shown);
+	DREAMCITYELEMENTS_API void ApplyShown(UPrimitiveComponent& Component, EDreamCityShown Shown, uint8 Rounds = 0);
 
 	/**
 	 * The layout's ground and streets as triangles: each block's land a little below the streets, its back alleys

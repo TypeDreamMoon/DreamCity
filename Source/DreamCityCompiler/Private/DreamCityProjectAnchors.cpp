@@ -3,6 +3,7 @@
 #include "DreamCityAnchors.h"
 #include "DreamCityCity.h"
 #include "DreamCityDctCodes.h"
+#include "DreamCityKit.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLotReshape.h"
 #include "DreamCityProject.h"
@@ -427,6 +428,54 @@ namespace DreamCity::Project
 			Reserve.Level = FSoftObjectPath(Said.Level.IsEmpty() || Said.Level.Contains(TEXT(".")) ? Said.Level : Said.Level + TEXT(".") + FPackageName::GetShortName(Said.Level));
 			Reserve.Height = Said.Height;
 			Reserve.Transform = FTransform(FRotator(0.0, Said.Yaw, 0.0), Said.Offset) * DreamCity::Anchors::LotFrame(Lot);
+		}
+	}
+
+	void StageVariants(const FDreamCityCompiledCity& City, FDreamCityBuiltCity& Built)
+	{
+		using namespace DreamCityProjectAnchorsPrivate;
+
+		for (const FDreamCityVariantDefinition& Said : City.Definition.Variants)
+		{
+			const FDreamCityAnchor* Anchor = DreamCity::Anchors::Find(Built.Anchors, Said.Anchor);
+			const int32 Index = Anchor ? Built.Layout.FindLot(Anchor->Lot) : INDEX_NONE;
+			const FDreamCityGrammarIR* Own = Index == INDEX_NONE ? nullptr : City.Grammars.Find(Built.Layout.Lots[Index].Grammar);
+			if (!Own)
+			{
+				Say(Built.Diagnostics, EDreamCityDiagnosticSeverity::Error, DreamCity::DctCodes::VariantUnbound, City.File, Said.Position,
+					FString::Printf(TEXT("variant %s varies no lot: anchor %s is bound %s"), *Said.Id.ToString(), *Said.Anchor.ToString(),
+						Index == INDEX_NONE ? TEXT("to none") : TEXT("to a lot nothing grows on")));
+				continue;
+			}
+			// Laid with its lot's kit, the one its pieces are found in.
+			bool bLaid = true;
+			for (const FName Laid : { Said.Grammar, Said.Overlay })
+			{
+				const FDreamCityGrammarIR* Grammar = Laid.IsNone() ? nullptr : City.Grammars.Find(Laid);
+				if (!Laid.IsNone() && (!Grammar || Grammar->bProfile || !Grammar->Kit.Equals(Own->Kit, ESearchCase::IgnoreCase)))
+				{
+					Say(Built.Diagnostics, EDreamCityDiagnosticSeverity::Error, DreamCity::DctCodes::VariantGrammar, City.File, Said.Position,
+						!Grammar || Grammar->bProfile ? FString::Printf(TEXT("variant %s lays %s, a grammar the city has not"), *Said.Id.ToString(), *Laid.ToString())
+							: FString::Printf(TEXT("variant %s lays %s, grown with %s, on a lot grown with %s: it lays a grammar of its lot's kit"), *Said.Id.ToString(),
+								*Laid.ToString(), *Grammar->Kit, *Own->Kit));
+					bLaid = false;
+				}
+			}
+			if (!bLaid || (Said.Rounds & DreamCity::Rounds::All) == 0)
+			{
+				continue;
+			}
+			FDreamCityLot& Lot = Built.Layout.Lots[Index];
+			if (!Said.Grammar.IsNone())
+			{
+				Lot.VariantGrammar = Said.Grammar;
+				Lot.VariantRounds = Said.Rounds & DreamCity::Rounds::All;
+			}
+			if (!Said.Overlay.IsNone())
+			{
+				Lot.OverlayGrammar = Said.Overlay;
+				Lot.OverlayRounds = Said.Rounds & DreamCity::Rounds::All;
+			}
 		}
 	}
 

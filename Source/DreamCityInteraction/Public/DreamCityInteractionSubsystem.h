@@ -468,10 +468,15 @@ private:
 		TArray<int32> TimedItems;
 		bool bTimedFound = false;
 		bool bTimedNight = false;
+		/** And the round they last were in (FDreamCityInteractionTemplate::Rounds). */
+		EDreamCityRound TimedRound = EDreamCityRound::R1;
 	};
 
 	/** Whether it is night as what the world sets out by day and packs away by night says (UDreamCityShownSubsystem). */
 	bool IsNightNow() const;
+
+	/** The game's round as the world shows it (UDreamCityShownSubsystem::SetRound). */
+	EDreamCityRound RoundNow() const;
 
 	/** Puts the points of a city's pieces drawn by day or night alone off while they are not drawn, and on as they are:
 	 *  whoever held one put out, told (Spot.Lost). As a city's points come in, and as the night falls and lifts. */

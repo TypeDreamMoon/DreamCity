@@ -45,6 +45,59 @@ namespace DreamCity
 	}
 }
 
+/** A round of a game played over one city baked once (Runtime.md, Rounds): the first three and the last. */
+UENUM(BlueprintType)
+enum class EDreamCityRound : uint8
+{
+	R1,
+	R2,
+	R3,
+	Final,
+};
+
+namespace DreamCity::Rounds
+{
+	/** A piece's rounds (Grammar.md, Terminals: Rounds), a bit for each round it is shown in: none, every round. */
+	constexpr uint8 Every = 0;
+	constexpr uint8 All = 0xF;
+
+	inline uint8 Bit(const EDreamCityRound Round)
+	{
+		return static_cast<uint8>(1u << static_cast<uint8>(Round));
+	}
+
+	/** Shown in no round at all: a piece of a lot whose variant takes every round it had. */
+	constexpr uint8 Never = 0x10;
+
+	/** The same rounds, every round as none. */
+	inline uint8 Normal(const uint8 Rounds)
+	{
+		return (Rounds & All) == All ? Every : Rounds;
+	}
+
+	inline bool ShownIn(const uint8 Rounds, const EDreamCityRound Round)
+	{
+		return Normal(Rounds) == Every || (Rounds & Bit(Round)) != 0;
+	}
+
+	/** What a group of pieces shown in these rounds alone is told apart by: none for every round. */
+	inline FString Key(const uint8 Rounds)
+	{
+		const uint8 Said = Normal(Rounds);
+		return Said == Every ? FString() : FString::Printf(TEXT("|rounds%d"), Said);
+	}
+
+	/** Of a piece shown in Rounds on a lot whose variant (City.md, Variants) is shown in Variant: shown in its rounds the
+	 *  variant leaves the lot, if it is the lot's own, or in its rounds of the variant's, if it is the variant's. */
+	inline uint8 Within(const uint8 Rounds, const uint8 Variant, const bool bOfVariant)
+	{
+		const uint8 Own = Normal(Rounds) == Every ? All : static_cast<uint8>(Rounds & All);
+		const uint8 Of = bOfVariant ? static_cast<uint8>(Variant & All) : static_cast<uint8>(~Variant & All);
+		const uint8 Left = static_cast<uint8>(Own & Of);
+		return Left == 0 ? Never : Normal(Left);
+	}
+}
+
 /** How a piece collides (Kits.md, Collision): as its slot says, or, where it says nothing, as where it stands says
  *  (DreamCity::Collision::ModeOf). */
 UENUM()

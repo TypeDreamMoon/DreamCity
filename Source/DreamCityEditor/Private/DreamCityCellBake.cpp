@@ -650,7 +650,7 @@ namespace DreamCityCellBakePrivate
 			}
 			const int32 Reused = Old.IndexOfByPredicate([&Group, bMoves, Mode](const FDreamCityCellPieces& Pieces)
 			{
-				return Pieces.Mesh == Group.Mesh && Pieces.Materials == Group.Materials && Pieces.bDecal == Group.bDecal && Pieces.Shown == Group.Shown && Pieces.CullDistance == Group.CullDistance
+				return Pieces.Mesh == Group.Mesh && Pieces.Materials == Group.Materials && Pieces.bDecal == Group.bDecal && Pieces.Shown == Group.Shown && Pieces.Rounds == Group.Rounds && Pieces.CullDistance == Group.CullDistance
 					&& Pieces.bMoves == bMoves && Pieces.Collision == Mode && Pieces.Component;
 			});
 			UInstancedStaticMeshComponent* Component = nullptr;
@@ -684,7 +684,7 @@ namespace DreamCityCellBakePrivate
 			MarkForInstancing(*Component);
 			Component->AddInstances(Group.Transforms, false, true);
 			DreamCity::ApplyCustomData(*Component, 0, Group.Tints, Group.Grimes, Group.Lights);
-			DreamCity::ApplyShown(*Component, Group.Shown);
+			DreamCity::ApplyShown(*Component, Group.Shown, Group.Rounds);
 			FDreamCityCellPieces& Added = Pieces.AddDefaulted_GetRef();
 			Added.Component = Component;
 			Added.Mesh = Group.Mesh;
@@ -697,6 +697,7 @@ namespace DreamCityCellBakePrivate
 			Added.Lights = Group.Lights;
 			Added.bDecal = Group.bDecal;
 			Added.Shown = Group.Shown;
+			Added.Rounds = Group.Rounds;
 			Added.bMoves = bMoves;
 			Added.Collision = Mode;
 			Added.CullDistance = Group.CullDistance;

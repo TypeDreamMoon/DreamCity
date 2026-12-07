@@ -314,6 +314,11 @@ namespace DreamCity::Collision
 		{
 			return EDreamCityCollision::Own;
 		}
+		// Shown in some rounds alone: switched on its own, whatever its slot says, but that nothing collides with it.
+		if (DreamCity::Rounds::Normal(Group.Rounds) != DreamCity::Rounds::Every)
+		{
+			return Group.Collision == EDreamCityCollision::None ? EDreamCityCollision::None : EDreamCityCollision::Own;
+		}
 		if (Group.Collision != EDreamCityCollision::Unsaid)
 		{
 			return Group.Collision;
