@@ -17,6 +17,8 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "StaticMeshAttributes.h"
+#include "StaticMeshCompiler.h"
+#include "StaticMeshResources.h"
 #include "Vehicles/DreamCityVehicleImport.h"
 
 namespace DreamCityVehicleFarPrivate
@@ -245,11 +247,56 @@ namespace DreamCity::Vehicles
 		Far->CommitMeshDescription(0);
 		Far->Build(/*bInSilent*/ true);
 		Far->PostEditChange();
+		FStaticMeshCompilingManager::Get().FinishCompilation({ Far });
+		FillZeroDensities(*Far);
 		Far->MarkPackageDirty();
 		if (bMade)
 		{
 			FAssetRegistryModule::AssetCreated(Far);
 		}
 		return Far;
+	}
+
+	int32 FillZeroDensities(UStaticMesh& Mesh)
+	{
+		FStaticMeshCompilingManager::Get().FinishCompilation({ &Mesh });
+		const FStaticMeshRenderData* RenderData = Mesh.GetRenderData();
+		if (!RenderData || RenderData->LODResources.IsEmpty())
+		{
+			return 0;
+		}
+		const int32 Channels = FMath::Min(static_cast<int32>(RenderData->LODResources[0].GetNumTexCoords()), static_cast<int32>(TEXSTREAM_MAX_NUM_UVCHANNELS));
+		TArray<FStaticMaterial>& Slots = Mesh.GetStaticMaterials();
+		TSet<int32> Given;
+		for (int32 Channel = 0; Channel < Channels; ++Channel)
+		{
+			double Sum = 0.0;
+			int32 Count = 0;
+			for (const FStaticMaterial& Slot : Slots)
+			{
+				if (Slot.UVChannelData.bInitialized && Slot.UVChannelData.LocalUVDensities[Channel] > 0.0f)
+				{
+					Sum += Slot.UVChannelData.LocalUVDensities[Channel];
+					++Count;
+				}
+			}
+			const float Density = Count > 0 ? static_cast<float>(Sum / Count) : FMath::Max(static_cast<float>(Mesh.GetBounds().SphereRadius * 2.0), 1.0f);
+			for (int32 Index = 0; Index < Slots.Num(); ++Index)
+			{
+				FMeshUVChannelInfo& Data = Slots[Index].UVChannelData;
+				if (Data.bInitialized && !(Data.LocalUVDensities[Channel] > 0.0f))
+				{
+					Data.LocalUVDensities[Channel] = Density;
+					Data.bOverrideDensities = true;
+					Given.Add(Index);
+				}
+			}
+		}
+		if (!Given.IsEmpty())
+		{
+			// Kept as given: the render data's copy, for texture streaming's views, made again from them.
+			Mesh.UpdateUVChannelData(false);
+		}
+		return Given.Num();
 	}
 }
