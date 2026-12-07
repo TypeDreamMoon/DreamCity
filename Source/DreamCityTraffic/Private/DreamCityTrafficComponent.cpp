@@ -1806,12 +1806,15 @@ void UDreamCityTrafficComponent::SyncBodies()
 		const IDreamCityTrafficVehicle* AsTraffic = AsVehicle(Actor);
 		// How far along its way, by its lane's middle; how far off it, by where the traffic draws it -- over towards the kerb, or
 		// still moving over from the lane it left -- so that one only now a body, half across, is not taken as knocked off it.
+		// Off it by its rear axle, which its driver steers along its way: a long car's front swings out of a tight corner by
+		// more than it is ever let go for, as it should.
 		const FVector Front = Ground.GetLocation() + Forward * (Length * 0.5);
+		const FVector Rear = Ground.GetLocation() - Forward * (AsTraffic ? AsTraffic->GetTrafficWheelBase() * 0.5 : 0.0);
 		double Along = 0.0;
 		double Off = 0.0;
 		double Ignored = 0.0;
 		if ((AsTraffic && AsTraffic->IsWrecked()) || !Sim->Measure(Handle, Front, Length + 500.0, 1500.0, Along, Ignored)
-			|| !Sim->Measure(Handle, Front - Sim->AcrossAt(Handle), Length + 500.0, 1500.0, Ignored, Off)
+			|| !Sim->Measure(Handle, Rear - Sim->AcrossAt(Handle), Length + 500.0, 1500.0, Ignored, Off)
 			|| Off > LoseDistance || Ground.GetUnitAxis(EAxis::Z).Z < 0.7)
 		{
 			UE_LOG(LogDreamCityAgents, Log, TEXT("%s let go of vehicle %u: wrecked, off its way (%.0f cm) or not upright (%.2f)"), *GetName(), Vehicle.Number, Off,
