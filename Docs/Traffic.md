@@ -212,7 +212,9 @@ in a game. Each step:
   km/h; one beside its way slows; one in a lane with none to move over to pulls aside and slows, stopping once the one with the
   way comes on behind it in the same lane within 30 m, and the one with the way goes by on the far side -- where the lane is
   too narrow for that, it goes on ahead of it at 30 km/h rather than stand where it cannot be passed. They keep to it until it
-  has gone by, or stood ten seconds. At a junction it comes to within six seconds, the first coming up to any way across its
+  has gone by, or stood ten seconds; stood longer, it still goes by over the centre those it can, once it may. Through a
+  junction it goes on onto the lane past one standing pulled over at the back of it, and by it there -- its side eased
+  nowhere on a movement: held short of the crossing past the junction, it would wait in the junction till that one went. At a junction it comes to within six seconds, the first coming up to any way across its
   own stops, green or not, on a road with the way over the others as on any; it waits only for what is in the junction across
   it or about to be -- on where its way is crossed or within 2.5 m of it, or coming on to it; not one past it, nor one standing
   short of it, held in a jammed junction; and not for room on the way out, where those make way for it -- and goes through a
