@@ -1023,6 +1023,34 @@ double FDreamCityVehicleSim::FreeAtStart(const int32 Track) const
 	return Last.Place.Distance - Kinds[Last.Kind].Length;
 }
 
+bool FDreamCityVehicleSim::HasRoomOut(const int32 Movement, const double Length) const
+{
+	const TConstArrayView<int32> Onto = Graph->NextOf(Movement);
+	if (Onto.IsEmpty() || Graph->GetTrack(Onto[0]).bLeaves)
+	{
+		return true;
+	}
+	// Behind whoever is on the way out, room past the place to keep clear where it begins -- its crossing -- for it not to
+	// stand on it, less what is on its way there already. An empty way out it drives on along, however short.
+	double Room = FreeAtStart(Onto[0]);
+	if (const TPair<int32, int32>* OnIt = Ranges.Find(Onto[0]); OnIt && OnIt->Value > 0)
+	{
+		Room -= ClearAtStart(Onto[0]);
+	}
+	for (const int32 Into : Graph->PreviousOf(Onto[0]))
+	{
+		if (const TPair<int32, int32>* Inside = Ranges.Find(Into))
+		{
+			for (int32 Index = Inside->Key; Index < Inside->Key + Inside->Value; ++Index)
+			{
+				Room -= Kinds[Vehicles[Order[Index]].Kind].Length + Settings.MinGap;
+			}
+		}
+	}
+	// A way out shorter than it needs with its gap is taken whole: else, empty, it never had room on it.
+	return Room >= FMath::Min(Length + Settings.MinGap, Graph->GetTrack(Onto[0]).Length);
+}
+
 FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 {
 	// A movement through a junction no lights run, whose rule says who gives way.
@@ -1282,29 +1310,7 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 			// or follows them; else it would wait on them as they wait on it.
 			if (!bStop && !Vehicle.Orders.bPriority)
 			{
-				const TConstArrayView<int32> Onto = Graph->NextOf(Vehicle.NextMovement);
-				if (!Onto.IsEmpty() && !Graph->GetTrack(Onto[0]).bLeaves)
-				{
-					// Behind whoever is on the way out, room past the place to keep clear where it begins -- its crossing -- for it not
-					// to stand on it. An empty way out it drives on along, however short.
-					double Room = FreeAtStart(Onto[0]);
-					if (const TPair<int32, int32>* OnIt = Ranges.Find(Onto[0]); OnIt && OnIt->Value > 0)
-					{
-						Room -= ClearAtStart(Onto[0]);
-					}
-					for (const int32 Into : Graph->PreviousOf(Onto[0]))
-					{
-						if (const TPair<int32, int32>* Inside = Ranges.Find(Into))
-						{
-							for (int32 Index = Inside->Key; Index < Inside->Key + Inside->Value; ++Index)
-							{
-								Room -= Kinds[Vehicles[Order[Index]].Kind].Length + Settings.MinGap;
-							}
-						}
-					}
-					// A way out shorter than it needs with its gap is taken whole: else, empty, it never had room on it.
-					bStop = Room < FMath::Min(Length + Settings.MinGap, Graph->GetTrack(Onto[0]).Length);
-				}
+				bStop = !HasRoomOut(Vehicle.NextMovement, Length);
 			}
 			// Pulling over no further on than the line, it stops at its place: to stop for the line as well would hold it short
 			// of a place near the line.
@@ -1462,8 +1468,9 @@ bool FDreamCityVehicleSim::WaitsForWay(const int32 Slot, const double ToLine) co
 		const bool bTheirs = HasWayOver(Other, Movement);
 		if (bOurs && !bTheirs)
 		{
-			// The way over one that has waited long enough: let it go, where it can still stop comfortably.
-			if (Patient(*Coming) && bCanStop)
+			// The way over one that has waited long enough: let it go, where it can still stop comfortably -- not one with no room
+			// on its way out, which would go nowhere let go: the junction would be held for it as long.
+			if (Patient(*Coming) && bCanStop && HasRoomOut(Other, Kinds[Coming->Kind].Length))
 			{
 				return true;
 			}

@@ -825,6 +825,9 @@ private:
 	/** How free the start of a track is: from its start to the back of the last vehicle on it, or its length. */
 	double FreeAtStart(int32 Track) const;
 
+	/** Whether the lane a movement goes out onto has room for one Length long, with its gap, as the vehicles are now. */
+	bool HasRoomOut(int32 Movement, double Length) const;
+
 	/** The movement Vehicle takes at the end of Lane, as the policy says: drawn by how traffic tends to go on, by its own. */
 	int32 ChooseMovement(int32 Lane, const FDreamCityVehicle& Vehicle);
 
