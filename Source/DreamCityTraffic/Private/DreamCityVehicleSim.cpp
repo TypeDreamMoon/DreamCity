@@ -2792,6 +2792,18 @@ void FDreamCityVehicleSim::SetNoStopping(const TConstArrayView<FDreamCityTrackSp
 	}
 }
 
+void FDreamCityVehicleSim::SetNoStoppingLines(const TConstArrayView<FDreamCityTrackSpan> Spans)
+{
+	NoStoppingLines.Reset();
+	for (const FDreamCityTrackSpan& Span : Spans)
+	{
+		if (Graph->GetTracks().IsValidIndex(Span.Track) && Span.To > Span.From)
+		{
+			NoStoppingLines.FindOrAdd(Span.Track).Emplace(Span.From, Span.To);
+		}
+	}
+}
+
 int32 FDreamCityVehicleSim::KerbLaneOf(const int32 Track) const
 {
 	if (!Graph->GetTracks().IsValidIndex(Track) || !Graph->GetTrack(Track).IsLane())
@@ -2831,8 +2843,13 @@ bool FDreamCityVehicleSim::FindStoppingPlace(const int32 Track, const double Nea
 		{
 			return false;
 		}
-		for (const TMap<int32, TArray<TPair<double, double>>>* Of : { &KeepClear, &NoStopping })
+		// By a kerb's unbroken yellow line, none but one that has to stand there.
+		for (const TMap<int32, TArray<TPair<double, double>>>* Of : { &KeepClear, &NoStopping, &NoStoppingLines })
 		{
+			if (Of == &NoStoppingLines && bWhereItMust)
+			{
+				continue;
+			}
 			const double Margin = Of == &KeepClear && !bWhereItMust ? StopClearOf : 0.0;
 			const double Behind = bWhereItMust ? PullThere : Margin;
 			if (const TArray<TPair<double, double>>* On = Of->Find(Track))
