@@ -244,14 +244,6 @@ struct FDreamCityPerson
 	FDreamCityPersonAtSpot AtSpot;
 };
 
-/** A walk edge shut to people (Crowd.md, Ways shut): none walks onto it, none is routed over it, none comes on it. At, how far
- *  along it from its Start the way is shut -- a blockade's line, which whoever is on it does not pass -- under 0 for all of it. */
-struct FDreamCityShutEdge
-{
-	int32 Edge = INDEX_NONE;
-	double At = -1.0;
-};
-
 /**
  * A city's people, moved a fixed step at a time. Each step: every person finds how fast to walk and which side to keep from
  * where everyone was at the step's start -- someone ahead going their way, someone coming the other way, a road to wait at
