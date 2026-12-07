@@ -736,11 +736,12 @@ void UDreamCityCrowdComponent::TendReactions()
 			TArray<TPair<double, int32>> Feeling;
 			Sim->PeopleAbout(Stimulus.Location, Stimulus.Radius, About);
 			About.Append(AtSpots);
-			// Who took its incident already, not again: no need to know where they are.
+			// Who took its incident already, not again: no need to know where they are. Nor anyone out of the active areas
+			// (Agents.md, Active areas): they take none.
 			About.RemoveAll([&](const int32 Slot)
 			{
 				const FReaction* Was = Reactions.Find(Crowd[Slot].Number);
-				return Was && Was->Incident == Stimulus.Incident;
+				return Crowd[Slot].Every > 1 || (Was && Was->Incident == Stimulus.Incident);
 			});
 			// The same as it was, with the same about it: nothing to look at again, but every half a second.
 			const uint32 Key = HashCombineFast(GetTypeHash(Stimulus.Tag), HashCombineFast(uint32(Stimulus.Incident), uint32(Stimulus.Hop)));
