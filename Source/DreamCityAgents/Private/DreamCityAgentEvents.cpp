@@ -44,6 +44,7 @@ namespace DreamCity::Tags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(StimulusSeatLost, "DreamCity.Stimulus.SeatLost", "A seat gone from under someone.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(StimulusHonk, "DreamCity.Stimulus.Honk", "A horn.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(StimulusSiren, "DreamCity.Stimulus.Siren", "A siren.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(StimulusThunder, "DreamCity.Stimulus.Thunder", "Thunder heard at the view.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(StimulusPanic, "DreamCity.Stimulus.Panic", "Someone running or cowering from a stimulus, spreading it.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(StimulusGathering, "DreamCity.Stimulus.Gathering", "People gathered to look at something.");
 }

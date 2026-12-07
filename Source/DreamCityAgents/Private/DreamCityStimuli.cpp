@@ -44,6 +44,7 @@ TConstArrayView<FDreamCityStimulusKind> DreamCity::Stimuli::LibraryKinds()
 		Kind(DreamCity::Tags::StimulusSeatLost, 1.5f, 0.5f, 2.0f, EDreamCityStimulusSpread::None),
 		Kind(DreamCity::Tags::StimulusHonk, 12.0f, 0.25f, 1.0f, EDreamCityStimulusSpread::None, 45.0f),
 		Kind(DreamCity::Tags::StimulusSiren, 60.0f, 0.15f, 2.0f, EDreamCityStimulusSpread::None, 45.0f),
+		Kind(DreamCity::Tags::StimulusThunder, 120.0f, 0.35f, 3.0f, EDreamCityStimulusSpread::None),
 		Kind(DreamCity::Tags::StimulusPanic, 8.0f, 0.6f, 3.0f, EDreamCityStimulusSpread::None),
 		Kind(DreamCity::Tags::StimulusGathering, 20.0f, 0.2f, 5.0f, EDreamCityStimulusSpread::None),
 	};

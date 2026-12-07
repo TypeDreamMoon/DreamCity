@@ -143,6 +143,7 @@ at most, the weakest making way; none is kept over a save -- each is over within
 | `DoorForced` (`Door.Opened`, forced) | 12 m | 0.35 | 5 s | |
 | `SeatLost` (`Spot.Lost`) | 1.5 m | 0.5 | 2 s | |
 | `Honk` (`Vehicle.Honk`), `Siren` | 12 m, 60 m, ahead within 45 degrees | 0.25, 0.15 | 1 s, 2 s | |
+| `Thunder` -- heard at the view, with DreamDynamicWorld (Environment.md) | 120 m | 0.35 as loud as it is | 3 s | |
 | `Panic` -- someone running from one | 8 m | 0.6 of what they felt | 3 s | |
 | `Gathering` -- three looking on at one | 20 m | 0.2 | 5 s, kept up | |
 
