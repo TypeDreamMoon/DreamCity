@@ -98,6 +98,10 @@ private:
 		int32 Round = 0;
 		FString Gates;
 		FString Knock;
+
+		/** look=<peel>,<cracks>,<glitch>,<damage>: every round looks so, from a round set made for it; look=<path>: the round
+		 *  set asset at path; look=default: none, as DreamCity::RoundLook::Default says. Stays so for the shots after it. */
+		FString Look;
 	};
 
 	TArray<FShot> Shots;
