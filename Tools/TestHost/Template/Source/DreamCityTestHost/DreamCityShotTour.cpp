@@ -1934,6 +1934,24 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 									*Shots[Current].Name, Moved, Number, *RouteOf, Vehicle->Orders.PullOver.Track, Vehicle->Orders.PullOver.Distance, Vehicle->Orders.PullOver.Side,
 									Vehicle->Side, Vehicle->bByCentre, Vehicle->GoalTrack, Vehicle->GoalDistance, Vehicle->bArrived, Vehicle->bExternal, Vehicle->bBodyAcross,
 									Vehicle->BodyAcross, Vehicle->Offset, Vehicle->Speed, Vehicle->Standing);
+								// What else may hold it: what stands in its lane besides the traffic, and those moving over near it.
+								FString InLane;
+								for (const FDreamCityObstacle& Obstacle : Sim->GetObstaclesOn(Vehicle->Place.Track))
+								{
+									InLane += FString::Printf(TEXT(" [%.0f long %.0f, %.0f cm/s]"), Obstacle.Distance, Obstacle.Length, Obstacle.Speed);
+								}
+								FString MovingOver;
+								const FVector HeldHere = Graph.PointAt(Vehicle->Place.Track, Vehicle->Place.Distance);
+								Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Each)
+								{
+									if (&Each != Vehicle && Each.ChangeLeft > 0.0 && FVector::Dist2D(Graph.PointAt(Each.Place.Track, Each.Place.Distance), HeldHere) < 4000.0)
+									{
+										MovingOver += FString::Printf(TEXT(" [#%u %d %.0f from %d, %.1f s left, standing %.0f]"), Each.Number, Each.Place.Track, Each.Place.Distance,
+											Each.ChangedFrom, Each.ChangeLeft, Each.Standing);
+									}
+								});
+								UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d vehicle #%d in its lane:%s; moving over:%s;%s"), *Shots[Current].Name, Moved, Number,
+									InLane.IsEmpty() ? TEXT(" none") : *InLane, MovingOver.IsEmpty() ? TEXT(" none") : *MovingOver, *AroundOf(*Vehicle));
 							}
 							// Queued: the one ahead of each ahead, up to the head of the queue -- what that one waits on.
 							if (Ahead && Vehicle->WaitingSince < 0.0 && Moved % 30 == 0)
