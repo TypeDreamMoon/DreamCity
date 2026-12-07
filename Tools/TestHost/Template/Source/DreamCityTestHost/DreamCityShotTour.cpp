@@ -38,6 +38,8 @@
 #include "DreamCityTrainsComponent.h"
 #include "DreamCityVehicleLook.h"
 #include "DreamCityVehicleSim.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
 #include "ChaosVehicleWheel.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "WheeledVehiclePawn.h"
@@ -163,6 +165,25 @@ namespace DreamCityShotTourPrivate
 		return FMath::Max(1.0, Box.GetSize().X / 450.0);
 	}
 
+	/** What the city's collection says of the round's look now, as the masters read it. */
+	FString LookNow(UWorld& World)
+	{
+		const UMaterialParameterCollection* Collection = LoadObject<UMaterialParameterCollection>(nullptr, DreamCity::Night::CollectionPath);
+		const UMaterialParameterCollectionInstance* Instance = Collection ? World.GetParameterCollectionInstance(Collection) : nullptr;
+		if (!Instance)
+		{
+			return TEXT("no collection");
+		}
+		FString Out;
+		for (const FName Parameter : { DreamCity::RoundLook::Peel, DreamCity::RoundLook::Cracks, DreamCity::RoundLook::Glitch, DreamCity::RoundLook::Damage })
+		{
+			float Value = 0.0f;
+			Out += Instance->GetScalarParameterValue(Parameter, Value) ? FString::Printf(TEXT(" %s %.2f"), *Parameter.ToString(), Value)
+				: FString::Printf(TEXT(" %s none"), *Parameter.ToString());
+		}
+		return Out;
+	}
+
 	/** The round the city is in, 1 to 4 (4 the final one), its look with it; any other left as it is. */
 	void SetRound(UWorld& World, const int32 Round)
 	{
@@ -173,8 +194,40 @@ namespace DreamCityShotTourPrivate
 		if (UDreamCityRoundSubsystem* Rounds = World.GetSubsystem<UDreamCityRoundSubsystem>())
 		{
 			Rounds->SetRound(static_cast<EDreamCityRound>(Round - 1));
-			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: round %d"), Round);
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: round %d, the collection's look:%s"), Round, *LookNow(World));
 		}
+	}
+
+	/** How the rounds look: default, a round set asset's path, or <peel>,<cracks>,<glitch>,<damage> for every round. */
+	void SetLook(UWorld& World, const FString& Text)
+	{
+		UDreamCityRoundSubsystem* Rounds = World.GetSubsystem<UDreamCityRoundSubsystem>();
+		if (!Rounds)
+		{
+			return;
+		}
+		UDreamCityRoundSet* Set = nullptr;
+		if (Text.StartsWith(TEXT("/")))
+		{
+			Set = LoadObject<UDreamCityRoundSet>(nullptr, *Text);
+		}
+		else if (Text != TEXT("default"))
+		{
+			TArray<FString> Numbers;
+			Text.ParseIntoArray(Numbers, TEXT(","));
+			FDreamCityRoundLook Look;
+			Look.Peel = Numbers.IsValidIndex(0) ? FCString::Atof(*Numbers[0]) : 0.0f;
+			Look.Cracks = Numbers.IsValidIndex(1) ? FCString::Atof(*Numbers[1]) : 0.0f;
+			Look.Glitch = Numbers.IsValidIndex(2) ? FCString::Atof(*Numbers[2]) : 0.0f;
+			Look.Damage = Numbers.IsValidIndex(3) ? FCString::Atof(*Numbers[3]) : 0.0f;
+			Set = NewObject<UDreamCityRoundSet>(Rounds);
+			Set->R1 = Look;
+			Set->R2 = Look;
+			Set->R3 = Look;
+			Set->Final = Look;
+		}
+		Rounds->SetRoundSet(Set);
+		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: look %s (%s), the collection's look:%s"), *Text, Set ? *Set->GetName() : TEXT("none"), *LookNow(World));
 	}
 
 	/** Story gates opened by their anchors, <anchor>[,<anchor>...]. */
@@ -406,6 +459,10 @@ void UDreamCityShotTour::OnWorldBeginPlay(UWorld& InWorld)
 			else if (Words[Word].StartsWith(TEXT("knock=")))
 			{
 				Shot.Knock = Words[Word].Mid(6);
+			}
+			else if (Words[Word].StartsWith(TEXT("look=")))
+			{
+				Shot.Look = Words[Word].Mid(5);
 			}
 		}
 	}
@@ -1009,6 +1066,10 @@ void UDreamCityShotTour::Place(const FShot& Shot)
 	}
 	if (UWorld* World = Camera->GetWorld())
 	{
+		if (!Shot.Look.IsEmpty())
+		{
+			DreamCityShotTourPrivate::SetLook(*World, Shot.Look);
+		}
 		DreamCityShotTourPrivate::SetRound(*World, Shot.Round);
 		if (!Shot.Gates.IsEmpty())
 		{
