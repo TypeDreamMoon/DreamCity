@@ -22,6 +22,40 @@ namespace DreamCityLotCollisionPrivate
 		return All;
 	}
 
+	/** Of every city, the lot collisions registered that have a shape of each piece: what a piece's collision is found by. */
+	using FLotsOfPiece = TArray<TWeakObjectPtr<UDreamCityLotCollisionComponent>, TInlineAllocator<1>>;
+	TMap<FName, TMap<FDreamCityId, FLotsOfPiece>>& LotsByPiece()
+	{
+		static TMap<FName, TMap<FDreamCityId, FLotsOfPiece>> All;
+		return All;
+	}
+
+	/** A lot collision's pieces, as its table has them, found by as it is registered, or no more. */
+	void IndexPieces(UDreamCityLotCollisionComponent& Component, const bool bIndexed)
+	{
+		if (Component.City.IsNone())
+		{
+			return;
+		}
+		TMap<FDreamCityId, FLotsOfPiece>& Of = LotsByPiece().FindOrAdd(Component.City);
+		const TWeakObjectPtr<UDreamCityLotCollisionComponent> Weak(&Component);
+		for (const FDreamCityId& Piece : Component.Table.Pieces)
+		{
+			if (bIndexed)
+			{
+				Of.FindOrAdd(Piece).AddUnique(Weak);
+			}
+			else if (FLotsOfPiece* Lots = Of.Find(Piece))
+			{
+				Lots->Remove(Weak);
+				if (Lots->IsEmpty())
+				{
+					Of.Remove(Piece);
+				}
+			}
+		}
+	}
+
 	bool SameBox(const FKBoxElem& A, const FKBoxElem& B)
 	{
 		return A.Center == B.Center && A.Rotation == B.Rotation && A.X == B.X && A.Y == B.Y && A.Z == B.Z;
@@ -95,7 +129,15 @@ void UDreamCityLotCollisionComponent::SetBody(const FDreamCityLotBody& Made)
 	Body->bNeverNeedsCookedCollisionData = true;
 	Body->InvalidatePhysicsData();
 	Body->CreatePhysicsMeshes();
+	if (IsRegistered())
+	{
+		DreamCityLotCollisionPrivate::IndexPieces(*this, false);
+	}
 	Table = Made.Table;
+	if (IsRegistered())
+	{
+		DreamCityLotCollisionPrivate::IndexPieces(*this, true);
+	}
 	ShapesOfPiece.Reset();
 	bShapesOfPiece = false;
 	UpdateBounds();
@@ -200,6 +242,7 @@ void UDreamCityLotCollisionComponent::OnRegister()
 	if (!City.IsNone())
 	{
 		DreamCityLotCollisionPrivate::Registered().AddUnique(City, this);
+		DreamCityLotCollisionPrivate::IndexPieces(*this, true);
 	}
 	FindShapesInPlay();
 }
@@ -207,6 +250,7 @@ void UDreamCityLotCollisionComponent::OnRegister()
 void UDreamCityLotCollisionComponent::OnUnregister()
 {
 	DreamCityLotCollisionPrivate::Registered().Remove(City, this);
+	DreamCityLotCollisionPrivate::IndexPieces(*this, false);
 	Super::OnUnregister();
 }
 
@@ -369,8 +413,14 @@ namespace DreamCity::Collision
 	bool SetPieceCollision(const UDreamCityData& City, const FDreamCityId& Piece, const bool bOn)
 	{
 		using namespace DreamCityLotCollisionPrivate;
-		TArray<TWeakObjectPtr<UDreamCityLotCollisionComponent>> Of;
-		Registered().MultiFind(City.GetOutermost()->GetFName(), Of);
+		// Those with a shape of its alone looked at: a city may have thousands registered.
+		const TMap<FDreamCityId, FLotsOfPiece>* OfCity = LotsByPiece().Find(City.GetOutermost()->GetFName());
+		const FLotsOfPiece* Lots = OfCity ? OfCity->Find(Piece) : nullptr;
+		if (!Lots)
+		{
+			return false;
+		}
+		const FLotsOfPiece Of = *Lots;
 		// In the worlds being played, not an editor's: a piece's shapes may be in more than one of its lot's bodies.
 		bool bFound = false;
 		bool bAll = true;
