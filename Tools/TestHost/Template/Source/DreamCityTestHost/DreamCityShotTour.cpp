@@ -84,6 +84,18 @@ namespace DreamCityShotTourPrivate
 	/** Frames it waits for a picture asked for to be written before it moves on. */
 	constexpr int32 PictureFrames = 4;
 
+	/** Of a shot named car_sent_<k>_*, which of the vehicles the tour sent it is aimed at, from 0; INDEX_NONE for any other. */
+	int32 SentOf(const FString& Name)
+	{
+		const FString Prefix = TEXT("car_sent_");
+		if (!Name.StartsWith(Prefix))
+		{
+			return INDEX_NONE;
+		}
+		const int32 Which = FCString::Atoi(*Name.RightChop(Prefix.Len()));
+		return Which >= 1 ? Which - 1 : INDEX_NONE;
+	}
+
 	FString PathOf(const FString& Name)
 	{
 		return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DreamCityShots") / (Name + TEXT(".png")));
@@ -292,6 +304,8 @@ void UDreamCityShotTour::OnWorldBeginPlay(UWorld& InWorld)
 		MoveText.ParseIntoArray(Numbers, TEXT(","));
 		MoveFrames = Numbers.IsValidIndex(0) ? FCString::Atoi(*Numbers[0]) : 0;
 		MoveSpeed = Numbers.IsValidIndex(1) ? FCString::Atod(*Numbers[1]) : 0.0;
+		FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotEvery="), SaveEvery);
+		SaveEvery = FMath::Max(SaveEvery, 1);
 		const double Rate = Numbers.IsValidIndex(2) ? FCString::Atod(*Numbers[2]) : 30.0;
 		if (MoveFrames > 0 && Rate > 0.0)
 		{
@@ -539,19 +553,29 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 				}
 			}
 		}
-		if (UDreamCityTrafficComponent* Own = It->FindComponentByClass<UDreamCityTrafficComponent>(); Own && !Cars.IsEmpty())
+		// -DreamCityShotDensity: as busy as that, the city's own traffic as well as the tour's.
+		double Busy = 0.0;
+		FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotDensity="), Busy);
+		if (UDreamCityTrafficComponent* Own = It->FindComponentByClass<UDreamCityTrafficComponent>(); Own && (!Cars.IsEmpty() || Busy > 0.0))
 		{
-			Own->Vehicles.RemoveAll([](const FDreamCityVehicleType& Type) { return Type.Role == EDreamCityVehicleRole::Car; });
-			Own->Vehicles.Insert(Cars, 0);
+			if (!Cars.IsEmpty())
+			{
+				Own->Vehicles.RemoveAll([](const FDreamCityVehicleType& Type) { return Type.Role == EDreamCityVehicleRole::Car; });
+				Own->Vehicles.Insert(Cars, 0);
+			}
+			if (Busy > 0.0)
+			{
+				Own->Density = static_cast<float>(Busy);
+				Own->MaxVehicles = FMath::Max(Own->MaxVehicles, 400);
+			}
 			Own->Restart();
-			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: the city's own traffic of the tour's %d cars"), Cars.Num());
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: the city's own traffic of the tour's %d cars, density %.2f"), Cars.Num(), Own->Density);
 		}
 		if (!It->FindComponentByClass<UDreamCityTrafficComponent>())
 		{
 			UDreamCityTrafficComponent* Traffic = NewObject<UDreamCityTrafficComponent>(*It, TEXT("ShotTraffic"));
 			Traffic->Vehicles.Append(Cars);
-			double Busy = 0.0;
-			if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotDensity="), Busy) && Busy > 0.0)
+			if (Busy > 0.0)
 			{
 				Traffic->Density = static_cast<float>(Busy);
 				Traffic->MaxVehicles = FMath::Max(Traffic->MaxVehicles, 400);
@@ -643,7 +667,20 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 			FString Duty;
 			FString Where;
 			TArray<FString> Numbers;
-			if (Entry.Split(TEXT("@"), &Duty, &Where) && Where.ParseIntoArray(Numbers, TEXT(",")) >= 4)
+			// <Duty>@sent<k>+<cm>,<Seconds>[,<Dwell>]: to that far along the lane the k-th vehicle sent is on, as it is then.
+			if (Entry.Split(TEXT("@"), &Duty, &Where) && Where.StartsWith(TEXT("sent")) && Where.ParseIntoArray(Numbers, TEXT(",")) >= 2)
+			{
+				FString Which;
+				FString Ahead;
+				Numbers[0].RightChop(4).Split(TEXT("+"), &Which, &Ahead);
+				FDispatchAt& Dispatch = Dispatches.AddDefaulted_GetRef();
+				Dispatch.Duty = Duty;
+				Dispatch.AfterSent = FCString::Atoi(*(Which.IsEmpty() ? Numbers[0].RightChop(4) : Which)) - 1;
+				Dispatch.Ahead = FCString::Atod(*Ahead);
+				Dispatch.At = FCString::Atod(*Numbers[1]);
+				Dispatch.Dwell = Numbers.IsValidIndex(2) ? FCString::Atod(*Numbers[2]) : Dispatch.Dwell;
+			}
+			else if (Where.ParseIntoArray(Numbers, TEXT(",")) >= 4)
 			{
 				FDispatchAt& Dispatch = Dispatches.AddDefaulted_GetRef();
 				Dispatch.Duty = Duty;
@@ -1034,6 +1071,41 @@ void UDreamCityShotTour::TendStimuli(UWorld& World, const float DeltaTime)
 			continue;
 		}
 		Dispatch.bSent = true;
+		if (Dispatch.AfterSent != INDEX_NONE)
+		{
+			// Where that one is, then on along its track and the first each leads to, Ahead further.
+			bool bFound = false;
+			for (TObjectIterator<UDreamCityTrafficComponent> It; It && !bFound; ++It)
+			{
+				const FDreamCityVehicleSim* Sim = It->GetWorld() == &World ? It->GetSim() : nullptr;
+				if (!Sim || !Dispatched.IsValidIndex(Dispatch.AfterSent))
+				{
+					continue;
+				}
+				Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Vehicle)
+				{
+					if (bFound || int32(Vehicle.Number) != Dispatched[Dispatch.AfterSent])
+					{
+						return;
+					}
+					const FDreamCityLaneGraph& Graph = Sim->GetGraph();
+					int32 Track = Vehicle.Place.Track;
+					double Distance = Vehicle.Place.Distance + Dispatch.Ahead;
+					for (int32 Step = 0; Step < 16 && Distance > Graph.GetTrack(Track).Length && !Graph.NextOf(Track).IsEmpty(); ++Step)
+					{
+						Distance -= Graph.GetTrack(Track).Length;
+						Track = Graph.NextOf(Track)[0];
+					}
+					Dispatch.Location = Graph.PointAt(Track, Distance);
+					bFound = true;
+				});
+			}
+			if (!bFound)
+			{
+				UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s not sent, %.1f s in: no sent vehicle %d"), *Dispatch.Duty, TourTime, Dispatch.AfterSent + 1);
+				continue;
+			}
+		}
 		const int64 Duty = StaticEnum<EDreamCityDuty>()->GetValueByNameString(Dispatch.Duty);
 		int32 Number = INDEX_NONE;
 		for (TObjectIterator<UDreamCityTrafficComponent> It; It && Duty != INDEX_NONE && Number == INDEX_NONE; ++It)
@@ -1442,6 +1514,9 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 		AActor* BestActor = nullptr;
 		UDreamCityTrafficComponent* BestTraffic = nullptr;
 		int32 BestSlot = INDEX_NONE;
+		// car_sent_<k>_*: the k-th vehicle the tour sent (-DreamCityShotDispatch, -DreamCityShotPark), wherever it is and
+		// however fast it goes, once it is sent.
+		const int32 Sent = DreamCityShotTourPrivate::SentOf(Shots[Current].Name);
 		for (TObjectIterator<UDreamCityTrafficComponent> It; It; ++It)
 		{
 			const FDreamCityVehicleSim* Sim = It->GetWorld() == World ? It->GetSim() : nullptr;
@@ -1451,6 +1526,20 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 			}
 			Sim->GetVehicles().ForEach([&](const int32 Slot, const FDreamCityVehicle& Vehicle)
 			{
+				if (Sent != INDEX_NONE)
+				{
+					if (Dispatched.IsValidIndex(Sent) && int32(Vehicle.Number) == Dispatched[Sent])
+					{
+						Best = 0.0;
+						Them = It->GetVehicleActor(Slot) ? It->GetVehicleActor(Slot)->GetActorTransform() : Sim->TransformOf(Slot, 1.0);
+						Speed = Vehicle.Speed;
+						Number = Vehicle.Number;
+						BestActor = It->GetVehicleActor(Slot);
+						BestTraffic = *It;
+						BestSlot = Slot;
+					}
+					return;
+				}
 				if (bStanding ? Vehicle.Speed > 20.0 : Vehicle.Speed < 300.0)
 				{
 					return;
@@ -1534,7 +1623,8 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 				}
 			}
 		}
-		if (bCar && (AimWait > 0.0 || Shots[Current].Name.StartsWith(TEXT("car_wheel")) || Shots[Current].Name.StartsWith(TEXT("car_plate"))))
+		if (bCar && (AimWait > 0.0 || Shots[Current].Name.StartsWith(TEXT("car_wheel")) || Shots[Current].Name.StartsWith(TEXT("car_plate"))
+			|| Shots[Current].Name.StartsWith(TEXT("car_sent_"))))
 		{
 			PlaceByCar(*World, Them, Actor);
 		}
@@ -1624,8 +1714,9 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 		Camera->SetActorLocation(Camera->GetActorLocation() + Ahead * MoveSpeed * DeltaTime);
 		const FString Frame = PathOf(FString::Printf(TEXT("%s_m%03d"), *Shots[Current].Name, Moved));
 		IFileManager::Get().MakeDirectory(*FPaths::GetPath(Frame), true);
-		// A wreck's last frame alone: it lies still.
-		if (!bWreck || Moved >= MoveFrames - 1)
+		// A wreck's last frame alone: it lies still. -DreamCityShotEvery=<n>: every n-th frame saved, and the last, the game
+		// stepped the same between -- a long way followed in fewer pictures.
+		if ((!bWreck || Moved >= MoveFrames - 1) && (Moved % SaveEvery == 0 || Moved >= MoveFrames - 1))
 		{
 			FScreenshotRequest::RequestScreenshot(Frame, false, false);
 		}
@@ -2049,6 +2140,12 @@ void UDreamCityShotTour::PlaceByCar(UWorld& World, const FTransform& Them, const
 		// Low, ahead of its front wheel on the road's side: the wheel as it turns and steers.
 		From = Car + (Forward * 450.0 - Right * 320.0) * Scale + FVector(0.0, 0.0, 90.0);
 		At = Car + (Forward * 140.0 - Right * 80.0) * Scale + FVector(0.0, 0.0, 35.0);
+	}
+	else if (Name.StartsWith(TEXT("car_sent_")))
+	{
+		// High behind it, looking on down its way: the lanes either side of it, what it goes by and what comes the other way.
+		From = Car + (-Forward * 1500.0) * Scale + FVector(0.0, 0.0, 1100.0);
+		At = Car + Forward * 900.0 * Scale;
 	}
 	else if (Name.StartsWith(TEXT("car_plate")))
 	{
