@@ -128,8 +128,9 @@ namespace DreamCityReachSubsystemPrivate
 	 * Whose ground a point is, as a city's leaks are judged (Navigation.md, Leaks): a lot's region's; on a road -- between its
 	 * street lines -- the road's (UDreamCityData::RoadRegions), any road of a region open there making it open; near enough a
 	 * road of a region open that a blockade across a road turning off it may yet be ahead -- RoadBlockadeIn past its street line
-	 * and the blockade's depth -- or on a road's way in where it is stopped up, up to past its blockade, no one's to say; else
-	 * its block's. A lot or block of no region, no one's.
+	 * and the blockade's depth -- or on a road's way in where a blockade standing stops it up -- its region before open, its
+	 * region beyond shut -- up to past the nearest such to that end, no one's to say; else its block's. A lot or block of no
+	 * region, no one's.
 	 */
 	class FGroundRegions
 	{
@@ -229,8 +230,8 @@ namespace DreamCityReachSubsystemPrivate
 				}
 				IndexOf.Add(Road.Id, Roads.Num() - 1);
 			}
-			// At every junction, a road stopped up there: its way in up to past its blockade, as it stands -- past the street lines
-			// of the roads there, round a corner's or a junction's far side -- too near the roads open to say.
+			// Every road's blockades, each from the end it faces away from: while one stands, the road's way in up to past it --
+			// past the street lines of the roads there, round a corner's or a junction's far side -- too near the roads open to say.
 			for (const FDreamCityBlockade& Blockade : City.Blockades)
 			{
 				const int32* Index = Blockade.Kind == EDreamCityBlockadeKind::Road ? IndexOf.Find(Blockade.Way) : nullptr;
@@ -256,14 +257,8 @@ namespace DreamCityReachSubsystemPrivate
 					Gone += FVector2D::Distance(Of.Points[At], Of.Points[At + 1]);
 				}
 				// From the end it faces away from -- past the middle, a road stopped up at that end alone.
-				if (bFromStart)
-				{
-					Of.FreeStart = FMath::Max(Of.FreeStart, Along + DreamCity::Navigation::BlockadeDepth);
-				}
-				else
-				{
-					Of.FreeEnd = FMath::Max(Of.FreeEnd, Of.Length - Along + DreamCity::Navigation::BlockadeDepth);
-				}
+				Of.Stops.Add({ bFromStart ? Along + DreamCity::Navigation::BlockadeDepth : Of.Length - Along + DreamCity::Navigation::BlockadeDepth,
+					bFromStart, Blockade.Inside, Blockade.Outside });
 			}
 		}
 
@@ -307,8 +302,23 @@ namespace DreamCityReachSubsystemPrivate
 					}
 					else if (Least <= Road.Half)
 					{
-						// Its way in from the ground of no region, and its end round past it, too near to say.
-						if (Along < Road.FreeStart || Along > Road.Length - Road.FreeEnd)
+						// Its way in from the ground of no region, and its end round past it, or to a blockade standing, too near to
+						// say: the nearest standing to each end, a stretch past it of the region beyond, shut.
+						double FreeStart = Road.FreeStart;
+						double FreeEnd = Road.FreeEnd;
+						double StopStart = TNumericLimits<double>::Max();
+						double StopEnd = TNumericLimits<double>::Max();
+						for (const FStop& Stop : Road.Stops)
+						{
+							if (IsOpen(Stop.Inside) && !IsOpen(Stop.Outside))
+							{
+								double& Nearest = Stop.bFromStart ? StopStart : StopEnd;
+								Nearest = FMath::Min(Nearest, Stop.In);
+							}
+						}
+						FreeStart = StopStart < TNumericLimits<double>::Max() ? FMath::Max(FreeStart, StopStart) : FreeStart;
+						FreeEnd = StopEnd < TNumericLimits<double>::Max() ? FMath::Max(FreeEnd, StopEnd) : FreeEnd;
+						if (Along < FreeStart || Along > Road.Length - FreeEnd)
 						{
 							bTooNear = true;
 						}
@@ -333,6 +343,15 @@ namespace DreamCityReachSubsystemPrivate
 		}
 
 	private:
+		/** A blockade on a road: how far in from the end it faces away from to past it, and the regions either side. */
+		struct FStop
+		{
+			double In = 0.0;
+			bool bFromStart = true;
+			FName Inside;
+			FName Outside;
+		};
+
 		struct FRoad
 		{
 			TArray<FVector2D> Points;
@@ -341,6 +360,7 @@ namespace DreamCityReachSubsystemPrivate
 			// How far in from each end is too near the ground of no region to say.
 			double FreeStart = 0.0;
 			double FreeEnd = 0.0;
+			TArray<FStop> Stops;
 			FName Region;
 		};
 
