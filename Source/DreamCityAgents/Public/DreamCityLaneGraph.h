@@ -131,8 +131,9 @@ public:
 	/**
 	 * The shortest way, by length, from the start of track From to the end of track To: the tracks taken, From and To
 	 * included. Empty when To cannot be reached. The same way every time: of two as short, the one through the smaller track.
+	 * Into none Closed sets, where given -- what is closed to traffic (Traffic.md, Roads closed) -- but From itself.
 	 */
-	TArray<int32> FindRoute(int32 From, int32 To) const;
+	TArray<int32> FindRoute(int32 From, int32 To, const TBitArray<>* Closed = nullptr) const;
 
 private:
 	TArray<FDreamCityTrack> Tracks;

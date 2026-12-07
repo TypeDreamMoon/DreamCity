@@ -309,7 +309,7 @@ TArray<int32> FDreamCityLaneGraph::TracksNear(const FVector& Center, const doubl
 	return Index.Near(Center, Radius);
 }
 
-TArray<int32> FDreamCityLaneGraph::FindRoute(const int32 From, const int32 To) const
+TArray<int32> FDreamCityLaneGraph::FindRoute(const int32 From, const int32 To, const TBitArray<>* const Closed) const
 {
 	using namespace DreamCityLaneGraphPrivate;
 	if (!Tracks.IsValidIndex(From) || !Tracks.IsValidIndex(To))
@@ -329,7 +329,8 @@ TArray<int32> FDreamCityLaneGraph::FindRoute(const int32 From, const int32 To) c
 	Cost.Init(TNumericLimits<double>::Max(), Tracks.Num());
 	TArray<int32> Came;
 	Came.Init(INDEX_NONE, Tracks.Num());
-	TBitArray<> Closed(false, Tracks.Num());
+	TBitArray<> Done(false, Tracks.Num());
+	const auto IsClosed = [Closed](const int32 Track) { return Closed && Closed->IsValidIndex(Track) && (*Closed)[Track]; };
 	TArray<FOpen> Open;
 	Cost[From] = Tracks[From].Length;
 	Open.HeapPush({ Cost[From] + Remaining(From), From }, FOpenOrder());
@@ -337,11 +338,11 @@ TArray<int32> FDreamCityLaneGraph::FindRoute(const int32 From, const int32 To) c
 	{
 		FOpen Top;
 		Open.HeapPop(Top, FOpenOrder());
-		if (Closed[Top.Item])
+		if (Done[Top.Item])
 		{
 			continue;
 		}
-		Closed[Top.Item] = true;
+		Done[Top.Item] = true;
 		if (Top.Item == To)
 		{
 			break;
@@ -349,7 +350,7 @@ TArray<int32> FDreamCityLaneGraph::FindRoute(const int32 From, const int32 To) c
 		for (const int32 Onward : NextOf(Top.Item))
 		{
 			const double Reached = Cost[Top.Item] + Tracks[Onward].Length;
-			if (!Closed[Onward] && Reached < Cost[Onward])
+			if (!Done[Onward] && !IsClosed(Onward) && Reached < Cost[Onward])
 			{
 				Cost[Onward] = Reached;
 				Came[Onward] = Top.Item;
@@ -357,7 +358,7 @@ TArray<int32> FDreamCityLaneGraph::FindRoute(const int32 From, const int32 To) c
 			}
 		}
 	}
-	if (!Closed[To])
+	if (!Done[To])
 	{
 		return {};
 	}
