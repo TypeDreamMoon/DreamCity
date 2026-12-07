@@ -579,6 +579,30 @@ namespace DreamCity::Regions
 			}
 			return Reach;
 		};
+		// How far along a shore from a node at one of its ends the street lines of the node's roads out over the water are clear
+		// of the water's edge too, Bank out from the shore the way Out: a bridge aslant, leaning over the bank, reaches out
+		// farther along it there than along the shore.
+		const auto BankLineAt = [&Network, &Leaving, &StreetLineOf, &KindOf](const int32 NodeIndex, const int32 SubEdge, const FVector2D& Out, const double Bank)
+		{
+			double Reach = 0.0;
+			const FVector2D Along = Leaving(SubEdge, NodeIndex);
+			for (const FDreamCityNodeLink& Link : Network.Nodes[NodeIndex].Links)
+			{
+				if (Link.SubEdge == SubEdge || !Network.SubEdges.IsValidIndex(Link.SubEdge)
+					|| KindOf(Link.SubEdge) == EDreamCityRoadKind::Water || KindOf(Link.SubEdge) == EDreamCityRoadKind::Wall)
+				{
+					continue;
+				}
+				const FVector2D Other = Leaving(Link.SubEdge, NodeIndex);
+				const double Sine = FVector2D::CrossProduct(Along, Other);
+				if (FMath::Abs(Sine) >= 0.25 && FVector2D::DotProduct(Out, Other) > 0.0)
+				{
+					const double Lean = -FVector2D::CrossProduct(Out, Other) * FMath::Sign(Sine);
+					Reach = FMath::Max(Reach, (StreetLineOf(Link.SubEdge) + Bank * Lean) / FMath::Abs(Sine));
+				}
+			}
+			return Reach;
+		};
 
 		// Road: at each junction, across each road of a region opening later than the earliest of its roads there, or than
 		// the ground of no region where the junction is on it; and so across a bank, the promenade along a shore, as the
@@ -639,11 +663,22 @@ namespace DreamCity::Regions
 				FVector2D Away;
 				if (KindOf(Link.SubEdge) == EDreamCityRoadKind::Water)
 				{
-					// A bank: past the street lines of the roads there -- a bridge, a street ending at the water -- and
-					// RoadBlockadeIn on, from the shore to the water's edge and half a blockade's depth past either.
-					const FVector OnShore = PointAlong(Road.Points, FMath::Min(StreetLineAt(NodeIndex, Link.SubEdge) + RoadBlockadeIn, Length * 0.5), !Link.bLeaves, Away);
+					// A bank: past the street lines of the roads there -- a bridge, a street ending at the water -- along the
+					// shore and along the water's edge both, and RoadBlockadeIn on, from the shore to the water's edge and half
+					// a blockade's depth past either.
+					const double AtShore = StreetLineAt(NodeIndex, Link.SubEdge);
+					FVector OnShore = PointAlong(Road.Points, FMath::Min(AtShore + RoadBlockadeIn, Length * 0.5), !Link.bLeaves, Away);
 					FVector2D Edge;
-					const double Bank = ToWater(Layout.Water, FVector2D(OnShore), WidestBank, Edge);
+					double Bank = ToWater(Layout.Water, FVector2D(OnShore), WidestBank, Edge);
+					if (Bank < WidestBank && Bank > 0.0)
+					{
+						const double AtEdge = BankLineAt(NodeIndex, Link.SubEdge, (Edge - FVector2D(OnShore)) / Bank, Bank);
+						if (AtEdge > AtShore)
+						{
+							OnShore = PointAlong(Road.Points, FMath::Min(AtEdge + RoadBlockadeIn, Length * 0.5), !Link.bLeaves, Away);
+							Bank = ToWater(Layout.Water, FVector2D(OnShore), WidestBank, Edge);
+						}
+					}
 					if (Bank < WidestBank && Bank > 0.0)
 					{
 						const FVector2D Middle = FMath::Lerp(FVector2D(OnShore), Edge, 0.5);

@@ -122,6 +122,23 @@ namespace DreamCityBlockadeTests
 }
 )DCT");
 
+	/** The bank town with its middle avenue aslant, crossing the river north-east at 45 degrees: Old the blocks north of the river,
+	 *  New the ones south of it. */
+	const TCHAR* const AslantBankTown = TEXT(R"DCT(city AslantBanked(Seed = 7)
+{
+    Boundary = rect(Size = (600m, 300m), Center = (0m, 0m));
+    network {
+        River  = water(line((-320m, -60m), (320m, -60m)), Width = 16m, Bank = 8m, Bridges = Avenue);
+        Cross  = line((-310m, 40m), (310m, 40m), Class = Avenue);
+        Aslant = line((-100m, -160m), (100m, 40m), Class = Avenue);
+        class Avenue { Width = 12m; Sidewalk = 3m; Lanes = (1, 1); Crossing = 3m; }
+    }
+    district All { Where = block.area > 0m2; Fill = none; Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m); Use = Shop; }
+    region Old { Where = block.y > -60m; Opens = 1; }
+    region New { Where = block.area > 0m2; Opens = 2; }
+}
+)DCT");
+
 	/** Two avenues north to south, the middle one bending to the west at its middle, Old's: Old the blocks west of it, with
 	 *  lots; New the one east of it, round the outside of the bend, with none. */
 	const TCHAR* const BentTown = TEXT(R"DCT(city Bent(Seed = 7)
@@ -480,6 +497,52 @@ bool FDreamCityShortBlockadeTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("one road stopped up from Old"), Roads, 1);
 	TestTrue(FString::Printf(TEXT("a fence along the lane's street line from its blockade's end (%s) back to the corner (%s)"), *FromBlockade.ToString(), *ToCorner.ToString()), bBack);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAslantBankBlockadeTest, "DreamCity.Regions.Blockades.ABankBesideABridgeAslantIsStoppedPastItsStreetLineAtTheWatersEdge",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityAslantBankBlockadeTest::RunTest(const FString& Parameters)
+{
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts.Add(TEXT("Cities/AslantBanked.dct"), AslantBankTown);
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/AslantBanked.dct"), DreamCityTests::SmallSources(Files));
+	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+	{
+		if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+		{
+			AddError(Diagnostic.ToString());
+		}
+	}
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const FDreamCityNetwork& Network = Built.Layout.Network;
+	// The bridge comes off the south shore, 16 m south of the river's middle, where the avenue crosses it; the bank there is 8 m
+	// out to the water's edge. East of the bridge, leaning over it, its street line meets the water's edge (9 m + 8 m cos 45)
+	// / sin 45 along; west of it, the shore, 9 m / sin 45.
+	const double Foot = -7600.0 + 6000.0;
+	const double East = (StreetLine + 800.0 * UE_INV_SQRT_2) / UE_INV_SQRT_2 + DreamCity::Regions::RoadBlockadeIn;
+	const double West = StreetLine / UE_INV_SQRT_2 + DreamCity::Regions::RoadBlockadeIn;
+	bool bEast = false;
+	bool bWest = false;
+	for (const FDreamCityBlockade& Blockade : Built.Layout.Blockades)
+	{
+		const int32 SubEdge = Network.FindSubEdge(Blockade.Way);
+		const int32 Parent = Network.SubEdges.IsValidIndex(SubEdge) ? Network.SubEdges[SubEdge].ParentIndex : INDEX_NONE;
+		if (!Network.ParentEdges.IsValidIndex(Parent) || Network.ParentEdges[Parent].Kind != EDreamCityRoadKind::Water || Blockade.Inside != TEXT("Old")
+			|| !FMath::IsNearlyEqual(Blockade.Location.Y, SouthBank, 30.0))
+		{
+			continue;
+		}
+		bEast |= FMath::IsNearlyEqual(Blockade.Location.X, Foot + East, 30.0);
+		bWest |= FMath::IsNearlyEqual(Blockade.Location.X, Foot - West, 30.0);
+	}
+	TestTrue(FString::Printf(TEXT("the south bank east of the bridge, past where its street line meets the water's edge (%.0f)"), Foot + East), bEast);
+	TestTrue(FString::Printf(TEXT("the south bank west of the bridge, past where its street line meets the shore (%.0f)"), Foot - West), bWest);
 	return true;
 }
 
