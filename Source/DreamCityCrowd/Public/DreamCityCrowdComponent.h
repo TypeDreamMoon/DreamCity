@@ -267,6 +267,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People", meta = (Units = "s", ClampMin = "1"))
 	float StuckTime = 120.0f;
 
+	/** People come only where the players can walk to, past a way shut -- a closed blockade's, a stage kept clear (Crowd.md,
+	 *  Where people come) -- but this far along the walkways beyond it, in sight of it: 0 for none. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People", meta = (Units = "cm", ClampMin = "0"))
+	float SeenPastBlockade = 8000.0f;
+
 	/** How fast people like to walk. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (Units = "cm/s", ClampMin = "10"))
 	float WalkSpeed = 135.0f;

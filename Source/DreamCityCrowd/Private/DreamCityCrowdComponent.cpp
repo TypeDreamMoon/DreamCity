@@ -753,6 +753,7 @@ FDreamCityCrowdSettings UDreamCityCrowdComponent::MakeSettings(const UDreamCityD
 	Settings.ViewDistance = ViewDistance;
 	Settings.SpawnsPerStep = SpawnsPerStep;
 	Settings.StuckTime = StuckTime;
+	Settings.SeenPastBlockade = SeenPastBlockade;
 	return Settings;
 }
 
@@ -4664,6 +4665,7 @@ void UDreamCityCrowdComponent::PostEditChangeProperty(FPropertyChangedEvent& Eve
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, SpawnRadius), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, MinSpawnDistance),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, DespawnRadius), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, ViewDistance),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, SpawnsPerStep), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, StuckTime),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, SeenPastBlockade),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, WalkSpeed), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, SpeedSpread),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, Acceleration), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, Deceleration),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, LookAhead), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, Gap),
