@@ -33,6 +33,9 @@ namespace DreamCityBodySideTests
 	/** How far past its lane's edge a vehicle may be, over a gutter, cm. */
 	constexpr double Overhang = 40.0;
 
+	/** How far short of its lane's edge a body pulling in to its place keeps, the kerb's face there, cm. */
+	constexpr double BodyKerbClear = 10.0;
+
 	/** A straight road, one lane each way 3.5 m wide, nothing on it. */
 	const TCHAR* const StraightCity = TEXT(R"DCT(city Bodies(Seed = 17)
 {
@@ -258,9 +261,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBodySidePullOverTest, "DreamCity.Traf
 
 bool FDreamCityBodySidePullOverTest::RunTest(const FString& Parameters)
 {
-	const double Side = 350.0 * 0.5 - 185.0 * 0.5 + Overhang;
 	for (const bool bBodies : { false, true })
 	{
+		// Moved along, into the gutter; a body, short of the kerb's face.
+		const double Side = 350.0 * 0.5 - 185.0 * 0.5 + (bBodies ? -BodyKerbClear : Overhang);
 		const TCHAR* const What = bBodies ? TEXT("a body") : TEXT("moved along");
 		const FPulled Out = PullOver(*this, bBodies);
 		TestTrue(FString::Printf(TEXT("%s: that all along"), What), Out.bAsMeant);

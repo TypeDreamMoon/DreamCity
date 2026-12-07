@@ -231,7 +231,9 @@ further one, the nearest first within each budget).
   it there: pure pursuit of its way a look-ahead off, a speed controller on throttle and brake (`DreamCityDriving.h`). Its
   way lies as far across its lane as the traffic draws it -- over towards the kerb, making way, moving over from another
   lane -- so the body goes over too (`FDreamCityVehicleSim::WayAhead`; a point of a lane's middle is no longer what it
-  gives). The body tells the traffic where it got to, and the vehicles behind keep their distance from it. Pulling over, it
+  gives). Pulling in to its place, its lane's edge is a kerb's face to a body, not a gutter: it goes over no further than
+  10 cm short of the edge, and towards the kerb no steeper than 8 degrees for how fast it goes (as at 1 m/s at least), else its front corner meets
+  the kerb, cannot be steered off it and, pressed there, is let go of. The body tells the traffic where it got to, and the vehicles behind keep their distance from it. Pulling over, it
   stands once its body is within 30 cm of the side it goes for, or has stood still 3 s there, as a body standing still goes
   over no further; one pulling into a parking spot slides in from where its body is. Going by one ahead, it goes by where
   the bodies are, of either that has one: 30 cm between them to begin, any room at all once beside it; else it keeps behind
