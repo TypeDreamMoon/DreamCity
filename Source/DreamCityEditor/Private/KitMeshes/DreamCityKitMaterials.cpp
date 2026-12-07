@@ -134,8 +134,8 @@ namespace DreamCity::KitMeshes
 			"	float p = (PeelNoise * 0.85 + PeelFine * 0.15) * 0.5 + 0.5;\n"
 			"	float edge = 1.0 - saturate(Peel) * 0.75;\n"
 			"	Mask.x = smoothstep(edge, edge + 0.03, p);\n"
-			"	float line = 1.0 - smoothstep(0.0, 0.012 + 0.018 * saturate(Cracks), abs(CrackNoise));\n"
-			"	Mask.y = line * step(1.0 - saturate(Cracks), CrackGate * 0.5 + 0.5);\n"
+			"	float crack = 1.0 - smoothstep(0.0, 0.012 + 0.018 * saturate(Cracks), abs(CrackNoise));\n"
+			"	Mask.y = crack * step(1.0 - saturate(Cracks), CrackGate * 0.5 + 0.5);\n"
 			"	Mask.z = saturate(Damage);\n"
 			"	Mask *= wear;\n"
 			"}\n");
