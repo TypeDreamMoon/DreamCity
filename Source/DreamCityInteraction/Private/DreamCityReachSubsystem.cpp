@@ -242,6 +242,7 @@ namespace DreamCityReachSubsystemPrivate
 				double Least = TNumericLimits<double>::Max();
 				double Along = 0.0;
 				double Gone = 0.0;
+				bool bFromStart = true;
 				for (int32 At = 0; At + 1 < Of.Points.Num(); ++At)
 				{
 					const FVector2D On = FMath::ClosestPointOnSegment2D(FVector2D(Blockade.Location), Of.Points[At], Of.Points[At + 1]);
@@ -250,10 +251,12 @@ namespace DreamCityReachSubsystemPrivate
 					{
 						Least = Distance;
 						Along = Gone + FVector2D::Distance(Of.Points[At], On);
+						bFromStart = FVector2D::DotProduct(FVector2D(Blockade.Across), Of.Points[At + 1] - Of.Points[At]) >= 0.0;
 					}
 					Gone += FVector2D::Distance(Of.Points[At], Of.Points[At + 1]);
 				}
-				if (Along <= Of.Length * 0.5)
+				// From the end it faces away from -- past the middle, a road stopped up at that end alone.
+				if (bFromStart)
 				{
 					Of.FreeStart = FMath::Max(Of.FreeStart, Along + DreamCity::Navigation::BlockadeDepth);
 				}
