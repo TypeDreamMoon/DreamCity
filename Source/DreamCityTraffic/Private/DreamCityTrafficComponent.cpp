@@ -1834,17 +1834,6 @@ void UDreamCityTrafficComponent::SyncBodies()
 			Lose(Slot);
 			continue;
 		}
-		// Told to go on and going nowhere a while: up against what the traffic does not know of -- a post, a wall. Driven on into
-		// it, it would only turn on it till it lost its way; let go of, it stands there, not taken up again.
-		// Its driver giving it throttle, not holding it back behind another body or easing it over to the kerb.
-		const bool bHeld = Vehicle.Command >= PressedCommand && Body.Throttle >= PressedThrottle && BodyVelocity(Actor).Size2D() < PressedSpeed;
-		Body.Pressed = bHeld ? Body.Pressed + Clock.Step : 0.0;
-		if (Body.Pressed >= PressedTime)
-		{
-			UE_LOG(LogDreamCityAgents, Log, TEXT("%s let go of vehicle %u: told on at %.0f cm/s, throttle %.2f, standing %.1f s"), *GetName(), Vehicle.Number, Vehicle.Command,
-				Body.Throttle, Body.Pressed);
-			Lose(Slot, /*bStuck*/ true);
-		}
 	}
 }
 
@@ -2112,6 +2101,19 @@ void UDreamCityTrafficComponent::DriveBodies()
 		if (Body.Mode == EDreamCityVehicleMode::Physics)
 		{
 			const FDreamCityVehicle& State = Sim->GetVehicles()[Slot];
+			// Told to go on and going nowhere a while: up against what the traffic does not know of -- a post, a wall. Driven on
+			// into it, it would only turn on it till it lost its way; let go of, it stands there, not taken up again. Its driver
+			// giving it throttle, not holding it back behind another body or easing it over to the kerb; timed on the traffic's
+			// steps, as it is driven.
+			const bool bHeld = State.Command >= PressedCommand && Body.Throttle >= PressedThrottle && BodyVelocity(Actor).Size2D() < PressedSpeed;
+			Body.Pressed = bHeld ? Body.Pressed + Clock.Step : 0.0;
+			if (Body.Pressed >= PressedTime)
+			{
+				UE_LOG(LogDreamCityAgents, Log, TEXT("%s let go of vehicle %u: told on at %.0f cm/s, throttle %.2f, standing %.1f s"), *GetName(), State.Number, State.Command,
+					Body.Throttle, Body.Pressed);
+				Lose(Slot, /*bStuck*/ true);
+				continue;
+			}
 			Sim->WayAhead(Sim->GetVehicles().HandleOf(Slot), FMath::Max(1500.0, State.Speed * 2.5), 100.0, Way);
 			FDreamCityDriverSettings Settings;
 			Settings.WheelBase = Vehicle->GetTrafficWheelBase();
