@@ -74,6 +74,11 @@ kit "@dreamcity/kits/Street"
                                    "/DreamCity/Kits/Street/SM_BusShelter_Glass3", "/DreamCity/Kits/Street/SM_BusShelter_Glass4"); } }
     // A poster column, its four faces each a 4-sheet poster's, marked point("ad") 58 cm out and 142.5 cm up.
     AdColumn { Mesh = "/DreamCity/Kits/Street/SM_AdColumn"; Size = (120cm, 120cm, 300cm); Pivot = (60cm, 60cm, 0); Up = Y; Material = Paint; Tags = "column"; }
+    // A round column of light, a screen wrapped all round its shaft from 35 cm to 3.45 m; a hologram's projector, and its light
+    // over it, nothing but light (not Nanite, nothing collides with it), standing on the same spot.
+    AdCylinder { Mesh = "/DreamCity/Kits/Street/SM_AdCylinder"; Size = (160cm, 160cm, 400cm); Pivot = (80cm, 80cm, 0); Up = Y; Material = Paint; Tags = "column"; }
+    HoloBase   { Mesh = "/DreamCity/Kits/Street/SM_HoloBase";   Size = (120cm, 120cm, 31cm);  Pivot = (60cm, 60cm, 0); Up = Y; Material = Paint; }
+    Hologram   { Mesh = "/DreamCity/Kits/Street/SM_Hologram";   Size = (240cm, 240cm, 400cm); Pivot = (120cm, 120cm, 0); Up = Y; }
 
     // A guard rail along a kerb: its span, 1 m along Y, and the post at either end of one; a litter bin; and litter scattered
     // over a metre of the ground.

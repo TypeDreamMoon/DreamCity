@@ -380,6 +380,64 @@ namespace DreamCity::KitMeshes
 			B.Box(FVector(6, 2, 60), FVector(114, 4, 225), ESurface::Aluminium, 0);
 		}
 
+		/** The sides of a round shape narrowing or widening from Radius0 at Z0 to Radius1 at Z1 round (X, Y), with no ends. */
+		void Frustum(FPieceBuilder& B, const double X, const double Y, const double Radius0, const double Radius1, const double Z0, const double Z1, const int32 Sides, const ESurface Surface)
+		{
+			const TArray<FVector2D> Low = Ring(X, Y, Radius0, Sides);
+			const TArray<FVector2D> High = Ring(X, Y, Radius1, Sides);
+			for (int32 Side = 0; Side < Sides; ++Side)
+			{
+				const int32 Next = (Side + 1) % Sides;
+				const FVector Corners[] = { FVector(Low[Side], Z0), FVector(Low[Next], Z0), FVector(High[Next], Z1), FVector(High[Side], Z1) };
+				const FVector2D Middle = (Low[Side] + Low[Next]) / 2.0;
+				B.Polygon(Corners, FVector(Middle.X - X, Middle.Y - Y, 0.0).GetSafeNormal(), Surface);
+			}
+		}
+
+		/** A drum of Sides round (X, Y), Radius out, from Z0 to Z1, both ends capped. */
+		void Drum(FPieceBuilder& B, const double X, const double Y, const double Radius, const double Z0, const double Z1, const int32 Sides, const ESurface Surface)
+		{
+			B.Prism(Ring(X, Y, Radius, Sides), FVector::XAxisVector, FVector::YAxisVector, FVector::ZAxisVector, Z0, Z1, Surface);
+		}
+
+		/**
+		 * A round column of light for a shop street or a plaza, 160 cm across and 4 m high: a dark plinth 25 cm high, a shaft
+		 * 140 cm across wrapped all round in a screen from 35 cm to 3.45 m, a satin ring 2 cm proud at either end of it, and a
+		 * cap as wide as the plinth.
+		 */
+		void AdCylinder(FPieceBuilder& B)
+		{
+			Drum(B, 80, 80, 80, 0, 25, 24, ESurface::Paint);
+			Drum(B, 80, 80, 72, 25, 35, 24, ESurface::Aluminium);
+			Drum(B, 80, 80, 70, 35, 345, 24, ESurface::LedWrap);
+			Drum(B, 80, 80, 72, 345, 355, 24, ESurface::Aluminium);
+			Drum(B, 80, 80, 80, 355, 400, 24, ESurface::Paint);
+		}
+
+		/** A hologram's projector on the ground, 120 cm across and 31 cm high: a dark drum, a satin rim, and its lens, a pale disc
+		 *  70 cm across standing a centimetre proud of the top. */
+		void HoloBase(FPieceBuilder& B)
+		{
+			Drum(B, 60, 60, 60, 0, 26, 16, ESurface::Paint);
+			Drum(B, 60, 60, 60, 26, 30, 16, ESurface::Aluminium);
+			Drum(B, 60, 60, 35, 30, 31, 16, ESurface::Lens);
+		}
+
+		/**
+		 * A hologram's light over its projector (HoloBase), 240 cm across and 4 m high, nothing but light: a beam widening from
+		 * the projector's middle, 70 cm across, to 180 cm at 1.5 m; a halo 2.4 m across round its top; and over it two panes
+		 * crossed at its middle, 2.4 m wide, from 1.5 m to 4 m.
+		 */
+		void Hologram(FPieceBuilder& B)
+		{
+			Frustum(B, 120, 120, 35, 90, 0, 150, 16, ESurface::Hologram);
+			Frustum(B, 120, 120, 120, 120, 150, 158, 24, ESurface::Hologram);
+			const FVector AlongX[] = { FVector(0, 120, 150), FVector(240, 120, 150), FVector(240, 120, 400), FVector(0, 120, 400) };
+			B.Polygon(AlongX, FVector(0, -1, 0), ESurface::Hologram);
+			const FVector AlongY[] = { FVector(120, 0, 150), FVector(120, 240, 150), FVector(120, 240, 400), FVector(120, 0, 400) };
+			B.Polygon(AlongY, FVector(1, 0, 0), ESurface::Hologram);
+		}
+
 		/** A decal on the ground: a flat square a metre across, a centimetre up, facing up and nothing else; its decal material
 		 *  draws the stain, the patch or the puddle on what lies under it, and nothing at its edges. */
 		void Stain(FPieceBuilder& B)
@@ -745,11 +803,20 @@ namespace DreamCity::KitMeshes
 			Out.bDecal = true;
 			return Out;
 		}
+
+		/** Light alone standing on the ground, as a piece standing on it is modelled. */
+		FKitPiece LightPiece(const TCHAR* Slot, const FVector& Size, const FVector& Pivot, void (*Build)(FPieceBuilder&))
+		{
+			FKitPiece Out = StreetPiece(Slot, Size, Pivot, Build);
+			Out.bLightOnly = true;
+			return Out;
+		}
 	}
 
 	TArray<FKitPiece> StreetPieces()
 	{
 		using StreetMeshes::DecalPiece;
+		using StreetMeshes::LightPiece;
 		using StreetMeshes::StreetPiece;
 		return {
 			StreetPiece(TEXT("Lamp"), FVector(180, 40, 870), FVector(20, 20, 0), &StreetMeshes::Lamp),
@@ -779,6 +846,9 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("BusShelter_Glass3"), FVector(150, 400, 260), FVector(75, 200, 0), &StreetMeshes::BusShelterGlass3),
 			StreetPiece(TEXT("BusShelter_Glass4"), FVector(150, 400, 260), FVector(75, 200, 0), &StreetMeshes::BusShelterGlass4),
 			StreetPiece(TEXT("AdColumn"), FVector(120, 120, 300), FVector(60, 60, 0), &StreetMeshes::AdColumn),
+			StreetPiece(TEXT("AdCylinder"), FVector(160, 160, 400), FVector(80, 80, 0), &StreetMeshes::AdCylinder),
+			StreetPiece(TEXT("HoloBase"), FVector(120, 120, 31), FVector(60, 60, 0), &StreetMeshes::HoloBase),
+			LightPiece(TEXT("Hologram"), FVector(240, 240, 400), FVector(120, 120, 0), &StreetMeshes::Hologram),
 			StreetPiece(TEXT("Rail"), FVector(10, 100, 90), FVector(5, 0, 0), &StreetMeshes::Rail),
 			StreetPiece(TEXT("Rail_Broken"), FVector(10, 100, 90), FVector(5, 0, 0), &StreetMeshes::RailBroken),
 			StreetPiece(TEXT("Rail_Piece1"), FVector(10, 100, 90), FVector(5, 0, 0), &StreetMeshes::RailPiece1),

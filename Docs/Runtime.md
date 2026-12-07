@@ -477,6 +477,30 @@ a `UDreamCityInteractorComponent` to a player, which binds no input and plays no
 animation plays what it says; and, with rules of its own, gives the interaction `SetPolicy` for who may use what,
 `SetDoorRule` a layer of the doors' locks, `SetHomeRule` who lives behind a home's door (`Interaction.md`).
 
+## A board a game writes on
+
+A board is a screen a game puts lines of its own on, between the board's own: a city's grammars mark it
+`point(("screen", "board"), Size = (w, h))`, and a game names it by an anchor of its city's (`City.md`, Anchors) -- the board
+is the screen so marked nearest the anchor's place, within 80 m, the lower point first where two are as near
+(`DreamCity::Boards::FindScreen`). The board's lines come from the world's `UDreamCityBoardsSubsystem`:
+
+- `Configure(Board, Rows, BeatSeconds)`: how many lines it shows (6) and how long each takes to crawl in (1.5 s);
+- `SetAmbientEntries(Board, Lines)`: its own lines, shown in turn, again and again;
+- `InjectEntry(Board, Text, HoldBeats)`: a game's line, the next to come in after the one crawling in now -- at the same
+  pace, in the same place, a line among the board's own -- and once it is wholly in, the board stands still `HoldBeats`
+  beats (1) before it crawls on. Lines injected while others wait come in in their order. It answers whether the city has
+  that board.
+
+`OnEntryShown` says when a game's line has come wholly in. `GetBoardView` is the board as it stands: its lines, one more than
+its rows while one crawls in, and how far it has crawled; `FindBoard` where it is in the world and how big. What draws a
+board is anything that says `IDreamCityScreenContent` and has said so to the subsystem (`RegisterContent`): its `DrawBoard`
+is called each time the board moves. Dream City draws none itself; its DreamGUI extra (`Extras/DreamCityDreamGUI`) puts a
+page of the game's over the board, which draws the lines in its own type. The lines move the same in every run: a beat is a
+beat of the world's time, and nothing in them is random
+(`DreamCity.Boards.AGamesLineComesInBetweenTheBoardsOwnAtTheirPaceAndHoldsTheBoardABeat`).
+
+A screen marked a board that no game names is a screen like any other.
+
 ## The shops' rooms
 
 A shop's room (City.md, Rooms) is furnished only near a player, by the world's interiors (`DreamCityInteriors`): as a world

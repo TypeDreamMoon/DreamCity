@@ -849,6 +849,16 @@ stays connected however often the library's are made again
   pivot at its foot's middle, and on each of its four faces an aluminium frame 2 cm proud of it, 1.08 m wide and 1.65 m high
   from 60 cm up, where a 4-sheet poster (1.016 m by 1.524 m) shows: a profile marks each face `point("ad")`, 58 cm out from
   the middle and 1.425 m up (City.md, Adverts).
+- Its round column of light, `AdCylinder`, for a shop street or a plaza: a dark plinth and cap 1.6 m across, 4 m high, and
+  between them a shaft 1.4 m across wrapped all round in a screen from 35 cm to 3.45 m, `LedWrap`, a satin ring at either
+  end of it. `MI_LedWrap` is of the screens' master (`M_Screen`), its colours full, 1.2 by day and 5 at night, each picture
+  held six seconds.
+- Its hologram: `HoloBase`, the projector on the ground, a dark drum 1.2 m across and 31 cm high with its lens on top, and
+  `Hologram`, the light over it, to stand on the same spot: a beam widening from the lens to 1.8 m across at 1.5 m up, a
+  halo round its top 2.4 m across, and two panes crossed over it, as wide, up to 4 m. It is nothing but light,
+  `MI_Hologram`, of its own master, `M_DreamCityHologram`: unlit, both sides, added over what is behind it, its edge seen
+  side on brightest, fine lines climbing it and a brighter band sweeping up it, a flicker now and then, 0.8 by day and 3 at
+  night; so its mesh is not Nanite, which draws nothing translucent, and nothing collides with it.
 - The tower's advertisements: `L00_Posters`, a ground floor's module where there is no shop, as wide and high as its shop
   front `L00_Foundation_02` and with its piers, plinth and sign band, a wall where the glass would be and two posters'
   frames on it side by side, 1.12 m wide and 1.65 m high from 80 cm up, each a 4-sheet's, marked `point("ad")` 63 cm

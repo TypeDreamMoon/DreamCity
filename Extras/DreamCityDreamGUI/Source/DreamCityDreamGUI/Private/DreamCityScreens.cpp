@@ -108,7 +108,15 @@ void UDreamCityScreensSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 			BrandWidgets.Add(Each.Key, Class);
 		}
 	}
-	if (Widgets.IsEmpty() && BrandWidgets.IsEmpty())
+	BoardWidgets.Reset();
+	for (const TPair<FName, TSoftClassPtr<UDreamUserWidget>>& Each : GetDefault<UDreamCityScreensSettings>()->BoardWidgets)
+	{
+		if (UClass* Class = Each.Value.LoadSynchronous())
+		{
+			BoardWidgets.Add(Each.Key, Class);
+		}
+	}
+	if (Widgets.IsEmpty() && BrandWidgets.IsEmpty() && BoardWidgets.IsEmpty())
 	{
 		return;
 	}
@@ -140,6 +148,7 @@ void UDreamCityScreensSubsystem::Dress(AActor* Actor)
 	UDreamCityScreensComponent* Screens = NewObject<UDreamCityScreensComponent>(City, TEXT("DreamCityScreens"), RF_Transient);
 	Screens->Widgets = Widgets;
 	Screens->BrandWidgets = BrandWidgets;
+	Screens->BoardWidgets = BoardWidgets;
 	Screens->MaxScreens = Settings->MaxScreens;
 	Screens->Reach = Settings->Reach;
 	Screens->FadeFrom = Settings->FadeFrom;

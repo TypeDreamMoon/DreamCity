@@ -135,9 +135,9 @@ namespace DreamCityKitMeshesCommandletPrivate
 		Mesh->GetOriginalSectionInfoMap().CopyFrom(Mesh->GetSectionInfoMap());
 
 		FMeshNaniteSettings Nanite = Mesh->GetNaniteSettings();
-		Nanite.bEnabled = !Piece.bDecal;
+		Nanite.bEnabled = !Piece.bDecal && !Piece.bLightOnly;
 		Mesh->SetNaniteSettings(Nanite);
-		if (Piece.bDecal)
+		if (Piece.bDecal || Piece.bLightOnly)
 		{
 			Mesh->PostEditChange();
 			return Mesh;
@@ -324,6 +324,9 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 		Screen->PostEditChange();
 		Failed += Save(Screen) ? 0 : 1;
 	}
+	// A hologram's master, light alone added over what is behind it.
+	UMaterial* HologramMaster = CreateHologramMaster(PackageFor(HologramMasterPath), FName(FPackageName::GetShortName(HologramMasterPath)), Parameters);
+	Failed += Save(HologramMaster) ? 0 : 1;
 	// The piers' panels of light (the LightPanel street surface): the screens' master, their colours full, dim by day and
 	// glowing at night, each held half a minute.
 	{
@@ -364,6 +367,30 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 			UMaterialInstanceConstant* Lightbox = CreateAdInstance(PackageFor(Path), FName(FPackageName::GetShortName(Path)), AdMaster, BlankLightboxLook());
 			Materials.Add(Surface, Lightbox);
 			Failed += Save(Lightbox) ? 0 : 1;
+			continue;
+		}
+		// A column's wrap of light is of the screens' master, its colours full, dim by day and bright at night, each picture
+		// held six seconds; a hologram's light of its own master.
+		if (Surface == ESurface::LedWrap)
+		{
+			UMaterialInstanceConstant* Wrap = NewObject<UMaterialInstanceConstant>(PackageFor(Path), FName(FPackageName::GetShortName(Path)), RF_Public | RF_Standalone);
+			Wrap->SetParentEditorOnly(ScreenMaster);
+			Wrap->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Saturation")), 0.85f);
+			Wrap->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Day")), 1.2f);
+			Wrap->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("AtNight")), 5.0f);
+			Wrap->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Hold")), 6.0f);
+			Wrap->PostEditChange();
+			Materials.Add(Surface, Wrap);
+			Failed += Save(Wrap) ? 0 : 1;
+			continue;
+		}
+		if (Surface == ESurface::Hologram)
+		{
+			UMaterialInstanceConstant* Light = NewObject<UMaterialInstanceConstant>(PackageFor(Path), FName(FPackageName::GetShortName(Path)), RF_Public | RF_Standalone);
+			Light->SetParentEditorOnly(HologramMaster);
+			Light->PostEditChange();
+			Materials.Add(Surface, Light);
+			Failed += Save(Light) ? 0 : 1;
 			continue;
 		}
 		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Path), FName(FPackageName::GetShortName(Path)), Master, LookOf(Surface));

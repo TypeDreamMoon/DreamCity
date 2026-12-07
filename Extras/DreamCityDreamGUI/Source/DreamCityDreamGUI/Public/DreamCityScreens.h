@@ -63,6 +63,12 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Screens")
 	TMap<FName, TSoftClassPtr<UDreamUserWidget>> BrandWidgets;
 
+	/** The page a board shows, by the anchor naming it (PLAZA_BOARD, AD_STREET): its screen the one marked a board nearest the
+	 *  anchor (DreamCity::Boards::FindScreen). The page draws the board's lines itself, registering for them with
+	 *  UDreamCityBoardsSubsystem; it is shown before any other page, its screen given no other. */
+	UPROPERTY(Config, EditAnywhere, Category = "Screens")
+	TMap<FName, TSoftClassPtr<UDreamUserWidget>> BoardWidgets;
+
 	/** How many screens show a page at once: each is a DreamGUI canvas and a draw of its own. */
 	UPROPERTY(Config, EditAnywhere, Category = "Screens", meta = (ClampMin = 0, ClampMax = 64))
 	int32 MaxScreens = 6;
@@ -98,6 +104,9 @@ private:
 
 	UPROPERTY(Transient)
 	TMap<FName, TSubclassOf<UDreamUserWidget>> BrandWidgets;
+
+	UPROPERTY(Transient)
+	TMap<FName, TSubclassOf<UDreamUserWidget>> BoardWidgets;
 
 	FDelegateHandle Spawned;
 };
