@@ -185,7 +185,8 @@ in a game. Each step:
   traffic is first made, or made again, the lanes fill at once, seen or not.
 
 - **Pulling over.** A vehicle told to (`FDreamCityVehicleOrders::PullOver`: a lane, how far along it, how far over, how long)
-  drives up to its place as to a stop line, easing over towards the kerb over its last 30 m, signalling to the kerb, and stands
+  drives up to its place as to a stop line, easing over towards the kerb over its last 30 m -- not while one stands pulled over
+  ahead of it in its lane short of its place: it keeps out in its lane, goes by that one as it can, and eases in past it --, signalling to the kerb, and stands
   there `Dwell` seconds; then it signals away from the kerb, waits for room behind it -- whoever comes there need brake no
   harder than is safe; one standing or creeping close behind it, waiting on it, it goes ahead of -- and eases back into its lane. It changes lanes of its own choosing no more until it is back -- but one
   more than 50 m short of its place along its way, that comes up behind one standing or creeping there -- with as much road
