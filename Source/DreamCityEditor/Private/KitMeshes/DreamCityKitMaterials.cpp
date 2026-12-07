@@ -3023,8 +3023,40 @@ namespace DreamCity::KitMeshes
 		Lit->DefaultValue = true;
 		Lit->A.Connect(0, Unfaced);
 		Lit->B.Connect(0, LiteWindows);
-		UMaterialEditingLibrary::ConnectMaterialProperty(Shown, FString(), MP_BaseColor);
-		UMaterialEditingLibrary::ConnectMaterialProperty(Lit, FString(), MP_EmissiveColor);
+		// Worn as the game's round says (MPC_DreamCity's RoundPeel and RoundDamage; DreamCityRoundLook.h), as the near masters wear
+		// their pieces, coarser: peeled to BareColour in patches 8 m across fixed over the world, more of them as Peel grows; greyed
+		// and dimmed by the damage, its lit windows dimmed too. A crack is too thin to see from far, a glitch too quick. Nothing in
+		// the first round, where all is 0.
+		UMaterialExpressionVectorParameter* Bare = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
+		Bare->ParameterName = BareColourName;
+		Bare->DefaultValue = FLinearColor(0.42f, 0.40f, 0.37f);
+		UMaterialExpression* const Peel = Collected(DreamCity::RoundLook::Peel, 0.0f);
+		UMaterialExpression* const Damage = Collected(DreamCity::RoundLook::Damage, 0.0f);
+		const TPair<FName, UMaterialExpression*> WornInputs[] = {
+			{ TEXT("Colour"), Shown },
+			{ TEXT("Bare"), Bare },
+			{ TEXT("WorldPos"), Where },
+			{ TEXT("Peel"), Peel },
+			{ TEXT("Damage"), Damage },
+		};
+		UMaterialExpressionCustom* Worn = Custom(TEXT("Far round wear"), CMOT_Float3, TEXT(
+			"float3 c = Colour;\n"
+			"if (Peel + Damage > 0.0)\n"
+			"{\n"
+			"    float3 Patch = floor(WorldPos / 800.0);\n"
+			"    float h = frac(sin(dot(Patch, float3(12.9898, 78.233, 37.719))) * 43758.5453);\n"
+			"    c = lerp(c, Bare, step(1.0 - saturate(Peel) * 0.75, h));\n"
+			"    float grey = dot(c, float3(0.3, 0.59, 0.11));\n"
+			"    c = lerp(c, grey.xxx, 0.5 * saturate(Damage)) * (1.0 - 0.3 * saturate(Damage));\n"
+			"}\n"
+			"return c;\n"), WornInputs);
+		const TPair<FName, UMaterialExpression*> DimInputs[] = {
+			{ TEXT("Lit"), Lit },
+			{ TEXT("Damage"), Damage },
+		};
+		UMaterialExpressionCustom* Dimmed = Custom(TEXT("Far round dim"), CMOT_Float3, TEXT("return Lit * (1.0 - 0.5 * saturate(Damage));\n"), DimInputs);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Worn, FString(), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Dimmed, FString(), MP_EmissiveColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.85f), FString(), MP_Roughness);
 		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
 
