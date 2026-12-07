@@ -796,6 +796,145 @@ bool FDreamCityGiveWayHeldTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityShortWayOutTest, "DreamCity.Traffic.JunctionControl.OneGoesOntoAnEmptyWayOutShorterThanItNeedsWithItsGap",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityShortWayOutTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityCompiledCity City = Compile(*this, CrossTown(false));
+	const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+	const int32 Cross = TeeOf(Layout);
+	if (!TestTrue(TEXT("the cross"), Cross != INDEX_NONE))
+	{
+		return false;
+	}
+	const FDreamCityLaneGraph Plain(Layout.Traffic);
+	int32 Way = INDEX_NONE;
+	for (const int32 Each : WaysThrough(Plain, Cross))
+	{
+		Way = Way == INDEX_NONE && !Plain.GetTrack(Plain.NextOf(Each)[0]).bLeaves ? Each : Way;
+	}
+	if (!TestTrue(TEXT("a way through"), Way != INDEX_NONE))
+	{
+		return false;
+	}
+	// Its gap kept behind what is ahead as long as the whole way out: as a long van's body and gap on a short lane between two
+	// junctions near each other. The way out empty, it goes on onto it, not waiting at its line for room it never has.
+	const int32 Out = Plain.NextOf(Way)[0];
+	FDreamCityTrafficSettings Settings;
+	Settings.Density = 0.0;
+	Settings.MaxVehicles = 0;
+	Settings.MinGap = Plain.GetTrack(Out).Length;
+	FDreamCityVehicleSim Sim(MakeShared<const FDreamCityLaneGraph>(Layout.Traffic), {}, {}, Settings, 9, TArray<bool>(), RulesOf(Layout, City.Definition));
+	const FDreamCityLaneGraph& Graph = Sim.GetGraph();
+	FDreamCityViewer Viewer;
+	Viewer.Location = FVector(0.0, 0.0, 5000.0);
+	Viewer.Forward = -FVector::UpVector;
+	Viewer.HalfFieldOfView = FMath::DegreesToRadians(60.0);
+	const int32 In = Graph.PreviousOf(Way)[0];
+	const FDreamCityTrack& Lane = Graph.GetTrack(In);
+	const double Front = (Lane.StopAt >= 0.0 ? Lane.StopAt : Lane.Length) - 300.0;
+	const FDreamCityAgentHandle Handle = Sim.Add(In, Front, 0.0);
+	Sim.SetWay(Handle, { In, Way, Out }, Front);
+	double Onto = -1.0;
+	for (int32 Round = 0; Round < 30 * 30 && Onto < 0.0; ++Round)
+	{
+		Sim.Step(1.0 / 30.0, { Viewer });
+		const FDreamCityVehicle* Its = Sim.GetVehicles().Find(Handle);
+		Onto = Its && Its->Place.Track == Out ? Sim.GetTime() : Onto;
+	}
+	AddInfo(FString::Printf(TEXT("way out %.0f cm, gap %.0f cm: onto it at %.1f s"), Graph.GetTrack(Out).Length, Settings.MinGap, Onto));
+	TestTrue(FString::Printf(TEXT("onto the empty way out: %.1f s"), Onto), Onto >= 0.0 && Onto < 15.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGiveWayLetGoTest, "DreamCity.Traffic.JunctionControl.OneWithTheWayIsNotHeldByOneLetGoThatCannotGo",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityGiveWayLetGoTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityCompiledCity City = Compile(*this, CrossTown(true));
+	const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+	const int32 Cross = TeeOf(Layout);
+	if (!TestTrue(TEXT("the cross"), Cross != INDEX_NONE))
+	{
+		return false;
+	}
+	FDreamCityTrafficSettings Settings;
+	Settings.Density = 0.0;
+	Settings.MaxVehicles = 0;
+	FDreamCityVehicleSim Sim(MakeShared<const FDreamCityLaneGraph>(Layout.Traffic), {}, {}, Settings, 9, TArray<bool>(), RulesOf(Layout, City.Definition));
+	const FDreamCityLaneGraph& Graph = Sim.GetGraph();
+	// A way off the lane giving way and a way off the avenue, on its way over it, that cross and go out onto different lanes.
+	const TArray<int32> Ways = WaysThrough(Graph, Cross);
+	const auto OnAvenue = [&Graph, &Layout](const int32 Way) { return ClassOfLane(Layout, Graph.PreviousOf(Way)[0]) == TEXT("Avenue"); };
+	int32 Minor = INDEX_NONE;
+	int32 Major = INDEX_NONE;
+	for (const int32 A : Ways)
+	{
+		for (const int32 B : Ways)
+		{
+			if (Minor == INDEX_NONE && !OnAvenue(A) && OnAvenue(B) && WaysCross(Graph, A, B) && Graph.NextOf(A)[0] != Graph.NextOf(B)[0])
+			{
+				Minor = A;
+				Major = B;
+			}
+		}
+	}
+	if (!TestTrue(TEXT("a way off the lane and one off the avenue that cross"), Minor != INDEX_NONE))
+	{
+		return false;
+	}
+	FDreamCityViewer Viewer;
+	Viewer.Location = FVector(0.0, 0.0, 5000.0);
+	Viewer.Forward = -FVector::UpVector;
+	Viewer.HalfFieldOfView = FMath::DegreesToRadians(60.0);
+	const double Step = 1.0 / 30.0;
+	// The one off the lane stands at its line with its way out full -- one standing just onto it, held there -- longer than it
+	// waits to be let go; then one comes along the avenue and stops for it. Let go, it can go nowhere all the same: the one with
+	// the way goes on, not waiting on it for ever.
+	const int32 Out = Graph.NextOf(Minor)[0];
+	Sim.Add(Out, 600.0, 0.0);
+	FDreamCityObstacle Held;
+	Held.Track = Out;
+	Held.Distance = 650.0;
+	Held.Length = 20.0;
+	Sim.SetObstacles({ Held });
+	const auto PutAt = [&Sim, &Graph](const int32 Way, const double Short)
+	{
+		const int32 In = Graph.PreviousOf(Way)[0];
+		const FDreamCityTrack& Lane = Graph.GetTrack(In);
+		const double Front = (Lane.StopAt >= 0.0 ? Lane.StopAt : Lane.Length) - Short;
+		const FDreamCityAgentHandle Handle = Sim.Add(In, Front, 0.0);
+		Sim.SetWay(Handle, { In, Way, Graph.NextOf(Way)[0] }, Front);
+		return Handle;
+	};
+	const FDreamCityAgentHandle Blocked = PutAt(Minor, 0.0);
+	const double Came = Settings.YieldPatience + 3.0;
+	FDreamCityAgentHandle Then;
+	double Through = -1.0;
+	bool bMinorIn = false;
+	for (int32 Round = 0; Round < 60 * 30 && Through < 0.0; ++Round)
+	{
+		if (Round == FMath::RoundToInt32(Came / Step))
+		{
+			Then = PutAt(Major, 300.0);
+		}
+		Sim.Step(Step, { Viewer });
+		const FDreamCityVehicle* Its = Then.IsValid() ? Sim.GetVehicles().Find(Then) : nullptr;
+		if (Its && Its->Place.Track == Graph.NextOf(Major)[0])
+		{
+			Through = Sim.GetTime() - Came;
+		}
+		const FDreamCityVehicle* Ahead = Sim.GetVehicles().Find(Blocked);
+		bMinorIn |= Ahead && Ahead->Place.Track != Graph.PreviousOf(Minor)[0];
+	}
+	AddInfo(FString::Printf(TEXT("the one with the way through %.1f s after it came; the one let go went in %d"), Through, bMinorIn));
+	TestTrue(TEXT("the one with nowhere to go stays at its line"), !bMinorIn);
+	TestTrue(FString::Printf(TEXT("the one with the way goes through, not waiting on it for ever: %.1f s"), Through), Through >= 0.0 && Through < 20.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGiveWayRoadTest, "DreamCity.Traffic.JunctionControl.ARoadOnItsWayHasItOverOneGivingWayHoweverItTurns",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

@@ -724,7 +724,8 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 			FString Duty;
 			FString Where;
 			TArray<FString> Numbers;
-			// <Duty>@sent<k>+<cm>,<Seconds>[,<Dwell>]: to that far along the lane the k-th vehicle sent is on, as it is then.
+			// <Duty>@sent<k>+<cm>,<Seconds>[,<Dwell>]: to that far along the lane the k-th vehicle sent is on, as it is then --
+			// past its end, on straight through the junction onto the lane after.
 			if (Entry.Split(TEXT("@"), &Duty, &Where) && Where.StartsWith(TEXT("sent")) && Where.ParseIntoArray(Numbers, TEXT(",")) >= 2)
 			{
 				FString Which;
@@ -1162,9 +1163,33 @@ void UDreamCityShotTour::TendStimuli(UWorld& World, const float DeltaTime)
 					bFound = true;
 					bStands = Vehicle.PullStage == EDreamCityPullStage::Standing;
 					const FDreamCityLaneGraph& Graph = Sim->GetGraph();
-					const double Distance = FMath::Min(Vehicle.Place.Distance + Dispatch.Ahead, Graph.GetTrack(Vehicle.Place.Track).Length - 300.0);
-					Ahead = Distance - Vehicle.Place.Distance;
-					Dispatch.Location = Graph.PointAt(Vehicle.Place.Track, Distance);
+					// Past its lane's end: on straight through the junction onto the lane after it, as far again, up to three.
+					int32 Lane = Vehicle.Place.Track;
+					double Distance = Vehicle.Place.Distance + Dispatch.Ahead;
+					Ahead = 0.0;
+					for (int32 Hop = 0; Hop < 3 && Distance > Graph.GetTrack(Lane).Length - 300.0; ++Hop)
+					{
+						int32 Straight = INDEX_NONE;
+						for (const int32 Through : Graph.NextOf(Lane))
+						{
+							Straight = Straight == INDEX_NONE && Graph.GetTrack(Through).Turn == EDreamCityTurn::Straight && !Graph.NextOf(Through).IsEmpty() ? Through : Straight;
+						}
+						if (Straight == INDEX_NONE || !Graph.GetTrack(Graph.NextOf(Straight)[0]).IsLane())
+						{
+							break;
+						}
+						Distance -= Graph.GetTrack(Lane).Length + Graph.GetTrack(Straight).Length;
+						Ahead += Graph.GetTrack(Lane).Length + Graph.GetTrack(Straight).Length;
+						Lane = Graph.NextOf(Straight)[0];
+					}
+					Distance = FMath::Clamp(Distance, 300.0, Graph.GetTrack(Lane).Length - 300.0);
+					Ahead += Distance - Vehicle.Place.Distance;
+					// Over towards that lane's kerb, so that the place found nearest is on its side of the road, not the other's: the
+					// one sent comes up the same way.
+					FVector Along;
+					const FVector On = Graph.PointAt(Lane, Distance, &Along);
+					const double Kerb = Sim->GetSettings().bKeepRight ? 1.0 : -1.0;
+					Dispatch.Location = On + FVector(-Along.Y, Along.X, 0.0).GetSafeNormal() * (Kerb * 350.0);
 				});
 			}
 			if (bFound && !bStands)
@@ -1782,6 +1807,42 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 						}
 					});
 					UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d near the camera:%s"), *Shots[Current].Name, Moved, *Near);
+					// One near waiting at its line two minutes and more, not pulled over: its ways out, and what stands within 25 m.
+					if (Moved % 60 == 0)
+					{
+						const FDreamCityLaneGraph& LongGraph = Sim->GetGraph();
+						Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Long)
+						{
+							const FVector LongAt = LongGraph.PointAt(Long.Place.Track, Long.Place.Distance);
+							if (Long.PullStage == EDreamCityPullStage::Standing || Long.WaitingSince < 0.0 || Sim->GetTime() - Long.WaitingSince < 60.0
+								|| FVector::Dist2D(LongAt, Camera->GetActorLocation()) >= 8000.0)
+							{
+								return;
+							}
+							FString Stood = FString::Printf(TEXT(" #%u %d %.0f/%.0f line %.0f next %d stage %d waiting %.0f s; out"), Long.Number, Long.Place.Track, Long.Place.Distance,
+								LongGraph.GetTrack(Long.Place.Track).Length, LongGraph.GetTrack(Long.Place.Track).StopAt, Long.NextMovement, int32(Long.PullStage), Sim->GetTime() - Long.WaitingSince);
+							for (const int32 LongOut : Long.NextMovement != INDEX_NONE ? LongGraph.NextOf(Long.NextMovement) : TConstArrayView<int32>())
+							{
+								Stood += FString::Printf(TEXT(" %d (%.0f, from"), LongOut, LongGraph.GetTrack(LongOut).Length);
+								for (const int32 LongInto : LongGraph.PreviousOf(LongOut))
+								{
+									Stood += FString::Printf(TEXT(" %d"), LongInto);
+								}
+								Stood += TEXT(")");
+							}
+							Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& By)
+							{
+								if (&By != &Long && FVector::Dist2D(LongGraph.PointAt(By.Place.Track, By.Place.Distance), LongAt) < 4000.0)
+								{
+									Stood += FString::Printf(TEXT(" [#%u %s %d %.0f/%.0f next %d %.0f km/h stage %d standing %.0f waiting %.0f way %d]"), By.Number,
+										LongGraph.GetTrack(By.Place.Track).IsLane() ? TEXT("lane") : TEXT("mv"), By.Place.Track, By.Place.Distance,
+										LongGraph.GetTrack(By.Place.Track).Length, By.NextMovement, By.Speed * 0.036, int32(By.PullStage), By.Standing,
+										By.WaitingSince >= 0.0 ? Sim->GetTime() - By.WaitingSince : -1.0, By.HasWay());
+								}
+							});
+							UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d long at its line:%s"), *Shots[Current].Name, Moved, *Stood);
+						});
+					}
 				}
 			}
 		}
@@ -1805,6 +1866,139 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 							*Shots[Current].Name, Moved, Number, *Sim->GetGraph().PointAt(Vehicle->Place.Track, Vehicle->Place.Distance).ToCompactString(), Vehicle->Speed * 0.036,
 							Vehicle->HasWay() ? TEXT("on") : TEXT("off"), int32(Vehicle->PullStage), It->HasCall(Number), Vehicle->Leaves(),
 							FVector::Dist(Sim->GetGraph().PointAt(Vehicle->Place.Track, Vehicle->Place.Distance), Camera->GetActorLocation()) / 100.0);
+						// Slow or standing: what it is held by -- the one ahead on its track or the next, its light, its turn at its line.
+						if (Vehicle->Speed < 100.0)
+						{
+							const FDreamCityLaneGraph& Graph = Sim->GetGraph();
+							const FDreamCityTrack& On = Graph.GetTrack(Vehicle->Place.Track);
+							const FDreamCityVehicle* Ahead = nullptr;
+							double Gap = TNumericLimits<double>::Max();
+							const int32 Next = Vehicle->NextMovement;
+							Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Each)
+							{
+								const double Back = Each.Place.Distance - Sim->GetKinds()[Each.Kind].Length;
+								const double Between = Each.Place.Track == Vehicle->Place.Track && Each.Place.Distance > Vehicle->Place.Distance ? Back - Vehicle->Place.Distance
+									: Each.Place.Track == Next && Next != INDEX_NONE ? On.Length - Vehicle->Place.Distance + Back : TNumericLimits<double>::Max();
+								if (&Each != Vehicle && Between < Gap)
+								{
+									Gap = Between;
+									Ahead = &Each;
+								}
+							});
+							const EDreamCitySignal Light = Next != INDEX_NONE ? Sim->SignalOf(Next) : EDreamCitySignal::None;
+							UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d vehicle #%d held: %s %d at %.0f of %.0f, next %d light %d, at its line %d, waiting %.1f s, yield %d; ahead %s"),
+								*Shots[Current].Name, Moved, Number, On.IsLane() ? TEXT("lane") : TEXT("movement"), Vehicle->Place.Track, Vehicle->Place.Distance, On.Length,
+								Next, int32(Light), Vehicle->bStoppedAtLine, Vehicle->WaitingSince >= 0.0 ? Sim->GetTime() - Vehicle->WaitingSince : -1.0, int32(Vehicle->Yield),
+								Ahead ? *FString::Printf(TEXT("#%u %.0f cm on, %.0f km/h, stage %d, standing %.0f s, way %d"), Ahead->Number, Gap, Ahead->Speed * 0.036,
+									int32(Ahead->PullStage), Ahead->Standing, Ahead->HasWay()) : TEXT("none"));
+							// What stands round one waiting at its line, within 40 m -- where it is, where it goes, how it stands -- and the ways out.
+							const auto AroundOf = [Sim, &Graph](const FDreamCityVehicle& Held)
+							{
+								const int32 HeldNext = Held.NextMovement;
+								const FVector HeldAt = Graph.PointAt(Held.Place.Track, Held.Place.Distance);
+								FString AroundIt = FString::Printf(TEXT(" line %.0f; out"), Graph.GetTrack(Held.Place.Track).StopAt);
+								if (HeldNext != INDEX_NONE)
+								{
+									for (const int32 Out : Graph.NextOf(HeldNext))
+									{
+										AroundIt += FString::Printf(TEXT(" %d (%.0f, from"), Out, Graph.GetTrack(Out).Length);
+										for (const int32 Into : Graph.PreviousOf(Out))
+										{
+											AroundIt += FString::Printf(TEXT(" %d"), Into);
+										}
+										AroundIt += TEXT(")");
+									}
+								}
+								Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Each)
+								{
+									const FVector EachAt = Graph.PointAt(Each.Place.Track, Each.Place.Distance);
+									if (&Each != &Held && FVector::Dist2D(EachAt, HeldAt) < 4000.0)
+									{
+										AroundIt += FString::Printf(TEXT(" [#%u %s %d %.0f/%.0f next %d %.0f km/h stage %d standing %.0f waiting %.0f way %d]"), Each.Number,
+											Graph.GetTrack(Each.Place.Track).IsLane() ? TEXT("lane") : TEXT("mv"), Each.Place.Track, Each.Place.Distance,
+											Graph.GetTrack(Each.Place.Track).Length, Each.NextMovement, Each.Speed * 0.036, int32(Each.PullStage), Each.Standing,
+											Each.WaitingSince >= 0.0 ? Sim->GetTime() - Each.WaitingSince : -1.0, Each.HasWay());
+									}
+								});
+								return AroundIt;
+							};
+							// Held with nothing ahead, short of its line: its way, its place, its side.
+							if (!Ahead && Vehicle->WaitingSince < 0.0 && Moved % 30 == 0)
+							{
+								FString RouteOf;
+								for (int32 Index = 0; Index < FMath::Min(Vehicle->Route.Num(), 6); ++Index)
+								{
+									RouteOf += FString::Printf(TEXT(" %d"), Vehicle->Route[Index]);
+								}
+								UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d vehicle #%d way:%s; place %d %.0f side %.0f; side %.0f, by centre %d, goal %d %.0f arrived %d; body %d across %d at %.0f offset %.0f, %.1f cm/s, standing %.1f s"),
+									*Shots[Current].Name, Moved, Number, *RouteOf, Vehicle->Orders.PullOver.Track, Vehicle->Orders.PullOver.Distance, Vehicle->Orders.PullOver.Side,
+									Vehicle->Side, Vehicle->bByCentre, Vehicle->GoalTrack, Vehicle->GoalDistance, Vehicle->bArrived, Vehicle->bExternal, Vehicle->bBodyAcross,
+									Vehicle->BodyAcross, Vehicle->Offset, Vehicle->Speed, Vehicle->Standing);
+								// What else may hold it: what stands in its lane besides the traffic, and those moving over near it.
+								FString InLane;
+								for (const FDreamCityObstacle& Obstacle : Sim->GetObstaclesOn(Vehicle->Place.Track))
+								{
+									InLane += FString::Printf(TEXT(" [%.0f long %.0f, %.0f cm/s]"), Obstacle.Distance, Obstacle.Length, Obstacle.Speed);
+								}
+								FString MovingOver;
+								const FVector HeldHere = Graph.PointAt(Vehicle->Place.Track, Vehicle->Place.Distance);
+								Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Each)
+								{
+									if (&Each != Vehicle && Each.ChangeLeft > 0.0 && FVector::Dist2D(Graph.PointAt(Each.Place.Track, Each.Place.Distance), HeldHere) < 4000.0)
+									{
+										MovingOver += FString::Printf(TEXT(" [#%u %d %.0f from %d, %.1f s left, standing %.0f]"), Each.Number, Each.Place.Track, Each.Place.Distance,
+											Each.ChangedFrom, Each.ChangeLeft, Each.Standing);
+									}
+								});
+								UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d vehicle #%d in its lane:%s; moving over:%s;%s"), *Shots[Current].Name, Moved, Number,
+									InLane.IsEmpty() ? TEXT(" none") : *InLane, MovingOver.IsEmpty() ? TEXT(" none") : *MovingOver, *AroundOf(*Vehicle));
+							}
+							// Queued: the one ahead of each ahead, up to the head of the queue -- what that one waits on.
+							if (Ahead && Vehicle->WaitingSince < 0.0 && Moved % 30 == 0)
+							{
+								const auto AheadOf = [Sim, &Graph](const FDreamCityVehicle& Of)
+								{
+									const FDreamCityVehicle* NearestAhead = nullptr;
+									double NearestGap = TNumericLimits<double>::Max();
+									const double OfEnd = Graph.GetTrack(Of.Place.Track).Length - Of.Place.Distance;
+									Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Other)
+									{
+										const double OtherBack = Other.Place.Distance - Sim->GetKinds()[Other.Kind].Length;
+										const double Apart = Other.Place.Track == Of.Place.Track && Other.Place.Distance > Of.Place.Distance ? OtherBack - Of.Place.Distance
+											: Other.Place.Track == Of.NextMovement && Of.NextMovement != INDEX_NONE ? OfEnd + OtherBack : TNumericLimits<double>::Max();
+										if (&Other != &Of && Apart < NearestGap)
+										{
+											NearestGap = Apart;
+											NearestAhead = &Other;
+										}
+									});
+									return NearestGap < 1500.0 ? NearestAhead : nullptr;
+								};
+								FString Queue;
+								const FDreamCityVehicle* Link = Ahead;
+								const FDreamCityVehicle* Head = Ahead;
+								for (int32 Hop = 0; Link && Hop < 20; ++Hop)
+								{
+									const FDreamCityTrack& LinkOn = Graph.GetTrack(Link->Place.Track);
+									Queue += FString::Printf(TEXT(" [#%u %s %d %.0f/%.0f line %.0f next %d light %d %.0f km/h stage %d standing %.0f waiting %.0f]"), Link->Number,
+										LinkOn.IsLane() ? TEXT("lane") : TEXT("mv"), Link->Place.Track, Link->Place.Distance, LinkOn.Length, LinkOn.StopAt, Link->NextMovement,
+										Link->NextMovement != INDEX_NONE ? int32(Sim->SignalOf(Link->NextMovement)) : -1, Link->Speed * 0.036, int32(Link->PullStage),
+										Link->Standing, Link->WaitingSince >= 0.0 ? Sim->GetTime() - Link->WaitingSince : -1.0);
+									Head = Link;
+									Link = AheadOf(*Link);
+								}
+								if (Head->WaitingSince >= 0.0)
+								{
+									Queue += FString::Printf(TEXT(" | head #%u at its line:%s"), Head->Number, *AroundOf(*Head));
+								}
+								UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d vehicle #%d queue:%s"), *Shots[Current].Name, Moved, Number, *Queue);
+							}
+							// Waiting at its line: what stands round it.
+							if (Vehicle->WaitingSince >= 0.0 && Moved % 30 == 0)
+							{
+								UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d vehicle #%d around:%s"), *Shots[Current].Name, Moved, Number, *AroundOf(*Vehicle));
+							}
+						}
 					}
 				}
 				if (!bThere)

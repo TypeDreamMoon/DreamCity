@@ -144,7 +144,8 @@ in a game. Each step:
   goes nowhere for something else -- no room on its way out, a jam past it -- and is waited for no more. Who waits for whom is so an order -- the road,
   then the turn, then who came first -- and nobody waits round in a circle. One that has waited at its line
   `YieldPatience` (12 s) is let go: whoever has the way over it and can still stop comfortably stops at its own line for
-  it, and it goes past one with the way standing so. A stream of traffic never keeps one turning across it, or one on a
+  it, and it goes past one with the way standing so -- unless its way out has no room for it: let go, it would go nowhere,
+  and the junction would be held for it as long. A stream of traffic never keeps one turning across it, or one on a
   side street, waiting for ever.
 - **Following.** Every vehicle's acceleration is the intelligent driver model's, from where everything was at the step's
   start: what is ahead -- the vehicle in front on its lane, the back of one still coming off it into the junction,
@@ -160,7 +161,9 @@ in a game. Each step:
   whether a crowd walks them or not), each as wide as its crossing and half a metre beyond either edge. A vehicle whose way
   ahead stands, or will -- slower than 5 m/s, where what is ahead of it will have stopped braking from its speed -- too near
   past one for it to get over waits a metre short of it; and it goes into a
-  junction only with room for it beyond the one where its way out begins, unless nobody is on the way out.
+  junction only with room for it beyond the one where its way out begins, unless nobody is on the way out. Room is its
+  length and `MinGap`, or the whole way out where that is shorter -- a long van onto a short lane between two junctions
+  near each other goes on along it when it is empty.
 - **The way on.** A vehicle coming onto a lane chooses the movement it will take at its end: straight on four times as
   often as a turn, back the way it came only at a dead end, and a lane that leads nowhere hardly ever.
 - **Bus lanes.** A lane for buses alone (`BusLane`, `City.md`) is driven by a bus alone: no car moves over into one, comes
@@ -182,7 +185,8 @@ in a game. Each step:
   traffic is first made, or made again, the lanes fill at once, seen or not.
 
 - **Pulling over.** A vehicle told to (`FDreamCityVehicleOrders::PullOver`: a lane, how far along it, how far over, how long)
-  drives up to its place as to a stop line, easing over towards the kerb over its last 30 m, signalling to the kerb, and stands
+  drives up to its place as to a stop line, easing over towards the kerb over its last 30 m -- not while one stands pulled over
+  ahead of it in its lane short of its place: it keeps out in its lane, goes by that one as it can, and eases in past it --, signalling to the kerb, and stands
   there `Dwell` seconds; then it signals away from the kerb, waits for room behind it -- whoever comes there need brake no
   harder than is safe; one standing or creeping close behind it, waiting on it, it goes ahead of -- and eases back into its lane. It changes lanes of its own choosing no more until it is back -- but one
   more than 50 m short of its place along its way, that comes up behind one standing or creeping there -- with as much road
@@ -205,11 +209,16 @@ in a game. Each step:
   distances: it stops there, not short of the crossing past it, nor first for the line it is to stand short of, red light or
   not.
 - **Making way.** A vehicle with the way (`bPriority`, an emergency vehicle with its siren on) is made way for by those on its
-  way ahead of it, as far as 120 m: one in its lane moves over to the lane by the kerb where there is one, and slows to 30
+  way ahead of it, as far as 120 m -- any but another with the way; one on duty standing pulled over, its siren off, is gone
+  by as any --: one in its lane moves over to the lane by the kerb where there is one, and slows to 30
   km/h; one beside its way slows; one in a lane with none to move over to pulls aside and slows, stopping once the one with the
-  way comes on behind it in the same lane within 30 m, and the one with the way goes by on the far side -- where the lane is
-  too narrow for that, it goes on ahead of it at 30 km/h rather than stand where it cannot be passed. They keep to it until it
-  has gone by, or stood ten seconds. At a junction it comes to within six seconds, the first coming up to any way across its
+  way comes on behind it in the same lane within 30 m, and the one with the way goes by on the far side, as far over the
+  centre as its lane goes whatever is parked along the kerb -- where the lane is too narrow for that, it goes on ahead of it
+  at 30 km/h rather than stand where it cannot be passed; one standing at its call, which cannot go on, it goes by further
+  over into the other lane, up to 1.2 m more, while nothing comes the other way there (or beside it already). They keep to it until it
+  has gone by, or stood ten seconds; stood longer, it still goes by over the centre those it can, once it may. Through a
+  junction it goes on onto the lane past one standing pulled over at the back of it, and by it there -- its side eased
+  nowhere on a movement: held short of the crossing past the junction, it would wait in the junction till that one went. At a junction it comes to within six seconds, the first coming up to any way across its
   own stops, green or not, on a road with the way over the others as on any; it waits only for what is in the junction across
   it or about to be -- on where its way is crossed or within 2.5 m of it, or coming on to it; not one past it, nor one standing
   short of it, held in a jammed junction; and not for room on the way out, where those make way for it -- and goes through a
@@ -247,7 +256,7 @@ further one, the nearest first within each budget).
   way lies as far across its lane as the traffic draws it -- over towards the kerb, making way, moving over from another
   lane -- so the body goes over too (`FDreamCityVehicleSim::WayAhead`; a point of a lane's middle is no longer what it
   gives). Pulling in to its place, or aside for one with the way, its lane's edge is a kerb's face to a body, not a gutter: it goes over no further than
-  10 cm short of the edge, and towards the kerb no steeper than 8 degrees for how fast it goes (as at 1 m/s at least), else its front corner meets
+  10 cm short of the edge, and towards the kerb no steeper than 8 degrees for how fast it goes (as at 1 m/s at least while it moves; standing, no further over), else its front corner meets
   the kerb, cannot be steered off it and, pressed there, is let go of. The one with the way going by a body pulled aside on
   the far side takes the room it does not give over the centre line instead -- as far again as the body is kept from its
   gutter, 90 cm over the line at most -- so the room beside is as it was. Not while something comes the other way there,

@@ -333,6 +333,352 @@ bool FDreamCityBehindDeliveryShortTest::RunTest(const FString& Parameters)
 	}
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBehindAmbulanceTest, "DreamCity.Life.Traffic.Duties.OneWithItsSirenOnGoesByAnotherOnDutyStandingPulledOverOnANarrowStreet",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBehindAmbulanceTest::RunTest(const FString& Parameters)
+{
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts.Add(TEXT("Cities/BehindShort.dct"), ShortTown);
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/BehindShort.dct"), DreamCityTests::SmallSources(Files));
+	const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+	const TSharedRef<const FDreamCityLaneGraph> Graph = MakeShared<const FDreamCityLaneGraph>(Layout.Traffic);
+	// The middle street's northbound lane south of the avenue: a lane each way, none beside it going its way.
+	int32 Street = INDEX_NONE;
+	for (int32 Track = 0; Track < Graph->NumLanes(); ++Track)
+	{
+		FVector Along;
+		const FVector Middle = Graph->PointAt(Track, Graph->GetTrack(Track).Length * 0.5, &Along);
+		Street = Along.Y > 0.9 && FMath::Abs(Middle.X + 7000.0) < 500.0 && Middle.Y < 0.0 ? Track : Street;
+	}
+	if (!TestTrue(TEXT("the middle street's northbound lane"), Street != INDEX_NONE))
+	{
+		return true;
+	}
+	const double Length = Graph->GetTrack(Street).Length;
+	AddInfo(FString::Printf(TEXT("the street's lane is %.0f m long"), Length / 100.0));
+	FDreamCityVehicleKind Ambulance;
+	Ambulance.Length = 570.0;
+	Ambulance.Width = 200.0;
+	FDreamCityTrafficSettings Settings;
+	Settings.MaxVehicles = 10;
+	Settings.Density = 0.0;
+	Settings.SpawnRadius = 15000.0;
+	Settings.MinSpawnDistance = 3000.0;
+	Settings.DespawnRadius = 60000.0;
+	Settings.ViewDistance = 60000.0;
+	FDreamCityVehicleSim Sim(Graph, TArray<double>(), TArray<FDreamCityVehicleKind>{ Ambulance }, Settings, 5, TArray<bool>(), TArray<FDreamCityLaneRule>());
+	FDreamCityViewer Viewer;
+	Viewer.Location = FVector(0.0, 0.0, 1000.0);
+	Viewer.Forward = FVector::ForwardVector;
+	// The one ahead, sent, at its call halfway along, its siren off as it stands; the other, sent too, its place 30 m past it.
+	double First = 0.0;
+	double At = 0.0;
+	if (!TestTrue(TEXT("a place halfway"), Sim.FindStoppingPlace(Street, Length * 0.5, Ambulance.Length, 100.0, First))
+		|| !TestTrue(TEXT("a place past it"), Sim.FindStoppingPlace(Street, First + 3000.0, Ambulance.Length, 100.0, At)))
+	{
+		return true;
+	}
+	FDreamCityVehicleOrders Orders;
+	Orders.bPriority = true;
+	Orders.PullOver.Track = Street;
+	Orders.PullOver.Distance = First;
+	Orders.PullOver.Side = 1000.0;
+	Orders.PullOver.Dwell = Dwell;
+	Orders.PullOver.bHazards = true;
+	const FDreamCityAgentHandle A = Sim.Add(Street, 600.0, 300.0, 0);
+	Sim.SetOrders(A, Orders);
+	Sim.SetGoal(A, Street, First);
+	FDreamCityAgentHandle B;
+	double Began = -1.0;
+	double Passed = -1.0;
+	double Arrived = -1.0;
+	for (int32 Round = 0; Round < 30 * 200 && Arrived < 0.0; ++Round)
+	{
+		Sim.Step(Step, { Viewer });
+		const FDreamCityVehicle* Ahead = Sim.GetVehicles().Find(A);
+		const bool bStanding = Ahead && Ahead->PullStage == EDreamCityPullStage::Standing;
+		if (bStanding && Began < 0.0)
+		{
+			Began = Sim.GetTime();
+			B = Sim.Add(Street, 300.0, 800.0, 0);
+			FDreamCityVehicleOrders Its = Orders;
+			Its.PullOver.Distance = At;
+			Sim.SetOrders(B, Its);
+			Sim.SetGoal(B, Street, At);
+			continue;
+		}
+		const FDreamCityVehicle* Behind = Began >= 0.0 ? Sim.GetVehicles().Find(B) : nullptr;
+		if (!Behind || !Ahead)
+		{
+			continue;
+		}
+		if (Passed < 0.0 && Behind->Place.Track == Street && Behind->Place.Distance > Ahead->Place.Distance)
+		{
+			Passed = Sim.GetTime() - Began;
+		}
+		if (Behind->PullStage == EDreamCityPullStage::Standing)
+		{
+			Arrived = Sim.GetTime() - Began;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("went by at %.1f s, stood at its place at %.1f s; the one ahead stands %.0f s"), Passed, Arrived, Dwell));
+	TestTrue(TEXT("the one ahead stands at its call"), Began >= 0.0);
+	TestTrue(FString::Printf(TEXT("it goes by the one standing, over the centre: %.1f s"), Passed), Passed >= 0.0 && Passed < 40.0);
+	TestTrue(FString::Printf(TEXT("it stands at its own place long before the other is done: %.1f s"), Arrived), Arrived >= 0.0 && Arrived < 60.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBehindJunctionTest, "DreamCity.Life.Traffic.Duties.OneWithItsSirenOnGoesThroughAJunctionByAnotherStandingPulledOverJustPastIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBehindJunctionTest::RunTest(const FString& Parameters)
+{
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts.Add(TEXT("Cities/BehindShort.dct"), ShortTown);
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/BehindShort.dct"), DreamCityTests::SmallSources(Files));
+	const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+	const TSharedRef<const FDreamCityLaneGraph> Graph = MakeShared<const FDreamCityLaneGraph>(Layout.Traffic);
+	// The middle street's northbound lanes either side of the avenue, and the way straight on from the one to the other.
+	int32 South = INDEX_NONE;
+	int32 North = INDEX_NONE;
+	for (int32 Track = 0; Track < Graph->NumLanes(); ++Track)
+	{
+		FVector Along;
+		const FVector Middle = Graph->PointAt(Track, Graph->GetTrack(Track).Length * 0.5, &Along);
+		if (Along.Y > 0.9 && FMath::Abs(Middle.X + 7000.0) < 500.0)
+		{
+			(Middle.Y < 0.0 ? South : North) = Track;
+		}
+	}
+	int32 Across = INDEX_NONE;
+	for (const int32 Movement : North != INDEX_NONE ? Graph->PreviousOf(North) : TConstArrayView<int32>())
+	{
+		Across = Graph->PreviousOf(Movement).Contains(South) ? Movement : Across;
+	}
+	if (!TestTrue(TEXT("the street's lanes either side of the avenue, and the way across"), South != INDEX_NONE && Across != INDEX_NONE))
+	{
+		return true;
+	}
+	FDreamCityVehicleKind Van;
+	Van.Length = 570.0;
+	Van.Width = 200.0;
+	FDreamCityTrafficSettings Settings;
+	Settings.MaxVehicles = 10;
+	Settings.Density = 0.0;
+	Settings.SpawnRadius = 15000.0;
+	Settings.MinSpawnDistance = 3000.0;
+	Settings.DespawnRadius = 60000.0;
+	Settings.ViewDistance = 60000.0;
+	FDreamCityVehicleSim Sim(Graph, TArray<double>(), TArray<FDreamCityVehicleKind>{ Van }, Settings, 5, TArray<bool>(), TArray<FDreamCityLaneRule>());
+	FDreamCityViewer Viewer;
+	Viewer.Location = FVector(0.0, 0.0, 1000.0);
+	Viewer.Forward = FVector::ForwardVector;
+	// A van pulled over just past the junction -- its back a few metres past the crossing, too near for another's length to
+	// stand between -- for a long call; then one with its siren on comes up the street, through the junction, on north: it
+	// goes on onto the lane past the van and by it over the centre, not waiting in the junction for its call to end.
+	const double Place = 1100.0;
+	FDreamCityVehicleOrders Delivery;
+	Delivery.PullOver.Track = North;
+	Delivery.PullOver.Distance = Place;
+	Delivery.PullOver.Side = 1000.0;
+	Delivery.PullOver.Dwell = Dwell;
+	Delivery.PullOver.bHazards = true;
+	const FDreamCityAgentHandle Standing = Sim.Add(North, 600.0, 200.0, 0);
+	Sim.SetOrders(Standing, Delivery);
+	FDreamCityAgentHandle Coming;
+	double Began = -1.0;
+	double Passed = -1.0;
+	for (int32 Round = 0; Round < 30 * 120 && Passed < 0.0; ++Round)
+	{
+		Sim.Step(Step, { Viewer });
+		const FDreamCityVehicle* Ahead = Sim.GetVehicles().Find(Standing);
+		if (Began < 0.0 && Ahead && Ahead->PullStage == EDreamCityPullStage::Standing)
+		{
+			Began = Sim.GetTime();
+			const double From = FMath::Max(Graph->GetTrack(South).Length - 3000.0, 0.0);
+			Coming = Sim.Add(South, From, 800.0, 0);
+			FDreamCityVehicleOrders Siren;
+			Siren.bPriority = true;
+			Sim.SetOrders(Coming, Siren);
+			Sim.SetGoal(Coming, North, Graph->GetTrack(North).Length - 1000.0);
+			continue;
+		}
+		const FDreamCityVehicle* Its = Began >= 0.0 ? Sim.GetVehicles().Find(Coming) : nullptr;
+		if (Its && Ahead && Its->Place.Track == North && Its->Place.Distance > Ahead->Place.Distance)
+		{
+			Passed = Sim.GetTime() - Began;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("the van stood at %.1f s; the one with its siren on went by it %.1f s after it came"), Began, Passed));
+	TestTrue(TEXT("the van stands at its call"), Began >= 0.0);
+	TestTrue(FString::Printf(TEXT("it goes through and by the van, not waiting in the junction for its call to end: %.1f s"), Passed), Passed >= 0.0 && Passed < 40.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBehindNarrowTest, "DreamCity.Life.Traffic.Duties.OneWithItsSirenOnGoesByOneStandingPulledOverOnAStreetTooNarrowToWithinItsLane",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBehindNarrowTest::RunTest(const FString& Parameters)
+{
+	// The streets a metre narrower: a lane each way 3 m wide, a van pulled over leaving too little beside it for another to go
+	// by within its own lane's gutter on the far side.
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts.Add(TEXT("Cities/BehindShort.dct"), FString(ShortTown).Replace(TEXT("class Street { Width = 7m;"), TEXT("class Street { Width = 6m;")));
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/BehindShort.dct"), DreamCityTests::SmallSources(Files));
+	const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+	const TSharedRef<const FDreamCityLaneGraph> Graph = MakeShared<const FDreamCityLaneGraph>(Layout.Traffic);
+	int32 Street = INDEX_NONE;
+	for (int32 Track = 0; Track < Graph->NumLanes(); ++Track)
+	{
+		FVector Along;
+		const FVector Middle = Graph->PointAt(Track, Graph->GetTrack(Track).Length * 0.5, &Along);
+		Street = Along.Y > 0.9 && FMath::Abs(Middle.X + 7000.0) < 500.0 && Middle.Y > 0.0 ? Track : Street;
+	}
+	if (!TestTrue(TEXT("the middle street's northbound lane north of the avenue"), Street != INDEX_NONE))
+	{
+		return true;
+	}
+	AddInfo(FString::Printf(TEXT("the lane is %.0f cm wide"), Graph->GetTrack(Street).Width));
+	FDreamCityVehicleKind Van;
+	Van.Length = 570.0;
+	Van.Width = 200.0;
+	FDreamCityTrafficSettings Settings;
+	Settings.MaxVehicles = 10;
+	Settings.Density = 0.0;
+	Settings.SpawnRadius = 15000.0;
+	Settings.MinSpawnDistance = 3000.0;
+	Settings.DespawnRadius = 60000.0;
+	Settings.ViewDistance = 60000.0;
+	FDreamCityVehicleSim Sim(Graph, TArray<double>(), TArray<FDreamCityVehicleKind>{ Van }, Settings, 5, TArray<bool>(), TArray<FDreamCityLaneRule>());
+	FDreamCityViewer Viewer;
+	Viewer.Location = FVector(0.0, 0.0, 1000.0);
+	Viewer.Forward = FVector::ForwardVector;
+	// A van pulled over halfway along for a long call; then one with its siren on comes up behind it, nothing coming the other
+	// way: it goes by over the centre, further into the other lane, not waiting for the call to end.
+	const double Place = Graph->GetTrack(Street).Length * 0.5;
+	FDreamCityVehicleOrders Delivery;
+	Delivery.PullOver.Track = Street;
+	Delivery.PullOver.Distance = Place;
+	Delivery.PullOver.Side = 1000.0;
+	Delivery.PullOver.Dwell = Dwell;
+	Delivery.PullOver.bHazards = true;
+	const FDreamCityAgentHandle Standing = Sim.Add(Street, Place - 1500.0, 300.0, 0);
+	Sim.SetOrders(Standing, Delivery);
+	FDreamCityAgentHandle Coming;
+	double Began = -1.0;
+	double Passed = -1.0;
+	double MostOver = 0.0;
+	for (int32 Round = 0; Round < 30 * 120 && Passed < 0.0; ++Round)
+	{
+		Sim.Step(Step, { Viewer });
+		const FDreamCityVehicle* Ahead = Sim.GetVehicles().Find(Standing);
+		if (Began < 0.0 && Ahead && Ahead->PullStage == EDreamCityPullStage::Standing)
+		{
+			Began = Sim.GetTime();
+			Coming = Sim.Add(Street, 600.0, 800.0, 0);
+			FDreamCityVehicleOrders Siren;
+			Siren.bPriority = true;
+			Sim.SetOrders(Coming, Siren);
+			Sim.SetGoal(Coming, Street, Graph->GetTrack(Street).Length - 500.0);
+			continue;
+		}
+		const FDreamCityVehicle* Its = Began >= 0.0 ? Sim.GetVehicles().Find(Coming) : nullptr;
+		MostOver = Its ? FMath::Min(MostOver, Its->Side) : MostOver;
+		if (Its && Ahead && Its->Place.Track == Street && Its->Place.Distance > Ahead->Place.Distance)
+		{
+			Passed = Sim.GetTime() - Began;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("the van stood at %.1f s; the one with its siren on went by it %.1f s after it came, %.0f cm over"), Began, Passed, -MostOver));
+	TestTrue(TEXT("the van stands at its call"), Began >= 0.0);
+	TestTrue(FString::Printf(TEXT("it goes by the van, not waiting behind it for its call to end: %.1f s"), Passed), Passed >= 0.0 && Passed < 40.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBehindCallPastTest, "DreamCity.Life.Traffic.Duties.OneWithItsSirenOnCalledJustPastOneStandingPulledOverGoesByAndStandsThere",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBehindCallPastTest::RunTest(const FString& Parameters)
+{
+	// As on the narrow street: a van pulled over for a long call, a lane each way 3 m wide.
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts.Add(TEXT("Cities/BehindShort.dct"), FString(ShortTown).Replace(TEXT("class Street { Width = 7m;"), TEXT("class Street { Width = 6m;")));
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/BehindShort.dct"), DreamCityTests::SmallSources(Files));
+	const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+	const TSharedRef<const FDreamCityLaneGraph> Graph = MakeShared<const FDreamCityLaneGraph>(Layout.Traffic);
+	int32 Street = INDEX_NONE;
+	for (int32 Track = 0; Track < Graph->NumLanes(); ++Track)
+	{
+		FVector Along;
+		const FVector Middle = Graph->PointAt(Track, Graph->GetTrack(Track).Length * 0.5, &Along);
+		Street = Along.Y > 0.9 && FMath::Abs(Middle.X + 7000.0) < 500.0 && Middle.Y > 0.0 ? Track : Street;
+	}
+	if (!TestTrue(TEXT("the middle street's northbound lane north of the avenue"), Street != INDEX_NONE))
+	{
+		return true;
+	}
+	FDreamCityVehicleKind Van;
+	Van.Length = 570.0;
+	Van.Width = 200.0;
+	FDreamCityTrafficSettings Settings;
+	Settings.MaxVehicles = 10;
+	Settings.Density = 0.0;
+	Settings.SpawnRadius = 15000.0;
+	Settings.MinSpawnDistance = 3000.0;
+	Settings.DespawnRadius = 60000.0;
+	Settings.ViewDistance = 60000.0;
+	FDreamCityVehicleSim Sim(Graph, TArray<double>(), TArray<FDreamCityVehicleKind>{ Van }, Settings, 5, TArray<bool>(), TArray<FDreamCityLaneRule>());
+	FDreamCityViewer Viewer;
+	Viewer.Location = FVector(0.0, 0.0, 1000.0);
+	Viewer.Forward = FVector::ForwardVector;
+	// Then one with its siren on is called 15 m past the van, nothing coming the other way: from behind the van, nearer its own
+	// call than it would begin to pull in from, it goes by the van over the centre and pulls in at its call, not standing
+	// behind the van until the van's call ends.
+	const double Place = Graph->GetTrack(Street).Length * 0.5;
+	FDreamCityVehicleOrders Delivery;
+	Delivery.PullOver.Track = Street;
+	Delivery.PullOver.Distance = Place;
+	Delivery.PullOver.Side = 1000.0;
+	Delivery.PullOver.Dwell = Dwell;
+	Delivery.PullOver.bHazards = true;
+	const FDreamCityAgentHandle Standing = Sim.Add(Street, Place - 1500.0, 300.0, 0);
+	Sim.SetOrders(Standing, Delivery);
+	FDreamCityAgentHandle Coming;
+	double Began = -1.0;
+	double Stood = -1.0;
+	double StoodAt = 0.0;
+	for (int32 Round = 0; Round < 30 * 120 && Stood < 0.0; ++Round)
+	{
+		Sim.Step(Step, { Viewer });
+		const FDreamCityVehicle* Ahead = Sim.GetVehicles().Find(Standing);
+		if (Began < 0.0 && Ahead && Ahead->PullStage == EDreamCityPullStage::Standing)
+		{
+			Began = Sim.GetTime();
+			Coming = Sim.Add(Street, Place - 2500.0, 800.0, 0);
+			FDreamCityVehicleOrders Called;
+			Called.bPriority = true;
+			Called.PullOver.Track = Street;
+			Called.PullOver.Distance = Place + 1500.0;
+			Called.PullOver.Side = 1000.0;
+			Called.PullOver.Dwell = Dwell;
+			Sim.SetOrders(Coming, Called);
+			continue;
+		}
+		const FDreamCityVehicle* Its = Began >= 0.0 ? Sim.GetVehicles().Find(Coming) : nullptr;
+		if (Its && Its->PullStage == EDreamCityPullStage::Standing)
+		{
+			Stood = Sim.GetTime() - Began;
+			StoodAt = Its->Place.Distance - Place;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("the van stood at %.1f s; the one called past it stood %.1f s after it came, %.0f cm past the van's front"), Began, Stood, StoodAt));
+	TestTrue(TEXT("the van stands at its call"), Began >= 0.0);
+	TestTrue(FString::Printf(TEXT("it stands at its own call past the van, not behind it for the van's call: %.1f s, %.0f cm past"), Stood, StoodAt),
+		Stood >= 0.0 && Stood < 40.0 && StoodAt > 1000.0);
+	return true;
+}
 }
 
 #endif
