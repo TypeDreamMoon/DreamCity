@@ -222,4 +222,62 @@ bool FDreamCitySightSurveySeesMoreOfATallerLandmarkSaysWhatIsInTheWayAndWhenTwoM
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySightARiderFindsItWithinSoFarOnAndTheLongestStretchNotSeeingItIsToldTest,
+	"DreamCity.Query.Sight.ARiderFindsItWithinSoFarOnAndTheLongestStretchNotSeeingItIsTold",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySightARiderFindsItWithinSoFarOnAndTheLongestStretchNotSeeingItIsToldTest::RunTest(const FString& Parameters)
+{
+	// Ten places 100 apart: seen at the third and the seventh.
+	const TArray<bool> Seen = { false, false, true, false, false, false, true, false, false, false };
+	const TArray<double> Line = DreamCity::Sight::AheadAlong(Seen, 100.0, false);
+	TestEqual(TEXT("a line: before the first, how far on it is"), Line[0], 200.0);
+	TestEqual(TEXT("where it is seen, none"), Line[2], 0.0);
+	TestEqual(TEXT("between, how far on the next is"), Line[3], 300.0);
+	TestEqual(TEXT("after the last, none before the line ends"), Line[9], -1.0);
+	const TArray<double> Loop = DreamCity::Sight::AheadAlong(Seen, 100.0, true);
+	TestEqual(TEXT("a loop: after the last, round to the first"), Loop[9], 300.0);
+	TestEqual(TEXT("and the same before it"), Loop[0], 200.0);
+	TestEqual(TEXT("the longest stretch not seeing it on a line, its end"), DreamCity::Sight::LongestUnseen(Seen, 100.0, false), 300.0);
+	TestEqual(TEXT("on a loop, its end and start together"), DreamCity::Sight::LongestUnseen(Seen, 100.0, true), 500.0);
+	const TArray<bool> None = { false, false, false };
+	TestEqual(TEXT("none seeing it, all of it"), DreamCity::Sight::LongestUnseen(None, 100.0, true), 300.0);
+	TestEqual(TEXT("and none found"), DreamCity::Sight::AheadAlong(None, 100.0, true)[1], -1.0);
+
+	// The lines judge how soon it is found: trains at 25 m/s, one stretch of 50 s not seeing it, nine in ten finding it within 30 s.
+	using EKind = FDreamCitySightPlace::EKind;
+	FDreamCitySightReport Report;
+	Report.TrainSpeed = 2500.0;
+	Report.LongestDark = 50.0 * 2500.0;
+	for (int32 Index = 0; Index < 20; ++Index)
+	{
+		FDreamCitySightPlace& Train = Report.Places.AddDefaulted_GetRef();
+		Train.Kind = EKind::Train;
+		Train.bCrown = Index < 2;
+		Train.Ahead = Index < 18 ? Index * 2500.0 : 40.0 * 2500.0;
+	}
+	for (int32 Index = 0; Index < 100; ++Index)
+	{
+		// Streets seeing it at one place in ten; four over 200 m on foot from one, the main streets' others under 100 m, the rest under 200 m.
+		FDreamCitySightPlace& Street = Report.Places.AddDefaulted_GetRef();
+		Street.Kind = Index < 20 ? EKind::MainStreet : EKind::Street;
+		Street.bCrown = Index % 10 == 0;
+		Street.ToSeen = Street.bCrown ? 0.0 : Index < 5 ? 30000.0 : Index < 20 ? 9000.0 : 15000.0;
+	}
+	TestEqual(TEXT("nine in ten trains find it within 30 s"), Report.TrainsSeeingWithin(30.0 * 2500.0), 0.9);
+	TestEqual(TEXT("the main streets near it"), Report.WithinWalk(EKind::MainStreet, 10000.0), 16.0 / 20.0);
+	TestEqual(TEXT("the streets within 200 m"), Report.StreetsWithin(20000.0), 0.96);
+	const TArray<FString> Lines = Report.Lines();
+	const auto Says = [&Lines](const TCHAR* Start, const TCHAR* Verdict)
+	{
+		return Lines.ContainsByPredicate([Start, Verdict](const FString& Line) { return Line.StartsWith(Start) && Line.EndsWith(Verdict); });
+	};
+	TestTrue(TEXT("the trains pass"), Says(TEXT("train window:"), TEXT("PASS")));
+	TestTrue(TEXT("the main streets, 80% near it, fail"), Says(TEXT("main street:"), TEXT("FAIL")));
+	TestTrue(TEXT("the streets pass"), Says(TEXT("streets:"), TEXT("PASS")));
+	Report.LongestDark = 61.0 * 2500.0;
+	TestTrue(TEXT("a stretch over a minute fails the trains"), Report.Lines().ContainsByPredicate([](const FString& Line) { return Line.StartsWith(TEXT("train window:")) && Line.EndsWith(TEXT("FAIL")); }));
+	return true;
+}
+
 #endif
