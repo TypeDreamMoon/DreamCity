@@ -635,6 +635,11 @@ struct DREAMCITYELEMENTS_API FDreamCityBakedRoadClass
 	/** How its traffic comes into a junction (DreamCity::JunctionRules). */
 	UPROPERTY()
 	EDreamCityControl Control = EDreamCityControl::Auto;
+
+	/** The yellow line along each kerb of its roads with no parking beside it, an EDreamCityNoParking: unbroken, nobody stops
+	 *  by it; in dashes, nobody stays long. None on a class whose roads have a strip to park in, nor on a way for people on foot. */
+	UPROPERTY()
+	uint8 NoParking = 0;
 };
 
 /** The tags of FDreamCityPoint the city itself reads. */

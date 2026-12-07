@@ -1,10 +1,12 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// A baked city keeps what its roads took from their classes -- lanes, median, corners, crossings, rank -- the side traffic
-// keeps to and the root of its seeds: what reads its streets without its sources, as traffic will, has them.
+// A baked city keeps what its roads took from their classes -- lanes, median, corners, crossings, rank, the yellow line by
+// their kerbs -- the side traffic keeps to and the root of its seeds: what reads its streets without its sources, as traffic
+// will, has them.
 
 #include "DreamCityData.h"
 #include "DreamCityProject.h"
+#include "DreamCityRoadSurface.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
 
@@ -20,7 +22,7 @@ namespace DreamCityBakeRoadSemanticsTests
     network {
         Main = line((-160m, 0m), (160m, 0m), Class = Avenue);
         Side = line((0m, -110m), (0m, 110m), Class = Oneway);
-        class Avenue { Width = 20m; Sidewalk = 3m; Lanes = (2, 1); Median = 1m; Corner = 8m; Crossing = 4m; Priority = 4; }
+        class Avenue { Width = 20m; Sidewalk = 3m; Lanes = (2, 1); Median = 1m; Corner = 8m; Crossing = 4m; Priority = 4; NoParking = Solid; }
         class Oneway { Lanes = (1, 0); }
     }
 
@@ -65,6 +67,8 @@ bool FDreamCityBakeRoadSemanticsTest::RunTest(const FString& Parameters)
 		&& FMath::IsNearlyEqual(Avenue->CrossingDepth, 400.0) && Avenue->Rank == 4);
 	TestTrue(TEXT("and its widths"), FMath::IsNearlyEqual(Avenue->Width, 2000.0) && FMath::IsNearlyEqual(Avenue->Sidewalk, 300.0));
 	TestTrue(TEXT("a one-way street has no lanes back"), Oneway->ForwardLanes == 1 && Oneway->BackwardLanes == 0);
+	TestTrue(TEXT("the avenue's unbroken yellow line by its kerbs, and none by the one-way street's"), Avenue->NoParking == uint8(EDreamCityNoParking::Solid)
+		&& Oneway->NoParking == uint8(EDreamCityNoParking::None));
 	TestNull(TEXT("a class the city does not declare is not found"), Data->FindRoadClass(TEXT("Nothing")));
 
 	// Every road's class is in the table.

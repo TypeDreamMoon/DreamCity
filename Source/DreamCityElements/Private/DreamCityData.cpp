@@ -1873,8 +1873,12 @@ namespace DreamCityDataVersion
 		/** What an instance group shows in some rounds alone (FDreamCityInstanceGroup::Rounds; Runtime.md, Rounds). The number is a
 		 *  placeholder until the asset's versions are ordered as the branches merge. */
 		Rounds = 65,
+		/** The yellow line along the kerbs of its road classes' roads (FDreamCityBakedRoadClass::NoParking; Roads.md, The paint),
+		 *  which its traffic pulls over by only as it says. A city made before has none, and is pulled over by anywhere, as
+		 *  before. The number is a placeholder until the asset's versions are ordered as the branches merge. */
+		NoParking = 66,
 
-		Latest = Rounds,
+		Latest = NoParking,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -2137,6 +2141,8 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		// Every city with lots keeps its buildings' facades for its far view now.
 		{ Version::FarFacades, !Lots.IsEmpty(), TEXT("its buildings' facades as its far view draws them: their boxes are drawn in bands, no window lit") },
 		// Nothing is lacking before Anchors: a .dct that names anchors or regions is a source changed since the bake.
+		// Any road class may paint a yellow line by its kerbs.
+		{ Version::NoParking, !RoadClasses.IsEmpty(), TEXT("the yellow lines by its kerbs: its traffic pulls over by them as by any kerb") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)
