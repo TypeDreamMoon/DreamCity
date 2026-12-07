@@ -232,6 +232,9 @@ is the city's own part standing: the city neither reads nor writes it, nor makes
 The city brings no sky of its own: no atmosphere, sky light, sun, fog nor clouds, and with no night no post-process either
 (`DreamCity.Life.Ambience...`).
 
+With DreamDynamicWorld the same ambience is set the same way, and goes on to it as far as its interface lets: the clock taken
+holds its clock, seasons and leaves kept still keep its still (Environment.md, With DreamDynamicWorld).
+
 ## Profiles
 
 How a game has the city's people behave, and where it has none of them: `UDreamCityDirectionSubsystem`, a world's

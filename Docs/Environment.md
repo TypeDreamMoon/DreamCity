@@ -517,3 +517,32 @@ as it is in the world is wanted, it is the faces' glows that change, not the lig
 library's `NightGlow`s themselves (`Kits.md`; `DreamCityKitMaterials.cpp`: glass 2.5, pale glass 2, shoji 1.2, neon 12, a
 brand's 18), with the view's exposure brought down to match; then the street lamps' share falls to a few percent and the
 picture is far brighter, so it is not done.
+
+## With DreamDynamicWorld
+
+Where the project has DreamDynamicWorld, the city's time, season, weather, wind and leaves are its: the
+`DreamCityDynamicWorld` module, built only with it there (`DDW_INSTALLED`, by its public interface,
+`DreamDynamicWorldInterface`, nothing else of it) and empty without, makes a bridge in each world it runs in
+(`UDreamCityDynamicWorldBridge`; Project Settings, Dream City Dynamic World, each part on unless turned off). Nothing of the
+city's that reads them knows: it reads the city's own as ever, and the bridge sets them.
+
+- **The time**: while DreamDynamicWorld's clock runs the world and no game gives the city a time source of its own, the
+  bridge is the city's (`IDreamCityTimeSource`): the city's hour is DreamDynamicWorld's, a jump of it one for the city (a
+  night slept through to the same hour too). What the game asks of the city's hour goes on to DreamDynamicWorld's clock:
+  `SetHourOfDay` sets it, `HoldHourOfDay` -- and the game taking the clock (Life.md, Ambience: `Clock = Game`) -- sets it and
+  pauses it, `ReleaseHourOfDay` lets it run. A game with DreamDynamicWorld calls the city as without it, or DreamDynamicWorld's
+  clock itself; the city follows either.
+- **The season**: DreamDynamicWorld's, the same 0 to 4, set as it moves a hundredth (`SetSeason`, its fallen leaves with it).
+- **The weather**: how wet, snowy and flooded the city is drawn, DreamDynamicWorld's ground at the view (`Wetness`, `Snow`,
+  `Water` as `Puddles`); the rain its people feel, the rain and sleet there (`GetRain`).
+- **The wind**: the collection's, DreamDynamicWorld's global wind, m/s; at a place, for the leaves, its gameplay wind
+  (`SampleWind`, the world's source of `DreamCity::Wind::At`).
+- **The leaves**: DreamDynamicWorld draws those blown round the view, and the city's own fall, stir and whirl none
+  (`DreamCity::Leaves::SetDrawnElsewhere`); with `bDynamicWorldDrawsLeaves` off, the city's own, and none of
+  DreamDynamicWorld's.
+
+The ambience's parts kept still are kept still with it as far as DreamDynamicWorld's interface lets: seasons off, it tells the
+city's `FixedSeason` (`SetSeasonOverride`); leaves off, it draws none (`SuppressLeaves`); the clock, as above. Weather and wind
+off, the city's people feel no rain and its leaves and plants no wind, but DreamDynamicWorld's sky still rains and blows: its
+interface has nothing yet to keep them still. Not yet given DreamDynamicWorld: the city's shelters, rooms, moving bodies,
+footsteps, buildings changed and lights in the sky.
