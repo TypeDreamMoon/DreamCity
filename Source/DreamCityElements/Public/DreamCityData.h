@@ -862,6 +862,12 @@ public:
 	UPROPERTY()
 	TArray<FDreamCityBlockade> Blockades;
 
+	/** The round its ground of no region opens in -- past its edge, a block of none -- with the earliest of the regions beside
+	 *  it (City.md, Regions; DreamCity::Regions::IsNoneOpen). INDEX_NONE where no region with a round is beside it, or it was
+	 *  baked before this was kept: open always. */
+	UPROPERTY()
+	int32 NoneOpens = INDEX_NONE;
+
 	/** The region each road's sub-edge is of, by identity: of a road between two regions, the one opening first. */
 	UPROPERTY()
 	TMap<FDreamCityId, FName> RoadRegions;

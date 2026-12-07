@@ -300,7 +300,8 @@ region Restricted  { Outline = polygon((400m, 900m), (700m, 900m), (700m, 1200m)
   it. Its identity is `H(Blockade, the way, the two regions, which)`. The ground of no region -- past the city's edge, a
   block of none, not water or a wall -- counts as one region opening with the earliest of the regions beside it, a
   region's block on it or a road of the region running along it with its kerb beyond (not only meeting it at a junction);
-  a blockade into a region from it has `Inside` none.
+  a blockade into a region from it has `Inside` none. The round it opens in is kept (`UDreamCityData::NoneOpens`; none where
+  no region with a round is beside it), and a game's rounds open it by that (Navigation.md, Regions).
   - `Road`: at a junction on the ground, across each road of a region opening later than the earliest there, a metre past
     the widest street line of the earliest's roads -- where it meets one aslant, past where its own street lines cross
     theirs -- kerb to kerb and its sidewalks too, short of the street lines at its other end, or at its middle where it is

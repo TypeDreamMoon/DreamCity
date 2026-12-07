@@ -652,6 +652,36 @@ bool FDreamCityVehicleToolFarTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("%s: its lamps' triangles every one"), Which), LampTriangles, Car.Shape.LampTriangles);
 		TestEqual(FString::Printf(TEXT("%s: its lamps every band"), Which), Bands, 0xFFu);
 		TestEqual(FString::Printf(TEXT("%s: each red its band's middle, green and blue 0"), Which), Furthest, 0);
+
+		// Every slot it draws with streamed at a size: its texel density above zero, a slot whose coordinates meet at a point
+		// given the others'.
+		TArray<FString> Flat;
+		for (const FStaticMeshSection& Section : Lod.Sections)
+		{
+			const FStaticMaterial* Slot = Far->GetStaticMaterials().IsValidIndex(Section.MaterialIndex) ? &Far->GetStaticMaterials()[Section.MaterialIndex] : nullptr;
+			if (Section.NumTriangles > 0 && Lod.GetNumTexCoords() > 0 && !(Slot && Slot->UVChannelData.bInitialized && Slot->UVChannelData.LocalUVDensities[0] > 0.0f))
+			{
+				Flat.AddUnique(Slot ? Slot->MaterialSlotName.ToString() : FString::FromInt(Section.MaterialIndex));
+			}
+		}
+		TestTrue(FString::Printf(TEXT("%s: every slot drawn of a texel density: none of %s"), Which, *FString::Join(Flat, TEXT(", "))), Flat.IsEmpty());
+		if (!bCut && Far->GetStaticMaterials().Num() > 1)
+		{
+			// One made flat again, as coordinates at a point leave it: given the mean of the others', and kept so.
+			UStaticMesh& Made = *Car.Made.Far;
+			FMeshUVChannelInfo& First = Made.GetStaticMaterials()[0].UVChannelData;
+			First.bOverrideDensities = false;
+			First.LocalUVDensities[0] = 0.0f;
+			double Others = 0.0;
+			for (int32 Index = 1; Index < Made.GetStaticMaterials().Num(); ++Index)
+			{
+				Others += Made.GetStaticMaterials()[Index].UVChannelData.LocalUVDensities[0] / (Made.GetStaticMaterials().Num() - 1);
+			}
+			TestEqual(TEXT("whole: one slot flat, given one"), DreamCity::Vehicles::FillZeroDensities(Made), 1);
+			TestTrue(FString::Printf(TEXT("whole: the others' mean, %.1f: %.1f"), Others, First.LocalUVDensities[0]),
+				FMath::IsNearlyEqual(First.LocalUVDensities[0], static_cast<float>(Others), 0.01f) && First.bOverrideDensities);
+			TestEqual(TEXT("whole: none flat now, none given"), DreamCity::Vehicles::FillZeroDensities(Made), 0);
+		}
 	}
 	return true;
 }

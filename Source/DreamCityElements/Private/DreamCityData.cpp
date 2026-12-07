@@ -1877,8 +1877,11 @@ namespace DreamCityDataVersion
 		 *  which its traffic pulls over by only as it says. A city made before has none, and is pulled over by anywhere, as
 		 *  before. The number is a placeholder until the asset's versions are ordered as the branches merge. */
 		NoParking = 66,
+		/** The round its ground of no region opens in (UDreamCityData::NoneOpens; City.md, Regions). The number is a placeholder
+		 *  until the asset's versions are ordered as the branches merge. */
+		NoneOpens = 67,
 
-		Latest = NoParking,
+		Latest = NoneOpens,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -2143,6 +2146,8 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		// Nothing is lacking before Anchors: a .dct that names anchors or regions is a source changed since the bake.
 		// Any road class may paint a yellow line by its kerbs.
 		{ Version::NoParking, !RoadClasses.IsEmpty(), TEXT("the yellow lines by its kerbs: its traffic pulls over by them as by any kerb") },
+		// Every city with regions keeps the round its ground of no region opens in now.
+		{ Version::NoneOpens, !Regions.IsEmpty(), TEXT("the round its ground of no region opens in: it is open from the first, as before") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)

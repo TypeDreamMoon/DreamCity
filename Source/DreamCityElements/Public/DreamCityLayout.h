@@ -252,6 +252,11 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 	UPROPERTY()
 	TArray<FDreamCityBlockade> Blockades;
 
+	/** The round the ground of no region opens in, with the earliest of the regions beside it (DreamCity::Regions::Blockades):
+	 *  what the bake keeps (UDreamCityData::NoneOpens). INDEX_NONE where no region with a round is beside it. */
+	UPROPERTY()
+	int32 NoneOpens = INDEX_NONE;
+
 	/** Each block's land no lot holds, as its lots were cut (FDreamCityOpenLand): what its courtyards and spare land are laid on.
 	 *  Not kept in the asset. */
 	TArray<FDreamCityOpenLand> OpenLand;

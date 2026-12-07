@@ -1030,6 +1030,7 @@ namespace DreamCity::Project
 		Out.Regions = Layout.Regions;
 		Out.RoadRegions = Layout.RoadRegions;
 		Out.Blockades = Layout.Blockades;
+		Out.NoneOpens = Layout.NoneOpens;
 		Out.Sources = City.Sources;
 		Out.LevelPaths = City.LevelPaths;
 		Out.LevelFingerprint = City.LevelFingerprint;

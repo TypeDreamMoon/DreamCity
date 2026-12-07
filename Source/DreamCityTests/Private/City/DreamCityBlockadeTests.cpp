@@ -585,7 +585,7 @@ bool FDreamCityEdgeRoadBlockadeTest::RunTest(const FString& Parameters)
 {
 	// An avenue north to south At in from the town's west edge, Old's between two cross roads, its block east of it and the
 	// cross roads' between them: Old's blocks touch no edge; New's, the sliver west of the avenue and the rest, do.
-	const auto FencedFromNone = [this](const TCHAR* At)
+	const auto FencedFromNone = [this](const TCHAR* At, int32& OutNoneOpens)
 	{
 		const FString Town = FString(TEXT(R"DCT(city EdgeRoad(Seed = 7)
 {
@@ -615,10 +615,13 @@ bool FDreamCityEdgeRoadBlockadeTest::RunTest(const FString& Parameters)
 		// New's fenced from the ground of no region, and of them those along the avenue, New's north and south of the cross
 		// roads, beyond its kerb: 9 m and half a blockade's depth west of it.
 		TPair<int32, int32> Fences(0, 0);
+		OutNoneOpens = -2;
 		if (!City.HasErrors())
 		{
 			const double Kerb = FCString::Atod(At) * 100.0 - StreetLine - DreamCity::Regions::BlockadeDepth * 0.5;
-			for (const FDreamCityBlockade& Blockade : DreamCity::Project::BuildCity(City).Layout.Blockades)
+			const FDreamCityLayout Layout = DreamCity::Project::BuildCity(City).Layout;
+			OutNoneOpens = Layout.NoneOpens;
+			for (const FDreamCityBlockade& Blockade : Layout.Blockades)
 			{
 				if (Blockade.Kind == EDreamCityBlockadeKind::Fence && Blockade.Inside.IsNone() && Blockade.Outside == TEXT("New"))
 				{
@@ -630,11 +633,14 @@ bool FDreamCityEdgeRoadBlockadeTest::RunTest(const FString& Parameters)
 		return Fences;
 	};
 	// 8 m in, its street line 9 m out: its kerb a metre past the edge, Old's road on the ground beyond it.
-	const TPair<int32, int32> Past = FencedFromNone(TEXT("-292m"));
+	int32 NoneOpens = -2;
+	const TPair<int32, int32> Past = FencedFromNone(TEXT("-292m"), NoneOpens);
+	TestEqual(TEXT("the avenue's kerb past the edge: the ground beyond kept opening with Old"), NoneOpens, 1);
 	TestTrue(TEXT("the avenue's kerb past the edge: New fenced from the ground beyond it"), Past.Key > 0);
 	TestTrue(TEXT("the avenue's kerb past the edge: New's stretches of it fenced beyond their kerb"), Past.Value >= 2);
 	// 10 m in: its kerb a metre short of it, New's sliver between.
-	TestEqual(TEXT("the avenue's kerb short of the edge: New opens the ground beyond it, nothing fenced from it"), FencedFromNone(TEXT("-290m")).Key, 0);
+	TestEqual(TEXT("the avenue's kerb short of the edge: New opens the ground beyond it, nothing fenced from it"), FencedFromNone(TEXT("-290m"), NoneOpens).Key, 0);
+	TestEqual(TEXT("and the ground beyond kept opening with New"), NoneOpens, 2);
 	return true;
 }
 
