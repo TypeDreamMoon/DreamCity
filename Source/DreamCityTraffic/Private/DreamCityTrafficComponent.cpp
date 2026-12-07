@@ -88,6 +88,14 @@ namespace DreamCityTrafficComponentPrivate
 	/** A body turned further than this from its way -- the cosine of the angle -- has lost it. */
 	constexpr double TurnedFromItsWay = 0.5;
 
+	/** A body told to go at least this fast, cm/s, given at least this much throttle, and standing, this long, s, is up against
+	 *  what the traffic does not know of. */
+	constexpr double PressedCommand = 100.0;
+	constexpr float PressedThrottle = 0.5f;
+	constexpr double PressedTime = 2.0;
+	/** Slower than this, cm/s, such a body goes nowhere: one creeping on -- over a kerb, along one -- is still going. */
+	constexpr double PressedSpeed = 10.0;
+
 	/** How far from a lane something may stand and still be in it: its height above the road and some of the lane's width, cm. */
 	constexpr double InALane = 300.0;
 
@@ -1757,7 +1765,7 @@ void UDreamCityTrafficComponent::Store(AActor* Actor, const int32 Kind)
 	}
 }
 
-void UDreamCityTrafficComponent::Lose(const int32 Slot)
+void UDreamCityTrafficComponent::Lose(const int32 Slot, const bool bStuck)
 {
 	FNear& Body = Near[Slot];
 	const FDreamCityAgentHandle Handle = Sim->GetVehicles().HandleOf(Slot);
@@ -1766,6 +1774,7 @@ void UDreamCityTrafficComponent::Lose(const int32 Slot)
 		FLoose& Let = Loose.AddDefaulted_GetRef();
 		Let.Actor = Actor;
 		Let.Kind = Body.Kind;
+		Let.bStuck = bStuck;
 		if (IDreamCityTrafficVehicle* Vehicle = DreamCityTrafficComponentPrivate::AsVehicle(Actor))
 		{
 			FDreamCityDriveInputs Stop;
@@ -1805,12 +1814,15 @@ void UDreamCityTrafficComponent::SyncBodies()
 			|| !Sim->Measure(Handle, Front - Sim->AcrossAt(Handle), Length + 500.0, 1500.0, Ignored, Off)
 			|| Off > LoseDistance || Ground.GetUnitAxis(EAxis::Z).Z < 0.7)
 		{
+			UE_LOG(LogDreamCityAgents, Log, TEXT("%s let go of vehicle %u: wrecked, off its way (%.0f cm) or not upright (%.2f)"), *GetName(), Vehicle.Number, Off,
+				Ground.GetUnitAxis(EAxis::Z).Z);
 			Lose(Slot);
 			continue;
 		}
 		if (!Sim->Advance(Handle, Along, FMath::Max(FVector::DotProduct(BodyVelocity(Actor), Forward), 0.0)))
 		{
 			// Driven off the edge of the city: the body goes with its vehicle.
+			UE_LOG(LogDreamCityAgents, Log, TEXT("%s put away vehicle %u: its body drove off its way's end"), *GetName(), Vehicle.Number);
 			Store(Actor, Body.Kind);
 			Body = FNear();
 			continue;
@@ -1818,7 +1830,20 @@ void UDreamCityTrafficComponent::SyncBodies()
 		Sim->TellBody(Handle, Ground.GetLocation());
 		if (FVector::DotProduct(Sim->TransformOf(Slot, 1.0).GetUnitAxis(EAxis::X), Forward) < TurnedFromItsWay)
 		{
+			UE_LOG(LogDreamCityAgents, Log, TEXT("%s let go of vehicle %u: turned from its way"), *GetName(), Vehicle.Number);
 			Lose(Slot);
+			continue;
+		}
+		// Told to go on and going nowhere a while: up against what the traffic does not know of -- a post, a wall. Driven on into
+		// it, it would only turn on it till it lost its way; let go of, it stands there, not taken up again.
+		// Its driver giving it throttle, not holding it back behind another body or easing it over to the kerb.
+		const bool bHeld = Vehicle.Command >= PressedCommand && Body.Throttle >= PressedThrottle && BodyVelocity(Actor).Size2D() < PressedSpeed;
+		Body.Pressed = bHeld ? Body.Pressed + Clock.Step : 0.0;
+		if (Body.Pressed >= PressedTime)
+		{
+			UE_LOG(LogDreamCityAgents, Log, TEXT("%s let go of vehicle %u: told on at %.0f cm/s, throttle %.2f, standing %.1f s"), *GetName(), Vehicle.Number, Vehicle.Command,
+				Body.Throttle, Body.Pressed);
+			Lose(Slot, /*bStuck*/ true);
 		}
 	}
 }
@@ -2093,7 +2118,9 @@ void UDreamCityTrafficComponent::DriveBodies()
 			Settings.MaxSteerAngle = Vehicle->GetTrafficMaxSteerAngle();
 			Settings.LookAheadTime = SteerLookAhead;
 			Settings.MinLookAhead = MinSteerLookAhead;
-			Vehicle->SetDriveInputs(DreamCity::Traffic::Drive(GroundOf(*Actor), BodyVelocity(Actor), Way, State.Command, Settings, Body.Speed, Clock.Step));
+			const FDreamCityDriveInputs Inputs = DreamCity::Traffic::Drive(GroundOf(*Actor), BodyVelocity(Actor), Way, State.Command, Settings, Body.Speed, Clock.Step);
+			Body.Throttle = Inputs.Throttle;
+			Vehicle->SetDriveInputs(Inputs);
 		}
 	}
 }
@@ -2126,9 +2153,10 @@ void UDreamCityTrafficComponent::TendLoose(const TConstArrayView<FDreamCityViewe
 			Loose.RemoveAt(Index);
 			continue;
 		}
-		// Wrecked, it is no car to drive again: it waits to be put away.
+		// Wrecked, it is no car to drive again: it waits to be put away. Nor is one let go of up against what the traffic does
+		// not know of: driven again, it would drive into it again.
 		const IDreamCityTrafficVehicle* AsTraffic = AsVehicle(Actor);
-		if (Body.Settled < RejoinTime || Ground.GetUnitAxis(EAxis::Z).Z < 0.7 || (AsTraffic && AsTraffic->IsWrecked()))
+		if (Body.bStuck || Body.Settled < RejoinTime || Ground.GetUnitAxis(EAxis::Z).Z < 0.7 || (AsTraffic && AsTraffic->IsWrecked()))
 		{
 			continue;
 		}
