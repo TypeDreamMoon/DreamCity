@@ -437,10 +437,19 @@ namespace DreamCity::Regions
 		return NAME_None;
 	}
 
+	bool IsNoneOpen(const TConstArrayView<FDreamCityRegion> Regions, const int32 NoneOpens, const TFunctionRef<bool(FName)> IsOpen)
+	{
+		return NoneOpens == INDEX_NONE || Algo::AnyOf(Regions, [NoneOpens, &IsOpen](const FDreamCityRegion& Region)
+		{
+			return Region.Opens != INDEX_NONE && Region.Opens >= NoneOpens && IsOpen(Region.Id);
+		});
+	}
+
 	void Blockades(FDreamCityLayout& Layout, const TConstArrayView<FDreamCityRegionDefinition> Regions, const TConstArrayView<FDreamCityRoadClass> Classes)
 	{
 		using namespace DreamCityRegionsPrivate;
 		Layout.Blockades.Reset();
+		Layout.NoneOpens = INDEX_NONE;
 		if (Regions.IsEmpty())
 		{
 			return;
@@ -626,6 +635,8 @@ namespace DreamCity::Regions
 				}
 			}
 		}
+		// Kept, for a game's rounds to open it by (UDreamCityData::NoneOpens): none where no region with a round is beside it.
+		Layout.NoneOpens = NoneOpens == TNumericLimits<int32>::Max() ? INDEX_NONE : NoneOpens;
 		const auto AfterNone = [&IndexOf, Regions, NoneOpens](const FName Region)
 		{
 			const int32* Index = IndexOf.Find(Region);

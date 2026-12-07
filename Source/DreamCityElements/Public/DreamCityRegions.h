@@ -146,6 +146,14 @@ namespace DreamCity::Regions
 	DREAMCITYELEMENTS_API FName RegionAt(TConstArrayView<FDreamCityRegion> Regions, const FVector2D& Point);
 
 	/**
+	 * Whether a city's ground of no region is open (City.md, Regions), it opening in round NoneOpens (UDreamCityData::NoneOpens)
+	 * and IsOpen saying which of its Regions are: once a game's rounds have come to it -- any region opening in it or after open,
+	 * whether or not those before still are. Open always where NoneOpens is INDEX_NONE: no region with a round beside it, or a
+	 * city baked before it was kept.
+	 */
+	DREAMCITYELEMENTS_API bool IsNoneOpen(TConstArrayView<FDreamCityRegion> Regions, int32 NoneOpens, TFunctionRef<bool(FName)> IsOpen);
+
+	/**
 	 * The blockades of a city laid out whose regions are assigned (Assign), into Layout.Blockades (City.md, Regions). The
 	 * ground of no region -- past the city's edge, a block of none; not past a shore or a wall -- counts as one region,
 	 * opening with the earliest of the regions with a block beside it; a blockade into a region from it has Inside none.
