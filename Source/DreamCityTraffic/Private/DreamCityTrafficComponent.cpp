@@ -96,6 +96,11 @@ namespace DreamCityTrafficComponentPrivate
 	constexpr double PressedTime = 2.0;
 	/** Slower than this, cm/s, such a body goes nowhere: one creeping on -- over a kerb, along one -- is still going. */
 	constexpr double PressedSpeed = 10.0;
+	/** Nor one that only crawls -- slower than this, cm/s, and than this share of what it is told -- this long, s: over a kerb it
+	 *  is soon over, scraping along a wall or against another body it would crawl on for ever. */
+	constexpr double CrawlSpeed = 30.0;
+	constexpr double CrawlShare = 0.25;
+	constexpr double CrawlTime = 5.0;
 
 	/** A body slows for a bend it cannot turn at its speed by this, cm/s², and never below BendLeast, cm/s, for one tighter
 	 *  than its wheels turn at all. */
@@ -2148,12 +2153,14 @@ void UDreamCityTrafficComponent::DriveBodies()
 			// into it, it would only turn on it till it lost its way; let go of, it stands there, not taken up again. Its driver
 			// giving it throttle, not holding it back behind another body or easing it over to the kerb; timed on the traffic's
 			// steps, as it is driven.
-			const bool bHeld = State.Command >= PressedCommand && Body.Throttle >= PressedThrottle && BodyVelocity(Actor).Size2D() < PressedSpeed;
-			Body.Pressed = bHeld ? Body.Pressed + Clock.Step : 0.0;
-			if (Body.Pressed >= PressedTime)
+			const bool bPushed = State.Command >= PressedCommand && Body.Throttle >= PressedThrottle;
+			const double BodySpeed = BodyVelocity(Actor).Size2D();
+			Body.Pressed = bPushed && BodySpeed < PressedSpeed ? Body.Pressed + Clock.Step : 0.0;
+			Body.Crawled = bPushed && BodySpeed < FMath::Min(CrawlSpeed, State.Command * CrawlShare) ? Body.Crawled + Clock.Step : 0.0;
+			if (Body.Pressed >= PressedTime || Body.Crawled >= CrawlTime)
 			{
-				UE_LOG(LogDreamCityAgents, Log, TEXT("%s let go of vehicle %u: told on at %.0f cm/s, throttle %.2f, standing %.1f s"), *GetName(), State.Number, State.Command,
-					Body.Throttle, Body.Pressed);
+				UE_LOG(LogDreamCityAgents, Log, TEXT("%s let go of vehicle %u: told on at %.0f cm/s, throttle %.2f, standing %.1f s, crawling %.1f s at %.0f cm/s"), *GetName(),
+					State.Number, State.Command, Body.Throttle, Body.Pressed, Body.Crawled, BodySpeed);
 				Lose(Slot, /*bStuck*/ true);
 				continue;
 			}

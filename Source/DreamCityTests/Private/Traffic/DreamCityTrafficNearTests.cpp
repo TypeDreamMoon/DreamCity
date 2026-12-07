@@ -3,7 +3,7 @@
 // The traffic near the players, in a world whose physics scene steps: within reach vehicles are actors, nearer still bodies,
 // each within its budget, drawn no more as instances; actors stand where the traffic says and bodies drive their way; a body
 // knocked off its way is let go of, the traffic stopping behind it, and takes up its lane again once it stands in it; one
-// driven up against what the traffic does not know of is let go of before it turns on it, and stands there; a
+// driven up against what the traffic does not know of, or held to a crawl, is let go of before it turns on it, and stands there; a
 // vehicle a player takes leaves the traffic for good until given back, told so each time; and ticked by its world, as in a
 // game, the traffic makes its vehicles bodies and puts them away only outside the physics step.
 
@@ -348,6 +348,65 @@ bool FDreamCityTrafficNearStuckTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("before it turns on it: %.1f degrees at most"), MostTurned), MostTurned < 20.0);
 	TestFalse(TEXT("standing there, it is not taken up again"), bTakenAgain);
 	TestTrue(TEXT("and the body is still there, no longer driven"), IsValid(Car) && !Car->IsHidden() && Car->GetMode() == EDreamCityVehicleMode::Physics);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrafficNearCrawlTest, "DreamCity.Traffic.Near.ABodyHeldToACrawlHoweverItIsDrivenIsLetGo",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrafficNearCrawlTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentGrid(*this));
+	DreamCityTests::FPhysicsWorld World;
+	UDreamCityTrafficComponent* Traffic = TrafficIn(World.Get(), *City);
+	// A body going along its way at 5 m/s or more.
+	int32 Slot = INDEX_NONE;
+	for (int32 Index = 0; Index < 60 * 30 && Slot == INDEX_NONE; ++Index)
+	{
+		Tick(World, *Traffic, 1);
+		const int32 Found = SlotOf(*Traffic, EDreamCityVehicleMode::Physics);
+		Slot = Found != INDEX_NONE && Traffic->GetSim()->GetVehicles()[Found].Speed > 500.0 ? Found : INDEX_NONE;
+	}
+	if (!TestTrue(TEXT("a vehicle near the viewer is a body, going"), Slot != INDEX_NONE))
+	{
+		return true;
+	}
+	ADreamCityVehicle* Car = Cast<ADreamCityVehicle>(Traffic->GetVehicleActor(Slot));
+	UPrimitiveComponent* Body = Car ? Cast<UPrimitiveComponent>(Car->GetRootComponent()) : nullptr;
+	if (!TestNotNull(TEXT("its body"), Body))
+	{
+		return true;
+	}
+	const uint32 Number = Traffic->GetSim()->GetVehicles()[Slot].Number;
+	// Something the traffic knows nothing of holds it to 15 cm/s, however hard it is driven: scraping along a wall, its
+	// wheels on what they cannot climb -- a little more than standing, far less than it is told.
+	const double Crawl = 15.0;
+	const FVector Forward = Car->GetActorForwardVector().GetSafeNormal2D();
+	double LetGoAt = -1.0;
+	double Moved = 0.0;
+	int32 Steps = 0;
+	for (int32 Index = 0; Index < 60 * 12 && LetGoAt < 0.0; ++Index)
+	{
+		FDreamCityViewer Viewer;
+		Viewer.Location = Car->GetActorLocation() + FVector(0.0, 0.0, 500.0);
+		Viewer.Forward = Forward;
+		Viewer.HalfFieldOfView = FMath::DegreesToRadians(45.0);
+		Traffic->SetViewers({ Viewer });
+		const FVector Velocity = Body->GetPhysicsLinearVelocity();
+		Body->SetPhysicsLinearVelocity(Forward * Crawl + FVector(0.0, 0.0, FMath::Min(Velocity.Z, 0.0)));
+		Tick(World, *Traffic, 1);
+		const bool bDriven = Traffic->GetSim()->GetVehicles().IsAlive(Slot) && Traffic->GetSim()->GetVehicles()[Slot].Number == Number;
+		if (!bDriven)
+		{
+			LetGoAt = Index * Frame;
+			break;
+		}
+		Moved += Body->GetPhysicsLinearVelocity().Size2D();
+		++Steps;
+	}
+	const double Mean = Steps > 0 ? Moved / Steps : 0.0;
+	TestTrue(FString::Printf(TEXT("held to a crawl (%.1f cm/s on average), more than standing"), Mean), Mean > 10.0);
+	TestTrue(FString::Printf(TEXT("driven on and getting nowhere, it is let go of within seconds: at %.2f s"), LetGoAt), LetGoAt >= 0.0 && LetGoAt < 7.0);
 	return true;
 }
 }
