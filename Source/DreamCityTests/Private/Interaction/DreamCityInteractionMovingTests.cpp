@@ -4,8 +4,8 @@
 // to rest where it falls, drawn there; too slow for a lamp's Speed, nothing; a piece ahead of something fast is made ready, a
 // body still in the way, and put back once nothing comes; hit unawares by a body, it goes all the same; bent, it is drawn with
 // its bent mesh where it stands. Hit by how fast what hit it came, not by its bounce, at any frame's length, standing or made
-// ready; and heard hit in a cell whose bodies were made on another thread, or with a piece drawn with it taken up. Each told
-// among the agents' events.
+// ready; and heard hit in a cell whose bodies were made on another thread, with a piece drawn with it taken up, or with one
+// moved with it put back. Each told among the agents' events.
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -566,6 +566,54 @@ bool FDreamCityInteractGroupHeardTest::RunTest(const FString& Parameters)
 	Town.Tick(0.3);
 	const ADreamCityPieceActor* Body = Town.Interaction->FindPromoted(*Data, LampPiece);
 	TestTrue(TEXT("the lamp hit, heard and knocked over"), Body && Body->IsLoose());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractMovedHeardTest, "DreamCity.Interact.Moving.APiecePutBackLeavesTheOthersMovedWithItHeardHit",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractMovedHeardTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this, /*bBoxes*/ true));
+	const int32 Lamp = Data ? FirstOf(*Data, TEXT("Lamp")) : INDEX_NONE;
+	const int32 Bench = Data ? FirstOf(*Data, TEXT("Bench")) : INDEX_NONE;
+	if (!TestTrue(TEXT("a lamp and a bench of the town's"), Lamp != INDEX_NONE && Bench != INDEX_NONE))
+	{
+		return false;
+	}
+	FDreamCityKitReact& React = Data->Interaction.Templates[Data->Interaction.Items.Templates[Lamp]].Interaction.React;
+	React.Knock = EDreamCityPieceReaction::Tip;
+	React.Speed = 30.0 * 100000.0 / 3600.0;
+	const FDreamCityInteractionItems& Items = Data->Interaction.Items;
+	const FDreamCityId LampPiece = Items.Pieces[Lamp];
+	const FDreamCityId BenchPiece = Items.Pieces[Bench];
+	const FBox Lit = DreamCity::Interaction::WorldBox(Data->Interaction, Lamp);
+	FTown Town(*Data);
+	// The bench, then the lamp, moved where they stand: drawn by the interaction's one group of pieces drawn moved.
+	for (const int32 Item : { Bench, Lamp })
+	{
+		FDreamCityPieceState Moved;
+		Moved.Where = EDreamCityPieceWhere::Moved;
+		Moved.Transform = Items.TransformOf(Item);
+		Moved.Restore = EDreamCityPieceRestore::Round;
+		Town.Interaction->SetPieceState(*Data, Items.Pieces[Item], Moved);
+	}
+	UInstancedStaticMeshComponent* LampDrawn = nullptr;
+	UInstancedStaticMeshComponent* BenchDrawn = nullptr;
+	int32 Instance = INDEX_NONE;
+	if (!TestTrue(TEXT("the two drawn moved by one group"), Town.Interaction->FindDrawn(*Data, LampPiece, LampDrawn, Instance)
+		&& Town.Interaction->FindDrawn(*Data, BenchPiece, BenchDrawn, Instance) && LampDrawn == BenchDrawn && LampDrawn->GetInstanceCount() >= 2))
+	{
+		return false;
+	}
+	// The bench put back: its instance taken out of the group, the engine letting go of its body.
+	TestTrue(TEXT("the bench put back"), Town.Interaction->RestorePiece(*Data, BenchPiece));
+	Town.Tick(0.1);
+	// The lamp drawn with it hit hard: heard all the same, and knocked over.
+	Town.Throw(FVector(Lit.Max.X + 300.0, Lit.GetCenter().Y, Lit.Min.Z + 300.0), FVector(-2500.0, 0.0, 0.0));
+	Town.Tick(0.3);
+	const ADreamCityPieceActor* Body = Town.Interaction->FindPromoted(*Data, LampPiece);
+	TestTrue(TEXT("the lamp hit, heard and knocked over"), Body && Body->IsLoose() && Town.Told.Contains(DreamCity::Tags::PieceKnocked));
 	return true;
 }
 }
