@@ -159,11 +159,11 @@ namespace DreamCity::Regions
 	 *   of the roads and banks at its two ends, held as if by two;
 	 * - Fence: along a road of a region opening earlier than the block beside it, at the street line, in each gap of
 	 *   LeastGap or more the fronts of the block's lots facing it leave -- from where its street line meets those of the
-	 *   block's sides either side, the whole of it where none faces it; where the next side is along a road stopped up at
-	 *   that corner, on round it along that road's street line to half BlockadeDepth past its blockade, in the gaps the
-	 *   lots' fronts along it leave -- or, a road too short to be stopped up past the corner, back from its blockade to
-	 *   the corner; where the next side runs on straight along a road fenced too with its street line
-	 *   nearer the block, or one stopped up there, the step between the two closed -- and across the whole front of a lot
+	 *   block's sides either side, the whole of it where none faces it; along any side of a block on a road stopped up at
+	 *   its corner, the block opening later than the region let in up to the blockade, from the corner along the street
+	 *   line to half BlockadeDepth past the blockade, in the gaps the lots' fronts along it leave -- or, a road too short
+	 *   to be stopped up past the corner, back from its blockade to the corner; where the next side runs on straight along
+	 *   a road fenced too with its street line nearer the block, or one stopped up there, the step between the two closed -- and across the whole front of a lot
 	 *   of open ground there (a park, a plaza, a square); and along the whole of a block's side on the ground of no region
 	 *   opening before it, half BlockadeDepth past the far street line; each in straight pieces of at most
 	 *   FenceStretch, two round a bend in the way meeting where the lines either side of it do;
