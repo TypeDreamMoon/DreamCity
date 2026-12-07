@@ -158,7 +158,8 @@ namespace DreamCity::Regions
 	 *   Layout.Water; a bridge -- a ground road from a shore to a shore of no RoadRegions' region -- of the earliest
 	 *   of the roads and banks at its two ends, held as if by two;
 	 * - Fence: along a road of a region opening earlier than the block beside it, at the street line, in each gap of
-	 *   LeastGap or more the fronts of the block's lots facing it leave -- from where its street line meets those of the
+	 *   LeastGap or more the fronts of the block's lots facing it leave -- a front only where it stands within LeastGap of
+	 *   the street line, a corner lot's cut-off corner back from it a gap -- from where its street line meets those of the
 	 *   block's sides either side, the whole of it where none faces it; along any side of a block on a road stopped up at
 	 *   its corner, the block opening later than the region let in up to the blockade, from the corner along the street
 	 *   line to half BlockadeDepth past the blockade, in the gaps the lots' fronts along it leave -- or, a road too short

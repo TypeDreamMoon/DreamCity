@@ -261,7 +261,8 @@ region Restricted  { Outline = polygon((400m, 900m), (700m, 900m), (700m, 1200m)
     road from a shore to a shore beside no block, is of the earliest of the roads and banks at its two ends, so the far
     bank's ways off it are stopped up as off a road.
   - `Fence`: along a road of a region opening earlier than the block beside it, at the street line, in each gap of 50 cm or
-    more the fronts of the block's lots facing it leave -- from where its street line meets those of the block's sides
+    more the fronts of the block's lots facing it leave -- a front only where it stands within 50 cm of the street line, a
+    corner lot's cut-off corner back from it a gap -- from where its street line meets those of the block's sides
     either side, the whole of it where none faces it; along any side of a block on a road stopped up at its corner, the
     block opening later than the region let in up to the blockade, from the corner along the street line to the
     blockade, in the gaps the lots' fronts along it leave -- or, a road too short to be stopped up past the corner, its

@@ -746,9 +746,27 @@ namespace DreamCity::Regions
 					{
 						continue;
 					}
-					const double AlongA = DistanceAlong(Way.Points, A);
-					const double AlongB = DistanceAlong(Way.Points, B);
-					(IsOpenGround(*Lot) ? OutOpen : OutFronts).Add({ FMath::Min(AlongA, AlongB), FMath::Max(AlongA, AlongB), Lot });
+					if (IsOpenGround(*Lot))
+					{
+						const double AlongA = DistanceAlong(Way.Points, A);
+						const double AlongB = DistanceAlong(Way.Points, B);
+						OutOpen.Add({ FMath::Min(AlongA, AlongB), FMath::Max(AlongA, AlongB), Lot });
+						continue;
+					}
+					// Only where it stands on the street line: back from it -- a corner lot's cut-off corner -- it leaves the
+					// block's ground before it open to the road, a way in even between the lot's own fronts.
+					const double BackA = DreamCityGeometry::ClosestOnPolyline(A, Way.Points, false).Distance - StreetLine;
+					const double BackB = DreamCityGeometry::ClosestOnPolyline(B, Way.Points, false).Distance - StreetLine;
+					if (BackA > LeastGap && BackB > LeastGap)
+					{
+						continue;
+					}
+					const bool bWhole = BackA <= LeastGap && BackB <= LeastGap;
+					const FVector2D From = BackA > LeastGap ? FMath::Lerp(A, B, (BackA - LeastGap) / (BackA - BackB)) : A;
+					const FVector2D To = BackB > LeastGap ? FMath::Lerp(A, B, (LeastGap - BackA) / (BackB - BackA)) : B;
+					const double AlongA = DistanceAlong(Way.Points, From);
+					const double AlongB = DistanceAlong(Way.Points, To);
+					OutFronts.Add({ FMath::Min(AlongA, AlongB), FMath::Max(AlongA, AlongB), bWhole ? Lot : nullptr });
 				}
 			}
 			OutFronts.Sort([](const FStretch& A, const FStretch& B) { return A.From < B.From; });
