@@ -140,6 +140,11 @@ on the test grid, people 99.9%, vehicles 98.6%). A vehicle out of them changes n
 or someone at a point someone uses, steps every step wherever they are. With none set, all every step, the same as ever to
 the last draw (`DreamCity::Agents::StepEveryAt`, `StepsOn`, `AlphaOf`).
 
+Out of them, the crowd's people cost less again: none is an actor, however near a player, but one off the walkways till
+they are back on them; none takes a stimulus -- a reaction under way goes on to its end; and a behaviour runs as many times
+less often again as they walk, far off (`FarThinkRate` over `OutsideEvery`), but when something wakes it. Measured on the
+test grid, a behaviour run twice a second ran 12 times in 6 s with no area, 3 times out of one walking once in 4 steps.
+
 ## The city's clock
 
 `UDreamCityAgentsSubsystem` (`DreamCityAgentsSubsystem.h`) is a world's, in a game and in Play In Editor. Its clock is the
