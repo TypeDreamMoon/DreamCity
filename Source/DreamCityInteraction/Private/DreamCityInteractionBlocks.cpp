@@ -20,9 +20,11 @@ namespace DreamCityInteractionBlocksPrivate
 		return State.Restore == EDreamCityPieceRestore::Owner && !State.Owner.IsNone() && (State.Where == EDreamCityPieceWhere::Hidden || State.bReplaced);
 	}
 
-	/** A piece's state without its door's lock: what a game sets as it goes, never a snapshot's. */
-	void WithoutLock(FDreamCityPieceState& State)
+	/** A piece's state without what a game sets of it as it goes -- its door's lock, its being kept over rounds -- never a
+	 *  snapshot's. */
+	void WithoutGames(FDreamCityPieceState& State)
 	{
+		State.bKept = false;
 		if (State.DoorAccess == 0)
 		{
 			return;
@@ -35,9 +37,10 @@ namespace DreamCityInteractionBlocksPrivate
 		}
 	}
 
-	/** State given the lock Now has, and who set it. */
-	void WithLockOf(FDreamCityPieceState& State, const FDreamCityPieceState* Now)
+	/** State given what a game set of Now: its lock and who set it, its being kept. */
+	void WithGamesOf(FDreamCityPieceState& State, const FDreamCityPieceState* Now)
 	{
+		State.bKept = Now && Now->bKept;
 		if (Now && Now->DoorAccess != 0)
 		{
 			State.DoorAccess = Now->DoorAccess;
@@ -141,15 +144,15 @@ bool UDreamCityInteractionSubsystem::PutAsSaved(const UDreamCityData& City, cons
 	}
 	FDreamCityPieceState Target = Saved ? Saved->State : FDreamCityPieceState();
 	Target.Holder = FDreamCitySpotUser();
-	WithoutLock(Target);
-	WithLockOf(Target, Now);
+	WithoutGames(Target);
+	WithGamesOf(Target, Now);
 	const FPromoted* Body = Promoted.Find(Key);
 	const bool bBody = Body && (Body->bHeld || (Body->Actor.IsValid() && Body->Actor->IsLoose()));
 	if (!Saved && !bBody && !Fragments.Contains(Key))
 	{
-		// Nothing of it but its lock: as it should be.
+		// Nothing of it but what a game set of it: as it should be.
 		FDreamCityPieceState Bare = Now ? *Now : FDreamCityPieceState();
-		WithoutLock(Bare);
+		WithoutGames(Bare);
 		if (Bare.IsAsBaked())
 		{
 			return false;
@@ -168,7 +171,7 @@ bool UDreamCityInteractionSubsystem::PutAsSaved(const UDreamCityData& City, cons
 		Demote(Key, false);
 	}
 	ClearFragments(Key);
-	SetPieceState(City, Piece, Target);
+	SetPieceStateAs(City, Piece, Target, /*bCarryKept*/ false);
 	const double Time = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	if (FCityPieces* Of = Pieces.Find(Key.Key))
 	{
@@ -234,7 +237,7 @@ FDreamCityBlockSnapshot UDreamCityInteractionSubsystem::CaptureBlocks(const UDre
 		{
 			continue;
 		}
-		WithoutLock(Each.State);
+		WithoutGames(Each.State);
 		if (Each.State.IsAsBaked())
 		{
 			continue;
@@ -370,7 +373,11 @@ int32 UDreamCityInteractionSubsystem::ResetBlocks(const UDreamCityData& City, co
 	int32 Put = 0;
 	for (const FDreamCityId& Piece : Changed)
 	{
-		Put += PutAsSaved(City, Piece, nullptr, Lost) ? 1 : 0;
+		// One kept over rounds left as it is.
+		if (!IsPieceKept(City, Piece))
+		{
+			Put += PutAsSaved(City, Piece, nullptr, Lost) ? 1 : 0;
+		}
 	}
 	for (const TPair<FDreamCityId, FDreamCitySpotUser>& Each : Lost)
 	{
@@ -389,7 +396,7 @@ int32 UDreamCityInteractionSubsystem::NumChangedIn(const UDreamCityData& City, c
 	{
 		const FDreamCityPieceState* State = PieceStateOf(City, Piece);
 		FDreamCityPieceState Bare = State ? *State : FDreamCityPieceState();
-		WithoutLock(Bare);
+		WithoutGames(Bare);
 		return !Bare.IsAsBaked() || Promoted.Contains(FPieceKey(TObjectKey<UDreamCityData>(&City), Piece)) || Fragments.Contains(FPieceKey(TObjectKey<UDreamCityData>(&City), Piece));
 	}).Num();
 }

@@ -55,6 +55,11 @@ const FDreamCityPieceStates* UDreamCityInteractionSubsystem::PieceStatesOf(const
 
 void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCityPieceState& State)
 {
+	SetPieceStateAs(City, Piece, State, /*bCarryKept*/ true);
+}
+
+void UDreamCityInteractionSubsystem::SetPieceStateAs(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCityPieceState& Given, const bool bCarryKept)
+{
 	check(IsInGameThread());
 	const TObjectKey<UDreamCityData> Key(&City);
 	FCityPieces& Of = Pieces.FindOrAdd(Key);
@@ -65,6 +70,9 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 	{
 		Was = *Of.States.Find(Piece);
 	}
+	// Kept over rounds, however it is changed; but as it is put back or let go of.
+	FDreamCityPieceState State = Given;
+	State.bKept |= bCarryKept && bWas && Was.bKept;
 	const FBox Before = BoxOf(City, Piece, bWas ? &Was : nullptr);
 	// A piece of a lot's merged collision there to hit as long as its original is shown: told only as that changes, whoever
 	// changes it -- one of two who hid it putting it back leaves it hidden still.
@@ -140,13 +148,13 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 		OnAreaChanged.Broadcast(City, Before, After);
 	}
 	TellDoorChanged(City, Piece, bWas ? Was : FDreamCityPieceState(), Kept);
-	// Too many changed: the one changed longest ago and seen by nobody lately put back, none its owner's.
+	// Too many changed: the one changed longest ago and seen by nobody lately put back, none its owner's nor kept over rounds.
 	if (Of.States.Num() > FDreamCityPieceStates::Capacity)
 	{
 		const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 		const FDreamCityId Oldest = Of.States.Oldest([Now](const FDreamCityId&, const FDreamCityPieceState& Each)
 		{
-			return Each.Restore != EDreamCityPieceRestore::Owner && Each.Where != EDreamCityPieceWhere::Held && Now - Each.SeenAt > 5.0;
+			return Each.Restore != EDreamCityPieceRestore::Owner && !Each.bKept && Each.Where != EDreamCityPieceWhere::Held && Now - Each.SeenAt > 5.0;
 		});
 		if (Oldest.IsValid())
 		{
@@ -539,6 +547,29 @@ uint32 UDreamCityInteractionSubsystem::GetPieceFlags(const UDreamCityData& City,
 {
 	const FDreamCityPieceState* State = PieceStateOf(City, Piece);
 	return State ? State->Flags : 0u;
+}
+
+bool UDreamCityInteractionSubsystem::SetPieceKept(const UDreamCityData& City, const FDreamCityId& Piece, const bool bKept)
+{
+	if (!Piece.IsValid())
+	{
+		return false;
+	}
+	const FDreamCityPieceState* Was = PieceStateOf(City, Piece);
+	if ((Was && Was->bKept) == bKept)
+	{
+		return true;
+	}
+	FDreamCityPieceState State = Was ? *Was : FDreamCityPieceState();
+	State.bKept = bKept;
+	SetPieceStateAs(City, Piece, State, /*bCarryKept*/ false);
+	return true;
+}
+
+bool UDreamCityInteractionSubsystem::IsPieceKept(const UDreamCityData& City, const FDreamCityId& Piece) const
+{
+	const FDreamCityPieceState* State = PieceStateOf(City, Piece);
+	return State && State->bKept;
 }
 
 bool UDreamCityInteractionSubsystem::RestorePiece(const UDreamCityData& City, const FDreamCityId& Piece)

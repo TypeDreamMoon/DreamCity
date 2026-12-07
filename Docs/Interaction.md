@@ -318,7 +318,8 @@ A piece changed is put back as its state's `Restore` says: knocked, bent or brok
 minutes -- its react's `Restore = Unseen(...)` its own time, `Never` and `Round` as they say -- looked at every second: no
 player sees where it is or where it was, and all are 60 m off or more. An owner's change is put back by its owner alone. As a
 new round begins every piece is put back, its owner's too; and, too many changed, the one changed longest ago and seen by
-nobody lately, none carried (`DCI1009`). A piece carried, put away, put down, thrown, or fallen as what it stood on was taken,
+nobody lately, none carried (`DCI1009`). One kept over rounds is left as it is by all of these (A story's pieces).
+A piece carried, put away, put down, thrown, or fallen as what it stood on was taken,
 is kept until a new round. Put back, a piece's points are on again as its state no longer puts them off; and taken back from a
 save, off again as the state the save kept says.
 
@@ -357,6 +358,15 @@ left as the city has it, its pieces lost. `RestoreBlocks` gives back what it did
 `DreamCity::Blocks` (`DreamCityBlockQuery.h`) asks of a city's blocks on any thread, by their shapes to the road centrelines,
 not their bounds: the block a point is in (`BlockAt`, none on a centreline or outside the city), those a circle or a polygon
 meets (`BlocksWithin`, `BlocksIn`, by identity), a block's region (`RegionOf`).
+
+## A story's pieces
+
+A piece a story changes for good -- a kiosk broken that stays broken -- is kept as it is over rounds, `SetPieceKept(City,
+Piece, true)`, whether it stands as baked yet or not: a new round, its block put back as baked (`ResetBlocks`), nobody having
+seen it for a while and too many pieces changed leave it as it is, however it is changed since. `RestorePiece` puts it back as
+baked and a snapshot taken back sets it as the snapshot had it, kept still either way; `SetPieceKept(City, Piece, false)` lets
+it go, as it stands, to be put back as any piece is. Being kept is a game's to set, as a door's lock is: no snapshot takes
+it; a save does.
 
 ## Seen and counted
 

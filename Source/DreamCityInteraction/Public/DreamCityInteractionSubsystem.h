@@ -318,8 +318,18 @@ public:
 	bool SetPieceFlags(const UDreamCityData& City, const FDreamCityId& Piece, uint32 Flags, uint32 Mask = ~0u);
 	uint32 GetPieceFlags(const UDreamCityData& City, const FDreamCityId& Piece) const;
 
-	/** Puts a piece of City back as it was baked, however it was changed; false where it stood so already. */
+	/** Puts a piece of City back as it was baked, however it was changed; false where it stood so already. Kept over rounds, it
+	 *  is kept so still. */
 	bool RestorePiece(const UDreamCityData& City, const FDreamCityId& Piece);
+
+	/**
+	 * Keeps a piece of City as it is over rounds, or no longer: a story's piece -- a kiosk broken that stays broken. A new round,
+	 * a block put back as baked (ResetBlocks) and nobody having seen it for a while leave it as it is, however it is changed
+	 * since; RestorePiece and a snapshot taken back set how it stands, kept still. Saved with it. False for an invalid identity.
+	 */
+	bool SetPieceKept(const UDreamCityData& City, const FDreamCityId& Piece, bool bKept);
+	bool IsPieceKept(const UDreamCityData& City, const FDreamCityId& Piece) const;
+
 
 	/** Puts back every piece Owner hid or drew another in place of, of every city; how many. */
 	int32 RestoreOwned(FName Owner);
@@ -874,6 +884,9 @@ private:
 	TMap<TObjectKey<UDreamCityData>, TMap<FDreamCityId, int32>> ItemsOf;
 	int32 ItemOf(const UDreamCityData& City, const FDreamCityId& Piece);
 	const FDreamCityKitReact* ReactOf(const UDreamCityData& City, int32 Item) const;
+
+	/** SetPieceState, the piece kept over rounds kept so as bCarryKept, else as State says. */
+	void SetPieceStateAs(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCityPieceState& State, bool bCarryKept);
 
 	/** Where a piece of City was baked, as known: its state's, its item's, its body's, its instance's. False where none is. */
 	bool BakedPlaceOf(const UDreamCityData& City, const FDreamCityId& Piece, FTransform& Out);
