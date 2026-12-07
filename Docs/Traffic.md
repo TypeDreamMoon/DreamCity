@@ -232,7 +232,9 @@ further one, the nearest first within each budget).
 - **Within `ActorRadius`**, an actor: the kind's `Actor`, or a Dream City Vehicle (`ADreamCityVehicle`) wearing its mesh.
   The traffic moves it along its lane each frame, its body kinematic: it pushes what it meets and is not pushed.
 - **Within `PhysicsRadius`**, **hit by something moving** -- a body, a pawn -- for ten seconds after, or **with a player at
-  its side**, a body of its own in the physics scene. The traffic still says where it should be and how fast, and drives
+  its side**, a body of its own in the physics scene -- only over ground there is (static or moving, 1.5 m above to 2.5 m
+  below its place): where the cell under it has not come in yet it stays on its lane as above until it has, rather than
+  drop through and be let go as off its way. The traffic still says where it should be and how fast, and drives
   it there: pure pursuit of its way a look-ahead off, a speed controller on throttle and brake (`DreamCityDriving.h`). Its
   way lies as far across its lane as the traffic draws it -- over towards the kerb, making way, moving over from another
   lane -- so the body goes over too (`FDreamCityVehicleSim::WayAhead`; a point of a lane's middle is no longer what it
