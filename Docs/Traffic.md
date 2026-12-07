@@ -62,7 +62,8 @@ Of the vehicles it makes, the traffic sends `TripShare` somewhere (0.5): where a
 (`Life.md`, Routines) -- to work in the morning, home in the evening, the shops between -- from
 `MinTripDistance` to `TripDistance` away (100 m, 1.5 km), by the shortest way; come there, a vehicle parks in a free spot within
 `ParkReach` (60 m) -- where no player is within `ActorRadius` at once, gone from the road; near a player in a spot by a lane of
-its way, as below -- else drives on until no player sees it, and goes (`Agents.md`, Places).
+its way, as below -- else drives on until no player sees it, and goes (`Agents.md`, Places); out of the active areas it looks
+for no spot, but drives on and goes (`Agents.md`, Active areas).
 
 `DensityRules` say how many vehicles come where and when, and of what types (`Agents.md`, Where and when); with
 `bLifeDensity` (on) the tide of the city's routines by the hour on top (`DreamCity::Life::TideAt`). Its parking spots are taken

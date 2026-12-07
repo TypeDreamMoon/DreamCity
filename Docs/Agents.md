@@ -144,6 +144,8 @@ Out of them, the crowd's people cost less again: none is an actor, however near 
 they are back on them; none takes a stimulus -- a reaction under way goes on to its end; and a behaviour runs as many times
 less often again as they walk, far off (`FarThinkRate` over `OutsideEvery`), but when something wakes it. Measured on the
 test grid, a behaviour run twice a second ran 12 times in 6 s with no area, 3 times out of one walking once in 4 steps.
+And the traffic's vehicles: one come where its trip took it looks for no spot to park in out of them, but drives on until no
+one sees it and goes (Traffic.md, `TripShare`); one a behaviour tells to park, parks.
 
 ## The city's clock
 
