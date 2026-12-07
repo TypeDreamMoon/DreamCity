@@ -52,7 +52,7 @@ namespace DreamCityFarComponentPrivate
 		TEXT("How much of a city's far view is drawn (Far.md, Its settings): 0 none; 1 light (its boxes in bands, lit by the share of their windows; its ground; its street and aviation lights); 2 full; 3 graded (as full: its grades far away are not made yet); -1 as the project says (Dream City Far View), else as sg.ViewDistanceQuality (0 and 1 light, 2 full, 3 graded). No higher than its city's actor allows."),
 		ECVF_Scalability);
 	TAutoConsoleVariable<int32> CVarLandmarks(TEXT("DreamCity.Far.Landmarks"), 1,
-		TEXT("Whether a city's far view draws its landmarks and raised lines as they are (Far.md, Landmarks and raised lines): 1, by their own pieces and surfaces; 0, its landmarks as boxes and its raised lines not at all -- to see what they cost. Taken as a city's far view is built."),
+		TEXT("Whether a city's far view draws its landmarks and raised lines as they are (Far.md, Landmarks and raised lines): 1, by their own pieces and surfaces; 0, its landmarks as boxes and its raised lines not at all, as a city's far view is built -- switched to 0 after, both hidden, to see what they cost."),
 		ECVF_Default);
 	TAutoConsoleVariable<float> CVarAviationShield(TEXT("DreamCity.Far.AviationShield"), -1.0f,
 		TEXT("How near a tall building leaves its aviation lights dark to a taller one lit, m (Far.md, Its lights): 0 lights every one; under 0 as the project says (Dream City Far View). Taken as a city's far view is built."),
@@ -523,10 +523,11 @@ void UDreamCityFarComponent::ApplyQuality(const int32 Quality)
 	Show(Ground, bAny && CVarGround.GetValueOnGameThread() != 0);
 	Show(Lights, bAny && CVarLights.GetValueOnGameThread() != 0);
 	Show(Traffic, Far::TrafficAt(Quality) && CVarTraffic.GetValueOnGameThread() != 0);
-	// What it draws as it is, with its buildings.
-	if (bResidentShown != bBuildings)
+	// What it draws as it is, with its buildings; hidden, not built again, where it is switched off after it is built.
+	const bool bResident = bBuildings && CVarLandmarks.GetValueOnGameThread() != 0;
+	if (bResidentShown != bResident)
 	{
-		bResidentShown = bBuildings;
+		bResidentShown = bResident;
 		for (const FIntPoint& Cell : ResidentCells)
 		{
 			ShowResident(Cell);
@@ -1119,8 +1120,9 @@ void UDreamCityFarComponent::BuildResident(const UDreamCityData& City, DreamCity
 		ShowResident(Cell);
 	}
 	CountCosts();
-	UE_LOG(LogDreamCity, Display, TEXT("DreamCity far view of %s drew its landmarks and raised lines as they are in %.1f ms: %d lots, %d pieces in %d groups, %d triangles in %d cells"),
-		*City.GetName(), (FPlatformTime::Seconds() - Began) * 1000.0, Landmarks.Num(), LandmarkPieces, Resident.Num() - RaisedCells, RaisedTriangles, RaisedCells);
+	UE_LOG(LogDreamCity, Display, TEXT("DreamCity far view of %s drew its landmarks and raised lines as they are in %.1f ms: %d lots, %d pieces in %d groups, %d triangles in %d cells; %.1f MB"),
+		*City.GetName(), (FPlatformTime::Seconds() - Began) * 1000.0, Landmarks.Num(), LandmarkPieces, Resident.Num() - RaisedCells, RaisedTriangles, RaisedCells,
+		ResidentBytes / (1024.0 * 1024.0));
 }
 
 bool UDreamCityFarComponent::IsResidentShown(const FIntPoint& Cell) const

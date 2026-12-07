@@ -150,8 +150,9 @@ Each is hidden once its cell has been drawn a moment and shown again the moment 
 shadow or collides. They are drawn while its buildings are (`DreamCity.Far.Buildings`), at every quality but none, and
 counted with them (`stat DreamCityFar`, `CostOf(Buildings)`: their pieces and cells as instances, their instances and
 triangles as memory -- the meshes themselves are the near city's). `DreamCity.Far.Landmarks` 0 draws its landmarks as boxes
-and its raised lines not at all, taken as a far view is built: to see what they cost. A static train standing at a platform
-is the trains' component's own, on the city's actor, drawn wherever it is.
+and its raised lines not at all, taken as a far view is built; set after, it hides both at once, nothing built again: to
+measure what they cost (`DreamCity.Far.Measure`, `compare resident : DreamCity.Far.Landmarks 0 | DreamCity.Far.Landmarks 1`).
+A static train standing at a platform is the trains' component's own, on the city's actor, drawn wherever it is.
 
 ## Sightlines
 
