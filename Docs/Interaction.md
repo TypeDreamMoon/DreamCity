@@ -344,6 +344,16 @@ changed. Where pieces changed is told once as all are set, each place one box (`
 is), then `OnAreasTold` once, and what stands in the way once: the navigation gathers the cells the places meet and makes
 each again once, not once for each piece or place there.
 
+Where setting many pieces in a frame would show, a game spreads it over frames, `SetBlockSpread` (`FDreamCityBlockSpread`,
+off as made): what is set is worked out in the frame asked and its pieces set at most so many a frame (`PiecesPerFrame`), or
+for so long a frame (`MillisecondsPerFrame`, at least one piece), the first share in that frame; where pieces changed and what
+stands in the way still told once, as the last is set, and `OnBlocksSet` said then. Spread, `RestoreBlocks` gives back what
+it worked out -- `PutBack` and `ResetBlocks`'s count what is to be put back, not what was. `IsSettingBlocks` says whether
+blocks are being set yet, `FinishBlocks` sets the rest at once, and `GetBlockSpreadStats` how the last were set: over how many
+frames, the longest frame's share and how long the telling took. Taking blocks, taking back or resetting others, taking back
+the whole city or some pieces, or a save of the crowd's, finishes those being set first; turned off, so does the switch. Off,
+it all happens in the frame asked as before.
+
 A snapshot (`FDreamCityBlockSnapshot`) keeps what a save keeps of each piece that stands other than baked -- knocked over,
 broken, bent, moved, a door open, a game's flags; one going where it is now, one carried put down where it is, taken from
 whoever carries it as the snapshot is taken back (`OnCarryLost`) -- and of each block its print: where its middle is, how

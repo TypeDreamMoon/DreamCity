@@ -609,6 +609,143 @@ bool FDreamCityBlocksBlueprintTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("none named, the whole city put back"), Keeper.ResetBlocks({}), 1);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBlocksSpreadTest, "DreamCity.Interact.Blocks.SpreadOverFramesBlocksComeOutAsSetAllAtOnce",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBlocksSpreadTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this, /*bBoxes*/ true));
+	if (!Data)
+	{
+		return false;
+	}
+	FTown Town(*Data);
+	if (!TestNotNull(TEXT("the world's interaction"), Town.Interaction))
+	{
+		return false;
+	}
+	UDreamCityInteractionSubsystem& Interaction = *Town.Interaction;
+	const FDreamCityInteractionData& Used = Data->Interaction;
+
+	// The pieces of a slot of the town's first three blocks: half knocked over, half broken, as taken; all knocked further
+	// over before each taking back.
+	const TMap<FDreamCityId, TArray<int32>> By = Town.ItemsByBlock(*Data);
+	TArray<FDreamCityId> Blocks;
+	By.GetKeys(Blocks);
+	Blocks.Sort();
+	Blocks.SetNum(FMath::Min(Blocks.Num(), 3));
+	TArray<int32> Chosen;
+	for (const FDreamCityId& Block : Blocks)
+	{
+		for (const int32 Item : By[Block])
+		{
+			if (!Used.Templates[Used.Items.Templates[Item]].Slot.IsNone())
+			{
+				Chosen.Add(Item);
+			}
+		}
+	}
+	if (!TestTrue(TEXT("pieces enough to spread"), Chosen.Num() >= 20))
+	{
+		return false;
+	}
+	for (int32 Each = 0; Each < Chosen.Num(); ++Each)
+	{
+		Interaction.SetPieceState(*Data, Used.Items.Pieces[Chosen[Each]], Each % 2 == 0 ? Knocked(*Data, Chosen[Each]) : Broken());
+	}
+	const FDreamCityBlockSnapshot Snapshot = Interaction.CaptureBlocks(*Data, Blocks);
+	const auto Mess = [&]()
+	{
+		Interaction.RestoreAll();
+		for (const int32 Item : Chosen)
+		{
+			Interaction.SetPieceState(*Data, Used.Items.Pieces[Item], Knocked(*Data, Item, 120.0));
+		}
+	};
+	// How every piece of the town stands, but when it changed.
+	const auto Standing = [&]()
+	{
+		TArray<FString> Out;
+		for (int32 Item = 0; Item < Used.Items.Num(); ++Item)
+		{
+			const FDreamCityId& Piece = Used.Items.Pieces[Item];
+			const FDreamCityPieceState* State = Interaction.PieceStateOf(*Data, Piece);
+			Out.Add(!State ? FString(TEXT("-")) : FString::Printf(TEXT("%d %u %u %s"), static_cast<int32>(State->Where), State->Off, Interaction.GetPieceFlags(*Data, Piece),
+				*State->Transform.GetLocation().ToString()));
+		}
+		return Out;
+	};
+
+	// All at once.
+	Mess();
+	const FDreamCityBlockRestoreReport AtOnce = Interaction.RestoreBlocks(*Data, Snapshot);
+	TestFalse(TEXT("all at once, done as asked"), Interaction.IsSettingBlocks());
+	TestEqual(TEXT("in a frame"), Interaction.GetBlockSpreadStats().Frames, 1);
+	const TArray<FString> Once = Standing();
+
+	// Spread, five a frame (the world ticked a frame at a time, as a game's): done over frames, the same; where pieces changed told only as the last is set.
+	Mess();
+	int32 Areas = 0;
+	int32 Set = 0;
+	const FDelegateHandle Hearing = Interaction.OnAreaChanged.AddLambda([&Areas](const UDreamCityData&, const FBox&, const FBox&) { ++Areas; });
+	const FDelegateHandle SetHearing = Interaction.OnBlocksSet.AddLambda([&Set](const UDreamCityData&) { ++Set; });
+	FDreamCityBlockSpread Spread;
+	Spread.bSpread = true;
+	Spread.PiecesPerFrame = 5;
+	Interaction.SetBlockSpread(Spread);
+	const FDreamCityBlockRestoreReport Spreading = Interaction.RestoreBlocks(*Data, Snapshot);
+	TestTrue(TEXT("spread, being set still"), Interaction.IsSettingBlocks());
+	TestTrue(TEXT("its report as all at once but what is to be put back"), Spreading.Direct == AtOnce.Direct && Spreading.Lost == AtOnce.Lost && Spreading.PutBack >= AtOnce.PutBack);
+	int32 Frames = 1;
+	bool bToldEarly = false;
+	while (Interaction.IsSettingBlocks() && Frames < 1000)
+	{
+		bToldEarly |= Areas > 0 || Set > 0;
+		++GFrameCounter;
+		Town.World.Tick(0.05f);
+		++Frames;
+	}
+	TestFalse(TEXT("nothing told as it was set"), bToldEarly);
+	TestTrue(TEXT("told as it was all set"), Areas > 0 && Set == 1);
+	const int32 Steps = Interaction.GetBlockSpreadStats().Pieces;
+	TestTrue(TEXT("over as many frames as five a frame takes"), Frames > 1 && Frames == (Steps + 4) / 5 && Interaction.GetBlockSpreadStats().Frames == Frames);
+	TestTrue(TEXT("every piece of the town as all at once"), Standing() == Once);
+
+	// Put back as baked, spread: none of its blocks changed as it is done.
+	const int32 ToPut = Interaction.ResetBlocks(*Data, Blocks);
+	TestTrue(TEXT("put back over frames"), ToPut > 5 && Interaction.IsSettingBlocks());
+	for (int32 Frame = 0; Interaction.IsSettingBlocks() && Frame < 1000; ++Frame)
+	{
+		++GFrameCounter;
+		Town.World.Tick(0.05f);
+	}
+	int32 Left = 0;
+	for (const FDreamCityId& Block : Blocks)
+	{
+		Left += Interaction.NumChangedIn(*Data, Block);
+	}
+	TestEqual(TEXT("its blocks as baked"), Left, 0);
+
+	// Finished at once when asked, and before blocks are taken again.
+	Mess();
+	Interaction.RestoreBlocks(*Data, Snapshot);
+	Interaction.FinishBlocks();
+	TestTrue(TEXT("finished when asked, the same"), !Interaction.IsSettingBlocks() && Standing() == Once);
+	Mess();
+	Interaction.RestoreBlocks(*Data, Snapshot);
+	const FDreamCityBlockSnapshot Again = Interaction.CaptureBlocks(*Data, Blocks);
+	TestTrue(TEXT("taken again, finished first"), !Interaction.IsSettingBlocks() && Again.Pieces.Num() == Snapshot.Pieces.Num());
+
+	// Off again: all at once as before.
+	Interaction.SetBlockSpread(FDreamCityBlockSpread());
+	Mess();
+	Interaction.RestoreBlocks(*Data, Snapshot);
+	TestTrue(TEXT("off, all at once again"), !Interaction.IsSettingBlocks() && Standing() == Once);
+	Interaction.OnAreaChanged.Remove(Hearing);
+	Interaction.OnBlocksSet.Remove(SetHearing);
+	return true;
+}
 }
 
 namespace DreamCityInteractionBlocksTests
@@ -718,6 +855,59 @@ bool FDreamCityBlocksTimingTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("restore over the town as baked: %.3f / %.3f"), Median(FromBaked), Worst(FromBaked)));
 	AddInfo(FString::Printf(TEXT("restore over the pieces changed otherwise: %.3f / %.3f"), Median(FromChanged), Worst(FromChanged)));
 	AddInfo(FString::Printf(TEXT("reset as baked: %.3f / %.3f"), Median(Reset), Worst(Reset)));
+
+	// Spread, as many a frame or so long a frame: the longest frame's share, the last's with where pieces changed told.
+	const auto SpreadRounds = [&](const FDreamCityBlockSpread& Spread, const TCHAR* Name)
+	{
+		Interaction.SetBlockSpread(Spread);
+		TArray<double> Worsts;
+		TArray<double> Tells;
+		TArray<double> Totals;
+		TArray<double> ResetWorsts;
+		TArray<double> Asked;
+		int32 Frames = 0;
+		const auto Run = [&]()
+		{
+			for (int32 Frame = 0; Interaction.IsSettingBlocks() && Frame < 10000; ++Frame)
+			{
+				++GFrameCounter;
+				Town.World.Tick(0.05f);
+			}
+		};
+		for (int32 Round = 0; Round < Rounds; ++Round)
+		{
+			Mess(120.0);
+			const double Asking = FPlatformTime::Seconds();
+			Interaction.RestoreBlocks(*Data, Snapshot);
+			Asked.Add((FPlatformTime::Seconds() - Asking) * 1000.0);
+			Run();
+			const FDreamCityBlockSpreadStats Stats = Interaction.GetBlockSpreadStats();
+			Worsts.Add(Stats.WorstMilliseconds);
+			Tells.Add(Stats.TellMilliseconds);
+			Totals.Add(Stats.TotalMilliseconds);
+			Frames = Stats.Frames;
+			Interaction.ResetBlocks(*Data, Taken);
+			Run();
+			ResetWorsts.Add(Interaction.GetBlockSpreadStats().WorstMilliseconds);
+			Interaction.RestoreBlocks(*Data, Snapshot);
+			Run();
+		}
+		Interaction.SetBlockSpread(FDreamCityBlockSpread());
+		AddInfo(FString::Printf(TEXT("spread %s: %d frames; the frame asked, working out and its share, %.3f / %.3f; worst frame %.3f / %.3f, of it telling %.3f; all frames %.3f; reset's worst frame %.3f / %.3f"), Name, Frames,
+			Median(Asked), Worst(Asked), Median(Worsts), Worst(Worsts), Median(Tells), Median(Totals), Median(ResetWorsts), Worst(ResetWorsts)));
+		return Median(Worsts);
+	};
+	FDreamCityBlockSpread Fifty;
+	Fifty.bSpread = true;
+	Fifty.PiecesPerFrame = 50;
+	SpreadRounds(Fifty, TEXT("50 a frame"));
+	FDreamCityBlockSpread Twenty = Fifty;
+	Twenty.PiecesPerFrame = 20;
+	SpreadRounds(Twenty, TEXT("20 a frame"));
+	FDreamCityBlockSpread HalfMs = Fifty;
+	HalfMs.PiecesPerFrame = 1000;
+	HalfMs.MillisecondsPerFrame = 0.5f;
+	SpreadRounds(HalfMs, TEXT("0.5 ms a frame"));
 	if (Median(FromBaked) > BudgetMs || Median(FromChanged) > BudgetMs)
 	{
 		AddWarning(FString::Printf(TEXT("restoring %d pieces takes over %.1f ms"), Chosen.Num(), BudgetMs));

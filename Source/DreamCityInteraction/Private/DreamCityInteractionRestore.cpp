@@ -193,6 +193,7 @@ void UDreamCityInteractionSubsystem::DrawDoors(UWorld& World, const TConstArrayV
 
 void UDreamCityInteractionSubsystem::RestoreAll()
 {
+	FinishBlocks();
 	// Those carried taken from whoever carries them, told once all is as it was.
 	TArray<TTuple<const UDreamCityData*, FDreamCityId, FDreamCitySpotUser>> Lost;
 	TArray<FPieceKey> Bodies;
@@ -414,6 +415,7 @@ void UDreamCityInteractionSubsystem::CapturePieces(const UDreamCityData& City, T
 
 void UDreamCityInteractionSubsystem::RestorePieces(const UDreamCityData& City, const TConstArrayView<FDreamCityPieceStateSaved> Saved)
 {
+	FinishBlocks();
 	UWorld* World = GetWorld();
 	const double Now = World ? World->GetTimeSeconds() : 0.0;
 	const TObjectKey<UDreamCityData> Key(&City);

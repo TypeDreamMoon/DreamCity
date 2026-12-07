@@ -46,6 +46,11 @@ void UDreamCityInteractionComponent::OnUnregister()
 FInstancedStruct UDreamCityInteractionComponent::CaptureAgents() const
 {
 	FDreamCityInteractionSaved Saved;
+	// Blocks being set over frames set first: a save has them as they end.
+	if (UDreamCityInteractionSubsystem* Setting = UDreamCityInteractionSubsystem::Get(this))
+	{
+		Setting->FinishBlocks();
+	}
 	const UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
 	const UDreamCityData* Data = SourceCity();
 	const int32 Source = Interaction && Data ? Interaction->FindCity(*Data) : 0;
@@ -231,4 +236,32 @@ int32 UDreamCityInteractionComponent::NumChangedIn(const FString& Block) const
 	const UDreamCityData* Data = SourceCity();
 	FDreamCityId Id;
 	return Interaction && Data && FDreamCityId::Parse(Block, Id) ? Interaction->NumChangedIn(*Data, Id) : 0;
+}
+
+void UDreamCityInteractionComponent::SetBlockSpread(const FDreamCityBlockSpread& Spread)
+{
+	if (UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this))
+	{
+		Interaction->SetBlockSpread(Spread);
+	}
+}
+
+bool UDreamCityInteractionComponent::IsSettingBlocks() const
+{
+	const UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	return Interaction && Interaction->IsSettingBlocks();
+}
+
+void UDreamCityInteractionComponent::FinishBlocks()
+{
+	if (UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this))
+	{
+		Interaction->FinishBlocks();
+	}
+}
+
+FDreamCityBlockSpreadStats UDreamCityInteractionComponent::GetBlockSpreadStats() const
+{
+	const UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	return Interaction ? Interaction->GetBlockSpreadStats() : FDreamCityBlockSpreadStats();
 }

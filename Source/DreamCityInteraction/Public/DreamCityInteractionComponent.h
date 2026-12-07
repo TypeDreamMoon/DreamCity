@@ -114,6 +114,23 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Dream City|Blocks")
 	int32 NumChangedIn(const FString& Block) const;
 
+	/** Whether the world's blocks taken back or put back are set over frames, and how much a frame; off unless set
+	 *  (UDreamCityInteractionSubsystem::SetBlockSpread). */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Blocks")
+	void SetBlockSpread(const FDreamCityBlockSpread& Spread);
+
+	/** Whether blocks taken back or put back over frames are being set still. */
+	UFUNCTION(BlueprintPure, Category = "Dream City|Blocks")
+	bool IsSettingBlocks() const;
+
+	/** What is left of blocks being set over frames set now. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Blocks")
+	void FinishBlocks();
+
+	/** How the last blocks taken back or put back were set: over how many frames, the longest frame's share. */
+	UFUNCTION(BlueprintPure, Category = "Dream City|Blocks")
+	FDreamCityBlockSpreadStats GetBlockSpreadStats() const;
+
 	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
 };
