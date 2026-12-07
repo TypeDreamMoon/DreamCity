@@ -331,6 +331,33 @@ again since -- is said and let go, each and how many (`DCI1008`), and the rest a
 it to and read it from a game's own archive, meshes and materials by their names, bound to no save game; `ChangesSince` gives
 the changes after a numbered one and what was put back since -- what a game sends on to others.
 
+## Snapshots
+
+A game takes how the pieces of some of a city's blocks stand into memory, `CaptureBlocks(City, Blocks)` -- as a stretch of
+its story begins, say -- and puts them back so, `RestoreBlocks(City, Snapshot)`, as it falls apart: each block of the
+snapshot as it was taken, all in that frame, its pieces that stand otherwise and the snapshot had not put back; every other
+block left as it is. Or it puts some blocks back as baked, `ResetBlocks(City, Blocks)`. Each piece is of the block it was
+baked in, by where it was baked: a bench on a road's sidewalk of the block on that side of the road, and one knocked into
+the next block of its own still. Blocks given none, every block's and what stands on none; `NumChangedIn` counts a block's
+changed.
+
+A snapshot (`FDreamCityBlockSnapshot`) keeps what a save keeps of each piece that stands other than baked -- knocked over,
+broken, bent, moved, a door open, a game's flags; one going where it is now, one carried put down where it is, taken from
+whoever carries it as the snapshot is taken back (`OnCarryLost`) -- and of each block its print: where its middle is, how
+large it is, its region and the roads round it. What an owner hid or drew another in place of is the owner's, and a door's
+lock a game's to set as it goes: neither is taken, put back or reset. What was flung from a piece broken is not kept: a
+piece broken is taken back broken, nothing flung. A snapshot is kept in memory; every field is a save's, should a game write it.
+
+Baked anew, a block whose identity is no more is found again by its print (`DreamCity::Blocks::Follow`): the block of its
+region whose middle is within 8 m and whose area is from half to twice, sharing the most of its roads, then the nearest; a
+piece whose identity is no more, by its kit's slot within a metre of where it was baked, in its block. A block not found is
+left as the city has it, its pieces lost. `RestoreBlocks` gives back what it did block by block
+(`FDreamCityBlockRestoreReport`) and says it in a line (`DCI1025`), a warning where a block or a piece was not found.
+
+`DreamCity::Blocks` (`DreamCityBlockQuery.h`) asks of a city's blocks on any thread, by their shapes to the road centrelines,
+not their bounds: the block a point is in (`BlockAt`, none on a centreline or outside the city), those a circle or a polygon
+meets (`BlocksWithin`, `BlocksIn`, by identity), a block's region (`RegionOf`).
+
 ## Seen and counted
 
 `DreamCity.Interact.Report` says how many pieces are moved, hidden, drawn with another mesh, drawn moved or changed and with a
@@ -381,6 +408,7 @@ gives it back at once, a save and a load. What the doors, the points used and th
 | `DCI1022` | display | more points come within reach of the players in a frame than are made a frame: the rest made the frames after |
 | `DCI1023` | warning | a slot claimed or taken into use through the Smart Objects that Dream City will not have them hold: put out of it |
 | `DCI1024` | warning | no Smart Object definitions named, or none of a kind of point: those points not made Smart Objects, said once each |
+| `DCI1025` | log, warning | a snapshot of blocks taken back: how many of its blocks and pieces by identity, found again and not found; a warning where any was not, or a block to take is none |
 | `DCG5082` | warning | a piece of a slot that moves is bent onto a curve (`Fit = Deform`): drawn as triangles, it does not move and is no item |
 
 ## Not yet
