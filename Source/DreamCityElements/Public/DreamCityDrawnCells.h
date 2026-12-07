@@ -7,6 +7,7 @@
 
 class UDreamCityData;
 class UInstancedStaticMeshComponent;
+class UPrimitiveComponent;
 struct FDreamCityCellPieces;
 struct FDreamCityInstanceGroup;
 struct FDreamCityInteractionData;
@@ -32,6 +33,9 @@ struct FDreamCityDrawnCell
 	const UObject* Owner = nullptr;
 	FIntPoint Cell = FIntPoint::ZeroValue;
 	TArray<FDreamCityDrawnGroup> Groups;
+
+	/** What its ground collides with: the components its surfaces are drawn with that collide, none of its decals'. */
+	TArray<const UPrimitiveComponent*> Ground;
 };
 
 namespace DreamCity::Drawn

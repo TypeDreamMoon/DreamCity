@@ -13,6 +13,7 @@
 #include "DreamCityInteraction.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityPieceActor.h"
+#include "DreamCityRegionState.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -33,6 +34,14 @@ void UDreamCityInteractionSubsystem::Initialize(FSubsystemCollectionBase& Collec
 			}
 		});
 	}
+	// The world's regions opened or shut: every door asked of again, as a door's rules changed.
+	RegionsHearing = DreamCity::Regions::OnChanged().AddWeakLambda(this, [this](const UWorld& World)
+	{
+		if (&World == GetWorld())
+		{
+			RegionsChanged();
+		}
+	});
 }
 
 void UDreamCityInteractionSubsystem::DrawPieces() const

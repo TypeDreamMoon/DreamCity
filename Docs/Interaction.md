@@ -160,9 +160,10 @@ What it lets through (`IsDoorLocked(City, Item, User, Side, OutSaidBy)`, `EDream
 
 1. what a game set for that door alone, `SetDoorAccess(City, Item, Access, Owner)` -- kept with how it stands, put back with
    its owner (`RestoreOwned`) or as a new round begins;
-2. the interiors' rule, and 3. the shops' rule, each an `IDreamCityDoorRule` registered with `SetDoorRule`: given the door, who
+2. the region its lot is of, shut (Regions shut, below): locked;
+3. the interiors' rule, and 4. the shops' rule, each an `IDreamCityDoorRule` registered with `SetDoorRule`: given the door, who
    would go through, from which side and the hour of the city's clock (`FDreamCityDoorQuery`), it says, or says nothing;
-4. the interaction's own: a shop's door open from outside from ten to ten (`ShopOpens`, `ShopCloses`), a home's to those who
+5. the interaction's own: a shop's door open from outside from ten to ten (`ShopOpens`, `ShopCloses`), a home's to those who
    live there -- as a city's life says first, where it registers who lives where (`SetHomeRule`, `IDreamCityHomeRule`), else
    as their crowd says (`IDreamCityResidents`) -- and, where neither says, to a game's characters and a story's people but
    not the players; any other open; every door from inside.
@@ -172,6 +173,36 @@ As what a door lets through may change, or it comes open or shut, `OnDoorAccessC
 the city -- for the navigation to mark its doorways again; a rule whose answers change tells it by `DoorRulesChanged`, of
 every door or of the doors of some ways out, and finds the door of a way out by `DoorItemOf`. All of it on the game thread. A player's interactor opens the door before them
 (Interact), or shuts it; a crowd's people near the players open a door for real as they go in through it (`Crowd.md`).
+
+## Regions shut
+
+A city's lots are each of a region (`FDreamCityLot::Region`, the region of its block; City.md, Regions), and a game opens them
+round by round: what keeps a world's regions -- a game's zones -- says which are open now (`IDreamCityRegionState`, set for the
+world by `DreamCity::Regions::SetState`, and telling `DreamCity::Regions::OnChanged` as they open or shut; `DreamCityRegionState.h`).
+With none set every region is open. While a lot's region is shut:
+
+- **Its doors are locked** (`EDreamCityDoorLayer::Region`, after a game's word for the door and before the interiors' rule):
+  to the player, to a game's characters and a story's people, and to the navigation, asking for nobody in particular -- so its
+  doorways are marked locked on it -- and to the city's crowd too unless the project lets the crowd by
+  (`UDreamCityRegionSettings::bBlockadesStopCrowd`, Project Settings, Dream City Regions; on by default). A door that swings or
+  slides is shut by itself.
+- **Its ways out that nothing closes are stopped up**, where the lot faces a road of a region open
+  (`FDreamCityLot::FacesRegions`): a door point of it whose door is walked through (`Kind = Pass`, a curtain) or that has no
+  door at all -- an open shop front into its room -- is closed by a box of its width, 2.5 m high, standing in its doorway, that
+  stops pawns and nothing else: no ray, no piece flung. `DreamCity::Interaction::ForEachBlockedOpening` gives them
+  (`FDreamCityBlockedOpening`: where on its threshold, which way out, how wide and high) for the navigation to mark them shut,
+  told by `DreamCity::Interaction::OnBlockedOpeningsChanged` once their boxes are made.
+
+A door that is one of a blockade's pieces (`FDreamCityBlockade::Pieces`) -- a station hall's fare gates, the flaps of its Gate
+blockade -- is locked the same way, by the same layer, while the region state keeps that blockade closed
+(`IDreamCityRegionState::IsBlockadeClosed`, `DreamCity::Regions::IsBlockadeClosed`), whatever its lot's region: no box stands in
+its way, the flap shut is the way stopped. A game's word for the door is over it still. The gates' pieces are named
+`DreamCity::Interaction::StationGates::Cabinet` and `Flap` (`FareGateCabinet`, `FareGateFlap`) until the kit they are in is
+settled (`DreamCity.Interact.Doors.AStationsGatesAreLockedWhileItsGateBlockadeIsClosed`).
+
+As the regions open or shut, or a blockade closes or opens, every door is asked of again (`OnDoorAccessChanged`) and the openings stopped up made again; a city
+drawn after has its own looked at as its first cell is. All of it on the game thread
+(`DreamCity.Interact.Doors.AShutRegionsDoorsAreLockedAndItsWaysOutStoppedUp`).
 
 ## Pieces changed
 

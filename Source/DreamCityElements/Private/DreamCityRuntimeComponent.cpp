@@ -559,6 +559,13 @@ void UDreamCityRuntimeComponent::TellDrawn()
 		Drawn.Owner = this;
 		Drawn.Cell = Each.Key;
 		DreamCity::Drawn::GroupsOf(Cell.Pieces, Cell.StreetPieces, Drawn.Groups);
+		for (const TObjectPtr<UDynamicMeshComponent>& Surface : Cell.Surfaces)
+		{
+			if (Surface && Surface->GetCollisionEnabled() != ECollisionEnabled::NoCollision)
+			{
+				Drawn.Ground.Add(Surface.Get());
+			}
+		}
 		if (Drawn.Groups.ContainsByPredicate([&Waiting](const FDreamCityDrawnGroup& Group) { return Waiting.Contains(Group.Component); }))
 		{
 			continue;

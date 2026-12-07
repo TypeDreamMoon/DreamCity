@@ -131,6 +131,32 @@ Pinned by `DreamCity.Collision.*`: what a kit says, how a group's pieces collide
 boxes made one and those left out, bodies of no more than 255, a hit found again as its piece, a piece put off and on in a world
 being played, a baked cell's bodies and a grown one's.
 
+## The ground looked down at
+
+A game looking down -- for where a mark lands, a foot stands, a thing dropped comes to rest -- finds a city's ground by
+`DreamCity::Ground` (`DreamCityGround.h`):
+
+- `CollisionAt(World, Point)`: whether the ground of what the world draws of its cities collides under Point yet
+  (`EDreamCityGroundCollision`): a cell drawn there whose ground collides (`Ready`); one drawn whose ground is still being cooked
+  (`Cooking`); or none drawn there (`NotDrawn`). A baked cell's ground, a mesh cooked as the city was baked, collides as it
+  streams in; a grown cell's, or a preview's in a game, is cooked as it is drawn on another thread and collides a few frames
+  on -- or in the frame it is drawn where the project says so (`UDreamCityGroundSettings::bCollideAtOnce`, Project Settings,
+  Dream City Ground), at the cost of the cooking then.
+- `HeightsAt(City, Point, Out)` and `HeightAt(City, Point, Z, Below)`: the layers of a city's ground over a point from its asset
+  (`UDreamCityData::Surfaces`), drawn or not -- a raised road's over the street under it, highest first; what faces up, of the
+  kinds that are ground (`IsGround`: not a building's, a wall's or a pier's, a lamp, a wire, glass, rails or lettering) -- and the
+  highest no higher than Below: what a ray down finds there once its cell collides, to two centimetres, but for a piece standing
+  on it. Its triangles are found by a grid of 8 m made the first time a city is asked of, kept beside it, made again as the city
+  is baked again; any thread.
+- `Trace(World, Point, Options, Out)`: a ray down (`FDreamCityGroundTrace`): on a channel, hitting anything; or the city's
+  ground alone, traced down past what its cells' surfaces draw that is no ground -- a roof, a wire over the street -- from as high
+  as Options says, under a raised road finding the street.
+
+The ground a cell draws collides on every channel (`BlockAll`); what it draws as decals -- the road's paint -- on none, so a ray
+down passes through it. Pinned by `DreamCity.Ground.*`: the layers of a test town and a raised road over it, and the town drawn
+looked down at a metre apart everywhere, on Visibility and on Camera, never stopping at a decal, to two centimetres of its
+asset's height, in the frame it is drawn where the project says so.
+
 ## In PCG
 
 | Data | As | Where |

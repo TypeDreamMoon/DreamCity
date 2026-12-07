@@ -158,6 +158,10 @@ void ADreamCityCellActor::PostRegisterAllComponents()
 		Drawn.Owner = this;
 		Drawn.Cell = Cell;
 		DreamCity::Drawn::GroupsOf(Pieces, StreetPieces, Drawn.Groups);
+		if (Surfaces && Surfaces->GetCollisionEnabled() != ECollisionEnabled::NoCollision)
+		{
+			Drawn.Ground.Add(Surfaces);
+		}
 		DreamCity::Drawn::TellDrawn(Drawn);
 	}
 }

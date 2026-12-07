@@ -178,6 +178,17 @@ crossing is closed, down across the lanes coming up to it, and over it two red l
 while it is closed. The traffic of the same city (`Traffic.md`) holds the road's
 lanes a metre short of the walls while it is closed; what is past that line when it closes goes on over.
 
+### Standing still
+
+With `bStatic` set the trains stand still: only those `StandAt` names (`FDreamCityTrainStand`), each at the station of the
+city of its `Station` name -- of the line named `Line`, or the first line with a station so named -- on its `Track` (0 to the
+right of the line as it is drawn, 1 to the left; a single track's is 0), its middle at the station's as the timetable stops
+it, facing the way trains go on that track. One the city has no station for is warned of (`DCL1018`, in the log and as it is
+edited) and passed by. Standing, none of them moves, their behaviours do not run, no level crossing closes and nobody boards
+(`Board` says no); their cars near the players are actors that collide as ever. The clock runs on: `SetStatic(false)` (or
+`true`) makes the trains again as they are next ticked, set going on their timetable where it has them at the clock's time.
+It is a setting, not kept over a save: a save made while they stand keeps nobody on them.
+
 ## Stations' stairs
 
 A line whose class names `Stairs = StationStair` -- `class StationStair { Width = 2.4m; Sidewalk = 0m; Foot = true; }` in the

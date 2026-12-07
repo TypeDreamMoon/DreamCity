@@ -36,6 +36,7 @@ namespace DreamCityDrawnCellsPrivate
 		TWeakObjectPtr<const UObject> Owner;
 		TWeakObjectPtr<const UDreamCityData> City;
 		FIntPoint Cell = FIntPoint::ZeroValue;
+		TArray<TWeakObjectPtr<const UPrimitiveComponent>> Ground;
 	};
 
 	/** The cells drawn now, by drawer and cell. */
@@ -98,7 +99,14 @@ namespace DreamCity::Drawn
 		{
 			return;
 		}
-		DreamCityDrawnCellsPrivate::DrawnNow().Add({ FObjectKey(Cell.Owner), Cell.Cell }, { Cell.Owner, Cell.City, Cell.Cell });
+		DreamCityDrawnCellsPrivate::FDrawnNow& Now = DreamCityDrawnCellsPrivate::DrawnNow().Add({ FObjectKey(Cell.Owner), Cell.Cell }, { Cell.Owner, Cell.City, Cell.Cell });
+		for (const UPrimitiveComponent* Ground : Cell.Ground)
+		{
+			if (Ground)
+			{
+				Now.Ground.Add(Ground);
+			}
+		}
 		const UWorld* World = Cell.Owner->GetWorld();
 		if (const FDrawnHook& Hook = DreamCityDrawnCellsPrivate::Drawn(); Hook && World && World->IsGameWorld())
 		{
@@ -125,6 +133,13 @@ namespace DreamCity::Drawn
 			Cell.City = City;
 			Cell.Owner = Owner;
 			Cell.Cell = It.Value().Cell;
+			for (const TWeakObjectPtr<const UPrimitiveComponent>& Ground : It.Value().Ground)
+			{
+				if (const UPrimitiveComponent* Kept = Ground.Get())
+				{
+					Cell.Ground.Add(Kept);
+				}
+			}
 		}
 		for (const FDreamCityDrawnCell& Cell : Now)
 		{

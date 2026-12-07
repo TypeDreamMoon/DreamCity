@@ -3,9 +3,11 @@
 #include "DreamCityDrawing.h"
 
 #include "Components/DynamicMeshComponent.h"
+#include "DreamCityGround.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMeshEditor.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/World.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "DynamicMesh/MeshTangents.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -230,9 +232,11 @@ namespace DreamCityDrawing
 
 	void Collide(UDynamicMeshComponent& Component)
 	{
-		// A dynamic mesh comes with no collision at all.
+		// A dynamic mesh comes with no collision at all. Cooked on another thread, colliding a few frames on, but in a game's world
+		// where the project says it collides at once (UDreamCityGroundSettings::bCollideAtOnce).
 		Component.SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
-		Component.bUseAsyncCooking = true;
+		const UWorld* World = Component.GetWorld();
+		Component.bUseAsyncCooking = !(World && World->IsGameWorld() && GetDefault<UDreamCityGroundSettings>()->bCollideAtOnce);
 		Component.bEnableComplexCollision = true;
 		Component.bDisableMeshUVHitResults = true;
 		Component.CollisionType = CTF_UseComplexAsSimple;

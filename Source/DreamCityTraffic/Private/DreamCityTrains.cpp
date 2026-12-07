@@ -193,12 +193,51 @@ double FDreamCityTrainLine::Covered(const double Distance, const double Elapsed,
 
 int32 FDreamCityTrainLine::NumTrains() const
 {
+	if (bStanding)
+	{
+		return Standing.Num();
+	}
 	int32 Count = 0;
 	for (const FRound& Round : Rounds)
 	{
 		Count += Round.Trains;
 	}
 	return Count;
+}
+
+bool FDreamCityTrainLine::StandingPlace(const FDreamCityTransit& Transit, const int32 StationIndex, const int32 Track, FDreamCityTrainPlace& OutPlace) const
+{
+	using namespace DreamCityTrainsPrivate;
+	if (!Transit.Stations.IsValidIndex(StationIndex))
+	{
+		return false;
+	}
+	const FDreamCityStation& Station = Transit.Stations[StationIndex];
+	const double Train = Settings.TrainLength();
+	if (!Transit.Lines.IsValidIndex(Station.Line) || Transit.Lines[Station.Line].Id != Line.Id || Track < 0 || Track >= FMath::Max(Line.Tracks, 1)
+		|| Length <= Train + 2.0 * EndMargin)
+	{
+		return false;
+	}
+	// Trains go the way the line is drawn on its forward track, back on the other; a single track's as it is drawn. Their
+	// front is half a train past the station's middle, held off an open line's ends as the timetable holds them.
+	const int32 Direction = Line.Tracks < 2 || Track == DreamCity::Transit::ForwardTrack(Transit, Line) ? 1 : -1;
+	const double Front = Station.Along + Direction * Train * 0.5;
+	OutPlace = FDreamCityTrainPlace();
+	OutPlace.Along = Line.bLoop ? FMath::Fmod(FMath::Fmod(Front, Length) + Length, Length)
+		: Direction > 0 ? FMath::Clamp(Front, EndMargin + Train, Length - EndMargin) : FMath::Clamp(Front, EndMargin, Length - EndMargin - Train);
+	OutPlace.Direction = Direction;
+	OutPlace.Track = Track;
+	OutPlace.Speed = 0.0;
+	OutPlace.Station = StationIndex;
+	return true;
+}
+
+void FDreamCityTrainLine::Stand(TArray<FDreamCityTrainPlace> Places)
+{
+	Rounds.Reset();
+	Standing = MoveTemp(Places);
+	bStanding = true;
 }
 
 bool FDreamCityTrainLine::Locate(const int32 Train, int32& OutRound, int32& OutIndex) const
@@ -307,6 +346,10 @@ double FDreamCityTrainLine::DwellLeft(const int32 Train, const double Time) cons
 FDreamCityTrainPlace FDreamCityTrainLine::PlaceOf(const int32 Train, const double Time) const
 {
 	FDreamCityTrainPlace Place;
+	if (bStanding)
+	{
+		return Standing.IsValidIndex(Train) ? Standing[Train] : Place;
+	}
 	int32 RoundIndex = 0;
 	int32 Index = 0;
 	if (!Locate(Train, RoundIndex, Index))
