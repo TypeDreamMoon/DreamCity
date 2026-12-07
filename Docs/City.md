@@ -253,7 +253,12 @@ region Restricted  { Outline = polygon((400m, 900m), (700m, 900m), (700m, 1200m)
   blockade into a region from it has `Inside` none.
   - `Road`: at a junction on the ground, across each road of a region opening later than the earliest there, a metre past
     the widest street line of the earliest's roads, kerb to kerb and its sidewalks too; and at a junction on the city's
-    edge, across each road of a region opening later than the ground beyond, a metre in from the edge.
+    edge, across each road of a region opening later than the ground beyond, a metre in from the edge. A river's or a
+    lake's bank, the promenade along its shore, is a way as a road is, of the region of the block beside it (its shore's
+    `RoadRegions`): where it runs into a later region -- at a street ending at the water, a bridgehead, the city's edge --
+    it is stopped up a metre past the street lines of the roads there, from the shore to the water's edge. A bridge, a
+    road from a shore to a shore beside no block, is of the earliest of the roads and banks at its two ends, so the far
+    bank's ways off it are stopped up as off a road.
   - `Fence`: along a road of a region opening earlier than the block beside it, at the street line, in each gap of 50 cm or
     more the fronts of the block's lots facing it leave -- from the street lines of the roads at its ends, the whole of it
     where none faces it -- and across the whole front of a lot of open ground (a park, a plaza, a square); and along the

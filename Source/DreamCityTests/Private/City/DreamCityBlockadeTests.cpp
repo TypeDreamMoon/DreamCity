@@ -62,6 +62,29 @@ namespace DreamCityBlockadeTests
 	{
 		return FDreamCityIdBuilder(EDreamCityIdKind::Blockade).Text(TEXT("piece")).Int(int64(Location.X)).Int(int64(Location.Y)).Build();
 	}
+
+	/** A river east to west 60 m south of the middle, its banks 8 m, under three avenues north to south crossing it on bridges,
+	 *  a cross road north of it: Old the blocks north of the river and west of the middle avenue, opening first; New the rest. */
+	const TCHAR* const BankTown = TEXT(R"DCT(city Banked(Seed = 7)
+{
+    Boundary = rect(Size = (600m, 300m), Center = (0m, 0m));
+    network {
+        River  = water(line((-320m, -60m), (320m, -60m)), Width = 16m, Bank = 8m, Bridges = Avenue);
+        Cross  = line((-310m, 40m), (310m, 40m), Class = Avenue);
+        Left   = line((-100m, -160m), (-100m, 160m), Class = Avenue);
+        Middle = line((0m, -160m), (0m, 160m), Class = Avenue);
+        Right  = line((100m, -160m), (100m, 160m), Class = Avenue);
+        class Avenue { Width = 12m; Sidewalk = 3m; Lanes = (1, 1); Crossing = 3m; }
+    }
+    district All { Where = block.area > 0m2; Fill = none; Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m); Use = Shop; }
+    region Old { Where = block.x < 0m && block.y > -60m; Opens = 1; }
+    region New { Where = block.area > 0m2; Opens = 2; }
+}
+)DCT");
+
+	/** The bank town's shores, 16 m either side of the river's middle, and the middles of its banks, 4 m in from them, cm. */
+	constexpr double NorthBank = -4800.0;
+	constexpr double SouthBank = -7200.0;
 }
 
 namespace DreamCityBlockadeTests
@@ -191,6 +214,82 @@ bool FDreamCityBlockadeTest::RunTest(const FString& Parameters)
 		const FDreamCityBuiltCity SameBuilt = DreamCity::Project::BuildCity(Same);
 		TestEqual(TEXT("no blockade between two regions of one round"), SameBuilt.Layout.Blockades.Num(), 0);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBankBlockadeTest, "DreamCity.Regions.Blockades.ABankIsItsBlocksRegionsAndABridgeTheFirstOfItsEnds",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBankBlockadeTest::RunTest(const FString& Parameters)
+{
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts.Add(TEXT("Cities/Banked.dct"), BankTown);
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Banked.dct"), DreamCityTests::SmallSources(Files));
+	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+	{
+		if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+		{
+			AddError(Diagnostic.ToString());
+		}
+	}
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const FDreamCityLayout& Layout = Built.Layout;
+	const FDreamCityNetwork& Network = Layout.Network;
+	const auto KindOfWay = [&Network](const FDreamCityId& Way)
+	{
+		const int32 SubEdge = Network.FindSubEdge(Way);
+		const int32 Parent = Network.SubEdges.IsValidIndex(SubEdge) ? Network.SubEdges[SubEdge].ParentIndex : INDEX_NONE;
+		return Network.ParentEdges.IsValidIndex(Parent) ? Network.ParentEdges[Parent].Kind : EDreamCityRoadKind::Road;
+	};
+
+	// From Old: across the north bank east of the middle bridge; across the south bank either side of the left and the middle
+	// bridges, which are Old's, as the north banks they come from; across the avenues going on south from them;
+	// and across the cross road east of the middle avenue.
+	TArray<FVector2D> BanksFromOld;
+	TArray<FVector2D> RoadsFromOld;
+	int32 BanksFromNone = 0;
+	for (const FDreamCityBlockade& Blockade : Layout.Blockades)
+	{
+		const FString What = FString::Printf(TEXT("the blockade at %s, from %s"), *Blockade.Location.ToString(), *Blockade.Inside.ToString());
+		TestEqual(*(What + TEXT(" is the way into New")), Blockade.Outside, FName(TEXT("New")));
+		const bool bBank = KindOfWay(Blockade.Way) == EDreamCityRoadKind::Water;
+		if (bBank)
+		{
+			TestEqual(*(What + TEXT(", a bank's, is a road's")), Blockade.Kind, EDreamCityBlockadeKind::Road);
+			TestTrue(*(What + TEXT(", a bank's, is in the middle of one")),
+				FMath::IsNearlyEqual(Blockade.Location.Y, NorthBank, 30.0) || FMath::IsNearlyEqual(Blockade.Location.Y, SouthBank, 30.0));
+			TestEqual(*(What + TEXT(", a bank's, is from the shore to the water and half a depth past either")), Blockade.Width, 900.0f, 20.0f);
+			TestTrue(*(What + TEXT(", a bank's, is across it")), FMath::Abs(Blockade.Across.X) > 0.99);
+		}
+		if (Blockade.Inside == TEXT("Old"))
+		{
+			(bBank ? BanksFromOld : RoadsFromOld).Add(FVector2D(Blockade.Location));
+		}
+		else if (bBank && Blockade.Inside.IsNone())
+		{
+			// From past the town's edge, a metre in from it.
+			++BanksFromNone;
+			TestTrue(*(What + TEXT(", a bank's from past the edge, is a metre in from it")), FMath::IsNearlyEqual(FMath::Abs(Blockade.Location.X), 29900.0, 30.0));
+		}
+	}
+	const auto Has = [](const TArray<FVector2D>& At, const FVector2D& Where) { return At.ContainsByPredicate([&Where](const FVector2D& Each) { return Each.Equals(Where, 30.0); }); };
+	TestEqual(TEXT("five banks stopped up from Old"), BanksFromOld.Num(), 5);
+	TestTrue(TEXT("the north bank east of the middle bridge, past its street line"), Has(BanksFromOld, FVector2D(1000.0, NorthBank)));
+	for (const double X : { -11000.0, -9000.0, -1000.0, 1000.0 })
+	{
+		TestTrue(FString::Printf(TEXT("the south bank at %.0f, past the bridge's street line"), X), Has(BanksFromOld, FVector2D(X, SouthBank)));
+	}
+	TestEqual(TEXT("three roads stopped up from Old"), RoadsFromOld.Num(), 3);
+	TestTrue(TEXT("the cross road east of the middle avenue"), Has(RoadsFromOld, FVector2D(1000.0, 4000.0)));
+	for (const double X : { -10000.0, 0.0 })
+	{
+		TestTrue(FString::Printf(TEXT("the avenue at %.0f, south off its bridge"), X), Has(RoadsFromOld, FVector2D(X, -7600.0 - 1000.0)));
+	}
+	TestTrue(TEXT("New's banks stopped up where they run past the edge"), BanksFromNone > 0);
 	return true;
 }
 

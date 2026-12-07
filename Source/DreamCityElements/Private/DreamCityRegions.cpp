@@ -87,6 +87,33 @@ namespace DreamCityRegionsPrivate
 		Blockade.MaxZ = float(Location.Z + DreamCity::Regions::BlockadeAbove);
 		return Blockade;
 	}
+
+	/** Of the water's edges, the point nearest Point, and how far it is; none nearer than Within, Within. */
+	double ToWater(const TConstArrayView<FDreamCityArea> Water, const FVector2D& Point, const double Within, FVector2D& OutEdge)
+	{
+		double Least = Within;
+		const auto Ring = [&Point, &Least, &OutEdge](const TArray<FVector2D>& Points)
+		{
+			const DreamCityGeometry::FPolylineHit Hit = DreamCityGeometry::ClosestOnPolyline(Point, Points, /*bClosed*/ true);
+			if (Points.IsValidIndex(Hit.Segment) && Hit.Distance < Least)
+			{
+				Least = Hit.Distance;
+				OutEdge = FMath::Lerp(Points[Hit.Segment], Points[(Hit.Segment + 1) % Points.Num()], Hit.T);
+			}
+		};
+		for (const FDreamCityArea& Area : Water)
+		{
+			Ring(Area.Outer.Points);
+			for (const FDreamCityRing& Hole : Area.Holes)
+			{
+				Ring(Hole.Points);
+			}
+		}
+		return Least;
+	}
+
+	/** The widest a bank is looked for, cm: a shore with no water so near has none to stop up. */
+	constexpr double WidestBank = 5000.0;
 }
 
 namespace DreamCity::Regions
@@ -329,20 +356,56 @@ namespace DreamCity::Regions
 			return IndexA && IndexB && RoundOf(Regions[*IndexA]) < RoundOf(Regions[*IndexB]);
 		};
 		const FDreamCityNetwork& Network = Layout.Network;
-		const auto RoadOf = [&Layout, &Network](const int32 SubEdge)
+		const auto KindOf = [&Network](const int32 SubEdge)
+		{
+			const int32 Parent = Network.SubEdges.IsValidIndex(SubEdge) ? Network.SubEdges[SubEdge].ParentIndex : INDEX_NONE;
+			return Network.ParentEdges.IsValidIndex(Parent) ? Network.ParentEdges[Parent].Kind : EDreamCityRoadKind::Road;
+		};
+		// A bridge -- a road on the ground from a shore to a shore, beside no block -- is the way across between its banks: of
+		// the region opening first of the roads and banks at its two ends.
+		TMap<int32, FName> Bridges;
+		for (int32 SubEdge = 0; SubEdge < Network.SubEdges.Num(); ++SubEdge)
+		{
+			const FDreamCitySubEdge& Road = Network.SubEdges[SubEdge];
+			if (Road.Layer != 0 || KindOf(SubEdge) != EDreamCityRoadKind::Road || Layout.RoadRegions.Contains(Road.Id))
+			{
+				continue;
+			}
+			FName First = NAME_None;
+			int32 Shores = 0;
+			for (const int32 End : { Road.StartNode, Road.EndNode })
+			{
+				bool bShore = false;
+				for (const FDreamCityNodeLink& Link : Network.Nodes.IsValidIndex(End) ? TConstArrayView<FDreamCityNodeLink>(Network.Nodes[End].Links) : TConstArrayView<FDreamCityNodeLink>())
+				{
+					bShore = bShore || KindOf(Link.SubEdge) == EDreamCityRoadKind::Water;
+					const FName* Region = Link.SubEdge != SubEdge && Network.SubEdges.IsValidIndex(Link.SubEdge) ? Layout.RoadRegions.Find(Network.SubEdges[Link.SubEdge].Id) : nullptr;
+					if (Region && (First.IsNone() || Earlier(*Region, First)))
+					{
+						First = *Region;
+					}
+				}
+				Shores += bShore ? 1 : 0;
+			}
+			if (Shores == 2 && !First.IsNone())
+			{
+				Bridges.Add(SubEdge, First);
+			}
+		}
+		const auto RoadOf = [&Layout, &Network, &Bridges](const int32 SubEdge)
 		{
 			const FName* Region = Network.SubEdges.IsValidIndex(SubEdge) ? Layout.RoadRegions.Find(Network.SubEdges[SubEdge].Id) : nullptr;
-			return Region ? *Region : NAME_None;
+			const FName* Bridge = Region ? nullptr : Bridges.Find(SubEdge);
+			return Region ? *Region : Bridge ? *Bridge : NAME_None;
 		};
 		// How many sides of blocks of a region each sub-edge is, a spike two: one, and the ground beyond it is of no region --
-		// past the city's edge, or a block of none. Beyond a shore or a wall's face is water or wall, no ground: held as if
-		// by two.
+		// past the city's edge, or a block of none. Beyond a shore or a wall's face is water or wall, no ground, and either
+		// side of a bridge: held as if by two.
 		TMap<int32, int32> Held;
 		for (int32 SubEdge = 0; SubEdge < Network.SubEdges.Num(); ++SubEdge)
 		{
-			const int32 Parent = Network.SubEdges[SubEdge].ParentIndex;
-			const EDreamCityRoadKind Kind = Network.ParentEdges.IsValidIndex(Parent) ? Network.ParentEdges[Parent].Kind : EDreamCityRoadKind::Road;
-			if (Kind == EDreamCityRoadKind::Water || Kind == EDreamCityRoadKind::Wall)
+			const EDreamCityRoadKind Kind = KindOf(SubEdge);
+			if (Kind == EDreamCityRoadKind::Water || Kind == EDreamCityRoadKind::Wall || Bridges.Contains(SubEdge))
 			{
 				Held.Add(SubEdge, 2);
 			}
@@ -410,9 +473,11 @@ namespace DreamCity::Regions
 		};
 
 		// Road: at each junction, across each road of a region opening later than the earliest of its roads there, or than
-		// the ground of no region where the junction is on it.
-		for (const FDreamCityNode& Node : Network.Nodes)
+		// the ground of no region where the junction is on it; and so across a bank, the promenade along a shore, as the
+		// block beside it is.
+		for (int32 NodeIndex = 0; NodeIndex < Network.Nodes.Num(); ++NodeIndex)
 		{
+			const FDreamCityNode& Node = Network.Nodes[NodeIndex];
 			if (Node.Layer != 0 || Node.Links.Num() < 2)
 			{
 				continue;
@@ -460,13 +525,28 @@ namespace DreamCity::Regions
 					continue;
 				}
 				const FDreamCitySubEdge& Road = Network.SubEdges[Link.SubEdge];
+				const double Length = LengthOf(Road.Points);
+				FVector2D Away;
+				if (KindOf(Link.SubEdge) == EDreamCityRoadKind::Water)
+				{
+					// A bank: past the street lines of the roads there -- a bridge, a street ending at the water -- and
+					// RoadBlockadeIn on, from the shore to the water's edge and half a blockade's depth past either.
+					const FVector OnShore = PointAlong(Road.Points, FMath::Min(StreetLineAt(NodeIndex, Link.SubEdge) + RoadBlockadeIn, Length * 0.5), !Link.bLeaves, Away);
+					FVector2D Edge;
+					const double Bank = ToWater(Layout.Water, FVector2D(OnShore), WidestBank, Edge);
+					if (Bank < WidestBank && Bank > 0.0)
+					{
+						const FVector2D Middle = FMath::Lerp(FVector2D(OnShore), Edge, 0.5);
+						Add(Layout.Blockades, EDreamCityBlockadeKind::Road, Road.Id, bAfterFirst ? First : NAME_None, Region, Link.bLeaves ? 0 : 1,
+							FVector(Middle, OnShore.Z), Away, Bank + BlockadeDepth);
+					}
+					continue;
+				}
 				// A city's edge is no way in: nothing to stop up across nothing.
 				if (Road.Width + 2.0 * Road.Sidewalk <= 0.0)
 				{
 					continue;
 				}
-				const double Length = LengthOf(Road.Points);
-				FVector2D Away;
 				const FVector Location = PointAlong(Road.Points, FMath::Min((bAfterFirst ? Reach : NoneReach) + RoadBlockadeIn, Length * 0.5), !Link.bLeaves, Away);
 				Add(Layout.Blockades, EDreamCityBlockadeKind::Road, Road.Id, bAfterFirst ? First : NAME_None, Region, Link.bLeaves ? 0 : 1, Location, Away,
 					Road.Width + 2.0 * Road.Sidewalk);
