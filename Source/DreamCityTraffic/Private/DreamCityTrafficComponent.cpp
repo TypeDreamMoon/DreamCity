@@ -19,6 +19,7 @@
 #include "DreamCityLaneGraph.h"
 #include "DreamCityNight.h"
 #include "DreamCityRandom.h"
+#include "DreamCityRegionState.h"
 #include "DreamCityTrafficTrails.h"
 #include "DreamCityTrainsComponent.h"
 #include "DreamCityTransit.h"
@@ -290,6 +291,40 @@ void UDreamCityTrafficComponent::SetOtherObstacles(TArray<FDreamCityObstacle> In
 	OtherObstacles = MoveTemp(InObstacles);
 }
 
+void UDreamCityTrafficComponent::SetClosedRoads(const UObject* Source, TArray<FDreamCityId> SubEdges)
+{
+	const TObjectKey<UObject> Key(Source);
+	const TArray<FDreamCityId>* Was = ClosedRoads.Find(Key);
+	if (SubEdges.IsEmpty() ? !Was : Was && *Was == SubEdges)
+	{
+		return;
+	}
+	if (SubEdges.IsEmpty())
+	{
+		ClosedRoads.Remove(Key);
+	}
+	else
+	{
+		ClosedRoads.Add(Key, MoveTemp(SubEdges));
+	}
+	// Told again, now.
+	bShutTold = false;
+	TendShut();
+}
+
+TArray<FDreamCityId> UDreamCityTrafficComponent::GetClosedRoads() const
+{
+	TArray<FDreamCityId> Out;
+	for (const TPair<TObjectKey<UObject>, TArray<FDreamCityId>>& Each : ClosedRoads)
+	{
+		for (const FDreamCityId& Road : Each.Value)
+		{
+			Out.AddUnique(Road);
+		}
+	}
+	return Out;
+}
+
 void UDreamCityTrafficComponent::GetMovers(TArray<FDreamCityMover>& Out) const
 {
 	using namespace DreamCityTrafficComponentPrivate;
@@ -421,6 +456,7 @@ void UDreamCityTrafficComponent::Discard()
 	PreparedCity.Reset();
 	PreparedRevision = INDEX_NONE;
 	bPopulated = false;
+	bShutTold = false;
 	Places.Reset();
 	TripsByNumber.Reset();
 	NextToSend = 0;
@@ -1423,6 +1459,7 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 	const TArray<FDreamCityViewer> Viewers = GivenViewers ? *GivenViewers : Agents ? Agents->GetViewers() : World ? DreamCity::Agents::ViewersOf(*World) : TArray<FDreamCityViewer>();
 	// As many as the hour and the place say, from the first of them on.
 	TendDensity();
+	TendShut();
 	if (!bPopulated && !Viewers.IsEmpty())
 	{
 		Sim->Populate(Viewers);
@@ -1453,6 +1490,8 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 	Obstacles.Append(SlideObstacles());
 	Obstacles.Append(BlockerObstacles(Agents));
 	Sim->SetObstacles(MoveTemp(Obstacles));
+	// Out of the world's active areas, its vehicles drive once in a few steps (Agents.md, Active areas).
+	Sim->SetActiveAreas(Agents ? Agents->GetActiveAreas() : TArray<FDreamCityActiveArea>());
 	// On the city's clock: as it runs faster or slower than the world, or stands.
 	const double CityDelta = Agents ? Agents->CityDelta(DeltaTime) : DeltaTime;
 	for (int32 Steps = Clock.Advance(CityDelta); Steps > 0; --Steps)
@@ -2207,6 +2246,57 @@ void UDreamCityTrafficComponent::TendSlowSpans()
 	}
 	bSlowing = !Spans.IsEmpty();
 	Sim->SetSlowSpans(Spans, SlowSpeed / 0.036);
+}
+
+void UDreamCityTrafficComponent::TendShut()
+{
+	const UWorld* World = GetWorld();
+	const UDreamCityData* Data = PreparedCity.Get();
+	const IDreamCityRegionState* State = World && (bTrafficReachOnly || bRouteRoundBlockades) ? DreamCity::Regions::StateOf(*World) : nullptr;
+	const uint32 Version = State ? State->GetRegionsVersion() : 0;
+	if (!Sim || !Data || (bShutTold && State == ShutState && Version == ShutVersion))
+	{
+		return;
+	}
+	bShutTold = true;
+	ShutState = State;
+	ShutVersion = Version;
+	// Each lane each closed blockade of the city crosses; none where the regions are not kept, or vehicles go anywhere.
+	const FDreamCityLaneGraph& Graph = Sim->GetGraph();
+	TBitArray<> Shut(false, Graph.GetTracks().Num());
+	if (State)
+	{
+		for (const FDreamCityBlockade& Blockade : Data->Blockades)
+		{
+			if (State->IsBlockadeClosed(Blockade.Id))
+			{
+				for (const int32 Track : Graph.TracksAcross(Blockade.Location, FVector(Blockade.Across, 0.0), Blockade.Width, Blockade.MinZ, Blockade.MaxZ))
+				{
+					Shut[Track] = true;
+				}
+			}
+		}
+	}
+	// Closed to the vehicles' ways: the blockades', and each road closed, its lanes and the movements onto them.
+	TBitArray<> Closed = bRouteRoundBlockades ? Shut : TBitArray<>(false, Graph.GetTracks().Num());
+	if (!ClosedRoads.IsEmpty())
+	{
+		const TArray<FDreamCityId> Roads = GetClosedRoads();
+		const int32 Lanes = FMath::Min(Graph.NumLanes(), Data->Traffic.Lanes.Num());
+		for (int32 Lane = 0; Lane < Lanes; ++Lane)
+		{
+			if (Roads.Contains(Data->Traffic.Lanes[Lane].SubEdge))
+			{
+				Closed[Lane] = true;
+				for (const int32 Movement : Graph.PreviousOf(Lane))
+				{
+					Closed[Movement] = true;
+				}
+			}
+		}
+	}
+	Sim->SetClosed(MoveTemp(Closed));
+	Sim->SetShut(bTrafficReachOnly ? MoveTemp(Shut) : TBitArray<>());
 }
 
 void UDreamCityTrafficComponent::TendFades()
@@ -3872,8 +3962,8 @@ void UDreamCityTrafficComponent::TendTrips(const TConstArrayView<FDreamCityViewe
 				break;
 			}
 			// Parked near, where it can be -- in a spot no player sees, or one beside its way, sliding in; else on until no one sees
-			// it, and gone.
-			if (!Park(Handle, Place.Location, Viewers) && !ParkVehicle(int32(Number), Place.Location))
+			// it, and gone. Out of the active areas (Agents.md, Active areas) no spot is looked for: on, and gone.
+			if (Vehicle->Every > 1 || (!Park(Handle, Place.Location, Viewers) && !ParkVehicle(int32(Number), Place.Location)))
 			{
 				Sim->ClearGoal(Handle);
 				if (!Brains.Find(int32(Number)))
@@ -3963,7 +4053,7 @@ bool UDreamCityTrafficComponent::ParkVehicle(const int32 Number, const FVector W
 		if (Lane == INDEX_NONE || (Car.Kind != INDEX_NONE && !Car.bGone) || Car.bComing || Slides.Contains(Spot) || Distance > Least
 			|| !KindSizes.IsValidIndex(Vehicle->Kind) || KindSizes[Vehicle->Kind].X > Data->Traffic.Parking[Spot].Length
 			|| (Lane == Vehicle->Place.Track && SpotAlongs[Spot] - Vehicle->Place.Distance < Length + 1500.0)
-			|| (Lane != Vehicle->Place.Track && Sim->GetGraph().FindRoute(Vehicle->Place.Track, Lane).IsEmpty()))
+			|| (Lane != Vehicle->Place.Track && Sim->GetGraph().FindRoute(Vehicle->Place.Track, Lane, Sim->GetClosed()).IsEmpty()))
 		{
 			continue;
 		}
@@ -4228,7 +4318,7 @@ bool UDreamCityTrafficComponent::ChooseStoppingPlace(FDreamCityStopAtRule& Rule,
 			continue;
 		}
 		const double Far = FVector::Dist2D(Graph.PointAt(Track, Here), Point);
-		if (Far <= Least && (Track == Vehicle->Place.Track || !Graph.FindRoute(Vehicle->Place.Track, Track).IsEmpty()))
+		if (Far <= Least && (Track == Vehicle->Place.Track || !Graph.FindRoute(Vehicle->Place.Track, Track, Sim->GetClosed()).IsEmpty()))
 		{
 			Least = Far;
 			Rule.Track = Track;
@@ -4277,7 +4367,7 @@ FDreamCityAgentHandle UDreamCityTrafficComponent::AddUnseen(const int32 Kind, co
 		const double Away = FVector::Dist2D(Point, From);
 		const bool bSeen = DreamCity::Agents::IsSeen(Point, Length, Viewers, ViewDistance);
 		const bool bNear = !Viewers.IsEmpty() && DreamCity::Agents::NearestViewer(Point, Viewers) < MinSpawnDistance;
-		if (Away < Nearest || Away > Farthest || bSeen || bNear || (Toward != INDEX_NONE && Track != Toward && Graph.FindRoute(Track, Toward).IsEmpty()))
+		if (Away < Nearest || Away > Farthest || bSeen || bNear || (Toward != INDEX_NONE && Track != Toward && Graph.FindRoute(Track, Toward, Sim->GetClosed()).IsEmpty()))
 		{
 			continue;
 		}

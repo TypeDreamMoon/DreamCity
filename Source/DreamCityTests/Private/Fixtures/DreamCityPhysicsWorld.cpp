@@ -8,6 +8,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
+#include "HAL/IConsoleManager.h"
 
 namespace DreamCityTests
 {
@@ -15,7 +16,19 @@ namespace DreamCityTests
 	{
 		FrameCounter = GFrameCounter;
 		const UWorld::InitializationValues Values = UWorld::InitializationValues().CreatePhysicsScene(true).ShouldSimulatePhysics(true).EnableTraceCollision(true);
+		// The city's own parts: no bridge to another plugin's time, weather, wind or leaves where the project has one
+		// (DreamCityDynamicWorld), whose tests are its own.
+		IConsoleVariable* Bridge = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.DynamicWorld"));
+		const int32 BridgeWas = Bridge ? Bridge->GetInt() : 0;
+		if (Bridge)
+		{
+			Bridge->Set(0, ECVF_SetByCode);
+		}
 		World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+		if (Bridge)
+		{
+			Bridge->Set(BridgeWas, ECVF_SetByCode);
+		}
 		GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
 		AStaticMeshActor* Floor = World->SpawnActor<AStaticMeshActor>(FVector(0.0, 0.0, -50.0), FRotator::ZeroRotator);
 		Floor->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));

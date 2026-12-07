@@ -247,13 +247,21 @@ public:
 	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
 
-	/** Its piece now, from where it was when last asked; none (false) where its actor is off the ground. */
+	/** Its piece now, from where it was when last asked; none (false) where its actor is off the ground. Asked again in the
+	 *  same frame, its actor where it was, the same piece: the map and any other reader of the world's writers each have it. */
 	bool Stamp(FDreamCityTrailStamp& Out);
 
 private:
+	bool Tread(FDreamCityTrailStamp& Out);
+
 	FName WriterName;
 	FVector Was = FVector::ZeroVector;
 	bool bWas = false;
+	/** What it last said, in which frame, its actor where. */
+	FDreamCityTrailStamp Said;
+	FVector SaidAt = FVector::ZeroVector;
+	uint64 SaidFrame = MAX_uint64;
+	bool bSaid = false;
 };
 
 /**

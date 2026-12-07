@@ -203,6 +203,13 @@ namespace DreamCityLeavesPrivate
 		return Kept;
 	}
 
+	/** Each world's sources that draw its leaves elsewhere (DreamCity::Leaves::SetDrawnElsewhere). */
+	TMap<TObjectKey<UWorld>, TSet<FName>>& DrawnElsewhere()
+	{
+		static TMap<TObjectKey<UWorld>, TSet<FName>> Kept;
+		return Kept;
+	}
+
 	/** The leaves a system holds now, its emitters' together. */
 	int32 LeavesOf(const UNiagaraComponent* System)
 	{
@@ -313,6 +320,40 @@ namespace DreamCity::Leaves
 		// The identity is a hash already: its top 24 bits, 0 to 1 -- never 0, which the season's sums count as none.
 		Tree.Random = (static_cast<float>(Identity >> 40) + 0.5f) / 16777216.0f;
 		return Tree;
+	}
+
+	void SetDrawnElsewhere(const UWorld* World, const FName Source, const bool bElsewhere)
+	{
+		if (!World)
+		{
+			return;
+		}
+		TMap<TObjectKey<UWorld>, TSet<FName>>& Drawn = DreamCityLeavesPrivate::DrawnElsewhere();
+		// Worlds gone are forgotten as another is told.
+		for (auto It = Drawn.CreateIterator(); It; ++It)
+		{
+			if (!It.Key().ResolveObjectPtr())
+			{
+				It.RemoveCurrent();
+			}
+		}
+		if (bElsewhere)
+		{
+			Drawn.FindOrAdd(TObjectKey<UWorld>(World)).Add(Source);
+		}
+		else if (TSet<FName>* Of = Drawn.Find(TObjectKey<UWorld>(World)))
+		{
+			Of->Remove(Source);
+			if (Of->IsEmpty())
+			{
+				Drawn.Remove(TObjectKey<UWorld>(World));
+			}
+		}
+	}
+
+	bool IsDrawnElsewhere(const UWorld* World)
+	{
+		return World && DreamCityLeavesPrivate::DrawnElsewhere().Contains(TObjectKey<UWorld>(World));
 	}
 
 	void AddStirSource(const UWorld* World, const FName Name, FStirSource Source)
@@ -1451,9 +1492,9 @@ void UDreamCityLeavesComponent::TickComponent(const float DeltaTime, const ELeve
 	{
 		return;
 	}
-	// None falling, stirred or whirled while the ambience keeps the leaves off: put away at once, no trees nor places looked
-	// at; all looked at afresh as they are on again.
-	if (!DreamCity::Ambience::Of(World).bLeaves)
+	// None falling, stirred or whirled while the ambience keeps the leaves off, or another draws them: put away at once, no
+	// trees nor places looked at; all looked at afresh as they are on again.
+	if (!DreamCity::Ambience::Of(World).bLeaves || DreamCity::Leaves::IsDrawnElsewhere(World))
 	{
 		if (!bPutAway)
 		{

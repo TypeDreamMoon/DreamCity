@@ -753,6 +753,7 @@ FDreamCityCrowdSettings UDreamCityCrowdComponent::MakeSettings(const UDreamCityD
 	Settings.ViewDistance = ViewDistance;
 	Settings.SpawnsPerStep = SpawnsPerStep;
 	Settings.StuckTime = StuckTime;
+	Settings.SeenPastBlockade = SeenPastBlockade;
 	return Settings;
 }
 
@@ -817,6 +818,8 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 	}
 	Added.RemoveAll([](const FAdded& Mover) { return !Mover.Actor.IsValid(); });
 
+	// Out of the world's active areas, its people walk once in a few steps (Agents.md, Active areas).
+	Sim->SetActiveAreas(Agents ? Agents->GetActiveAreas() : TArray<FDreamCityActiveArea>());
 	// On the city's clock: as it runs faster or slower than the world, or stands.
 	const double CityDelta = Agents ? Agents->CityDelta(DeltaTime) : DeltaTime;
 	for (int32 Steps = Clock.Advance(CityDelta); Steps > 0; --Steps)
@@ -1081,10 +1084,11 @@ void UDreamCityCrowdComponent::UpdateTiers(const TConstArrayView<FDreamCityViewe
 		// On the walkways where the crowd has them; off them where their own steps took them, or where they fell.
 		const FVector Where = !Person.bExternal || !AsCrowd ? Sim->TransformOf(Slot, 1.0).GetLocation()
 			: Actor.State == ENearState::Reacting ? AsCrowd->GetCrowdFeet().GetLocation() : Actor.At;
-		Distances[Slot] = DreamCity::Agents::NearestViewer(Where, Viewers);
 		Tiers[Slot] = Actor.Actor.IsValid() ? 1 : 0;
 		// Off the walkways, it stays an actor until it is back on them.
 		Forced[Slot] = Actor.Actor.IsValid() && Actor.State != ENearState::Walking ? 1 : 0;
+		// Out of the active areas (Agents.md, Active areas), none an actor but one off the walkways.
+		Distances[Slot] = Person.Every > 1 && !Forced[Slot] ? TNumericLimits<double>::Max() : DreamCity::Agents::NearestViewer(Where, Viewers);
 	});
 	const TArray<FDreamCityTierRule> Rules = { { ActorRadius, ActorRadius * 1.15, MaxActors } };
 	DreamCity::Agents::AssignTiers(Distances, Rules, Forced, Tiers);
@@ -2108,7 +2112,9 @@ void UDreamCityCrowdComponent::Think(const TConstArrayView<FDreamCityViewer> Vie
 		Brain->Agent.Tier = Agent.Tier;
 		Brain->Agent.Standing = Agent.Standing;
 		Brain->Actor = ActorOf(Slot, Person);
-		if (FDreamCityBrains::IsTurnOf(*Brain, ThinkSteps, FarEvery))
+		// Out of the active areas, as many times less often again as they walk.
+		const int32 Every = Person.Every > 1 ? (FarEvery >= MAX_int32 / Person.Every ? MAX_int32 : FarEvery * Person.Every) : FarEvery;
+		if (FDreamCityBrains::IsTurnOf(*Brain, ThinkSteps, Every))
 		{
 			Brains.Think(*Brain, Now);
 		}
@@ -4664,6 +4670,7 @@ void UDreamCityCrowdComponent::PostEditChangeProperty(FPropertyChangedEvent& Eve
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, SpawnRadius), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, MinSpawnDistance),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, DespawnRadius), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, ViewDistance),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, SpawnsPerStep), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, StuckTime),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, SeenPastBlockade),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, WalkSpeed), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, SpeedSpread),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, Acceleration), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, Deceleration),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, LookAhead), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, Gap),

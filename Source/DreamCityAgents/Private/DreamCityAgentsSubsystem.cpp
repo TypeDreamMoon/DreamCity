@@ -102,6 +102,11 @@ void UDreamCityAgentsSubsystem::Tick(const float DeltaTime)
 	using namespace DreamCityAgentsSubsystemPrivate;
 	Super::Tick(DeltaTime);
 	Clock.Advance(DeltaTime);
+	// An area whose source is gone, gone with it.
+	if (AreasBySource.ContainsByPredicate([](const TPair<TWeakObjectPtr<const UObject>, FDreamCityActiveArea>& Each) { return !Each.Key.IsValid(); }))
+	{
+		GatherActiveAreas();
+	}
 	// Following a time source: its hour, a jump where it says one or where its hour is far from what the clock came to.
 	if (UObject* Source = TimeSource.Get())
 	{
@@ -141,6 +146,22 @@ void UDreamCityAgentsSubsystem::SetTimeSource(UObject* Source)
 	}
 	TimeSource = Source;
 	SourceSerial = Source ? IDreamCityTimeSource::Execute_GetJumpSerial(Source) : 0;
+	// Set before the clock has run, it starts at the source's hour: no jump, nothing dealt again.
+	if (Source && Clock.Time <= 0.0)
+	{
+		const double Hour = IDreamCityTimeSource::Execute_GetHourOfDay(Source);
+		if (FMath::IsFinite(Hour) && Hour >= 0.0 && Hour <= 24.0)
+		{
+			if (Clock.bHourHeld)
+			{
+				Clock.HeldHour = Hour;
+			}
+			else
+			{
+				Clock.SetHourOfDay(Hour);
+			}
+		}
+	}
 }
 
 float UDreamCityAgentsSubsystem::GetRain() const
@@ -221,6 +242,7 @@ void UDreamCityAgentsSubsystem::SetHourOfDay(const float Hour)
 	{
 		Clock.SetHourOfDay(Hour);
 	}
+	OnHourAsked.Broadcast(EDreamCityHourAsk::Set, Hour);
 }
 
 void UDreamCityAgentsSubsystem::HoldHourOfDay(const float Hour)
@@ -232,6 +254,7 @@ void UDreamCityAgentsSubsystem::HoldHourOfDay(const float Hour)
 	}
 	Clock.bHourHeld = true;
 	Clock.HeldHour = Hour;
+	OnHourAsked.Broadcast(EDreamCityHourAsk::Hold, Hour);
 }
 
 void UDreamCityAgentsSubsystem::ReleaseHourOfDay()
@@ -241,6 +264,7 @@ void UDreamCityAgentsSubsystem::ReleaseHourOfDay()
 		const double Hour = Clock.HourOfDay();
 		Clock.bHourHeld = false;
 		Clock.SetHourOfDay(Hour);
+		OnHourAsked.Broadcast(EDreamCityHourAsk::Release, Hour);
 	}
 }
 
@@ -488,6 +512,45 @@ void UDreamCityAgentsSubsystem::SetBlockers(const UObject* Source, TArray<FDream
 	}
 	Blockers.Add(Source, MoveTemp(InBlockers));
 	++BlockersRevision;
+}
+
+void UDreamCityAgentsSubsystem::SetActiveArea(const UObject* Source, const FVector Center, const float Radius, const int32 OutsideEvery)
+{
+	FDreamCityActiveArea Area;
+	Area.Center = Center;
+	Area.Radius = FMath::Max(Radius, 0.0f);
+	Area.OutsideEvery = FMath::Max(OutsideEvery, 1);
+	TPair<TWeakObjectPtr<const UObject>, FDreamCityActiveArea>* Had = AreasBySource.FindByPredicate([Source](const TPair<TWeakObjectPtr<const UObject>, FDreamCityActiveArea>& Each)
+	{
+		return Each.Key == Source;
+	});
+	if (Had)
+	{
+		Had->Value = Area;
+	}
+	else
+	{
+		AreasBySource.Emplace(Source, Area);
+	}
+	GatherActiveAreas();
+}
+
+void UDreamCityAgentsSubsystem::ClearActiveArea(const UObject* Source)
+{
+	if (AreasBySource.RemoveAll([Source](const TPair<TWeakObjectPtr<const UObject>, FDreamCityActiveArea>& Each) { return Each.Key == Source; }) > 0)
+	{
+		GatherActiveAreas();
+	}
+}
+
+void UDreamCityAgentsSubsystem::GatherActiveAreas()
+{
+	AreasBySource.RemoveAll([](const TPair<TWeakObjectPtr<const UObject>, FDreamCityActiveArea>& Each) { return !Each.Key.IsValid(); });
+	ActiveAreas.Reset();
+	for (const TPair<TWeakObjectPtr<const UObject>, FDreamCityActiveArea>& Each : AreasBySource)
+	{
+		ActiveAreas.Add(Each.Value);
+	}
 }
 
 void UDreamCityAgentsSubsystem::GetBlockers(TArray<FDreamCityBlocker>& Out) const

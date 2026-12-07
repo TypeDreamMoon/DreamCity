@@ -20,6 +20,14 @@ class UDreamCityData;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FDreamCityAgentEventSignature, const FDreamCityAgentEvent&, Event);
 
+/** What was asked of the city's hour (UDreamCityAgentsSubsystem::OnHourAsked): set, held, or let run on. */
+enum class EDreamCityHourAsk : uint8
+{
+	Set,
+	Hold,
+	Release,
+};
+
 /**
  * What a world's traffic, crowd and trains share. One clock for all of them, which the lights turn by, the trains keep their
  * timetable by and the hour of the day is read from: it can run faster or slower than the world, stand, hold the hour, and
@@ -102,8 +110,14 @@ public:
 		return Clock.bHourHeld;
 	}
 
+	/** Told as the hour is asked to be set, held or let run on (SetHourOfDay, HoldHourOfDay, ReleaseHourOfDay; the game taking
+	 *  the clock holds it), with the hour asked for (let run on, the hour it runs on from), after the city's own clock took it: for a time
+	 *  source with a clock of its own to take it too, that the city's follows. */
+	TMulticastDelegate<void(EDreamCityHourAsk Ask, double Hour)> OnHourAsked;
+
 	/** Has the city's clock follow Source's hour every frame, and the city's night go by it (IDreamCityTimeSource); none,
-	 *  the clock runs on its own again from the hour it is. Source must be one: anything else is taken as none. */
+	 *  the clock runs on its own again from the hour it is. Source must be one: anything else is taken as none. Set before
+	 *  the clock has run, the city starts at its hour, with no jump. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
 	void SetTimeSource(UObject* Source);
 
@@ -250,6 +264,23 @@ public:
 		return BlockersRevision;
 	}
 
+	/**
+	 * Where the city's agents step every step, as Source says -- a game's sweep, each time it closes in -- in place of what it
+	 * said before (Agents.md, Active areas): Radius about Center on the ground. Out of every area set, the people and vehicles
+	 * each step once every OutsideEvery steps, by turns; with none set, all every step.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Agents", meta = (DefaultToSelf = "Source"))
+	void SetActiveArea(const UObject* Source, FVector Center, float Radius, int32 OutsideEvery = 4);
+
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Agents", meta = (DefaultToSelf = "Source"))
+	void ClearActiveArea(const UObject* Source);
+
+	/** Every source's area, in the order they were first set. */
+	const TArray<FDreamCityActiveArea>& GetActiveAreas() const
+	{
+		return ActiveAreas;
+	}
+
 	/** Tells what happened to whoever listens, on the city's clock now; an event the stimuli's table names (Life.md, Reactions)
 	 *  reported as the stimulus it is besides. */
 	void Tell(FDreamCityAgentEvent Event);
@@ -342,6 +373,11 @@ private:
 	TMap<TWeakObjectPtr<const UObject>, TArray<FDreamCityMover>> Movers;
 	TMap<TWeakObjectPtr<const UObject>, TArray<FDreamCityBlocker>> Blockers;
 	int32 BlockersRevision = 0;
+
+	/** The active areas by source, and all of them, the sources gone left out. */
+	TArray<TPair<TWeakObjectPtr<const UObject>, FDreamCityActiveArea>> AreasBySource;
+	TArray<FDreamCityActiveArea> ActiveAreas;
+	void GatherActiveAreas();
 
 	/** The stimuli in the world (not kept over a save: one is over in a minute at most); and the events that are stimuli, as
 	 *  the settings say, the stimulus each is a kind of. */

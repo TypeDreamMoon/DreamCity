@@ -289,6 +289,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles", meta = (Units = "s", ClampMin = "1"))
 	float StuckTime = 60.0f;
 
+	/** New vehicles come only on the lanes the players' own reach, none past a closed blockade (Traffic.md, Where vehicles
+	 *  come), and one left beyond it out of sight is taken away: whatever the crowd's people may go through. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles")
+	bool bTrafficReachOnly = true;
+
+	/** Vehicles find their way round a closed blockade (Traffic.md, Roads closed): the lanes its line crosses closed to them,
+	 *  as to what SetClosedRoads closes; off, they drive through it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles")
+	bool bRouteRoundBlockades = true;
+
 	/** The limit on a road, km/h, by the rank of its class: the first for rank 0 and 1, the next for 2, and so on; the last
 	 *  for every rank beyond. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving")
@@ -715,6 +725,17 @@ public:
 	/** What else is in the lanes, for the traffic to stop behind, until told again: people on a crossing, say. */
 	void SetOtherObstacles(TArray<FDreamCityObstacle> InObstacles);
 
+	/**
+	 * Roads closed to the traffic (Traffic.md, Roads closed), by who closes them, until it says again: each a road of the
+	 * city by its sub-edge (FDreamCityLane::SubEdge), its lanes both ways and the movements onto them. Every source's
+	 * together, and with them the closed blockades (bRouteRoundBlockades): no vehicle's way goes into them, each whose way
+	 * did finds another, one that has none goes nowhere in particular; one on them already drives off. None, cleared.
+	 */
+	void SetClosedRoads(const UObject* Source, TArray<FDreamCityId> SubEdges);
+
+	/** What each source closes (SetClosedRoads), together, by sub-edge. */
+	TArray<FDreamCityId> GetClosedRoads() const;
+
 	/** The traffic's vehicles that are actors, and those it let go of or a player took: where each is, its size, how fast
 	 *  it goes. */
 	void GetMovers(TArray<FDreamCityMover>& Out) const;
@@ -1128,6 +1149,16 @@ private:
 	TMap<uint32, TPair<double, double>> Fading;
 	int32 FadedAway = 0;
 	void TendFades();
+
+	/** The lanes the closed blockades cross, told the vehicles each time the regions change: as shut (bTrafficReachOnly), and
+	 *  closed with the roads closed (bRouteRoundBlockades, SetClosedRoads). */
+	void TendShut();
+	uint32 ShutVersion = 0;
+	const void* ShutState = nullptr;
+	bool bShutTold = false;
+
+	/** The roads each source closes (SetClosedRoads), by its key. */
+	TMap<TObjectKey<UObject>, TArray<FDreamCityId>> ClosedRoads;
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Reactions", meta = (Units = "cm", ClampMin = "0"))

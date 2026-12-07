@@ -3,6 +3,7 @@
 #include "DreamCityAgents.h"
 
 #include "DreamCityAgentsStats.h"
+#include "DreamCityAgentsSubsystem.h"
 #include "Camera/PlayerCameraManager.h"
 #include "DreamCityCrossings.h"
 #include "DreamCityData.h"
@@ -194,6 +195,26 @@ double DreamCity::Agents::NearestViewer(const FVector& Point, const TConstArrayV
 		Nearest = FMath::Min(Nearest, FVector::Dist(Point, Viewer.Location));
 	}
 	return Nearest;
+}
+
+int32 DreamCity::Agents::StepEveryAt(const TConstArrayView<FDreamCityActiveArea> Areas, const FVector& Location)
+{
+	int32 Every = Areas.IsEmpty() ? 1 : MAX_int32;
+	for (const FDreamCityActiveArea& Area : Areas)
+	{
+		if (FVector::DistSquared2D(Location, Area.Center) <= FMath::Square(Area.Radius))
+		{
+			return 1;
+		}
+		Every = FMath::Min(Every, FMath::Max(Area.OutsideEvery, 1));
+	}
+	return Every;
+}
+
+int32 DreamCity::Agents::StepEveryAt(const UWorld& World, const FVector& Location)
+{
+	const UDreamCityAgentsSubsystem* Agents = World.GetSubsystem<UDreamCityAgentsSubsystem>();
+	return Agents ? StepEveryAt(Agents->GetActiveAreas(), Location) : 1;
 }
 
 bool DreamCity::Agents::IsSeen(const FVector& Point, const double Radius, const TConstArrayView<FDreamCityViewer> Viewers, const double MaxDistance)

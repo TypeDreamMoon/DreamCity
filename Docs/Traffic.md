@@ -62,7 +62,8 @@ Of the vehicles it makes, the traffic sends `TripShare` somewhere (0.5): where a
 (`Life.md`, Routines) -- to work in the morning, home in the evening, the shops between -- from
 `MinTripDistance` to `TripDistance` away (100 m, 1.5 km), by the shortest way; come there, a vehicle parks in a free spot within
 `ParkReach` (60 m) -- where no player is within `ActorRadius` at once, gone from the road; near a player in a spot by a lane of
-its way, as below -- else drives on until no player sees it, and goes (`Agents.md`, Places).
+its way, as below -- else drives on until no player sees it, and goes (`Agents.md`, Places); out of the active areas it looks
+for no spot, but drives on and goes (`Agents.md`, Active areas).
 
 `DensityRules` say how many vehicles come where and when, and of what types (`Agents.md`, Where and when); with
 `bLifeDensity` (on) the tide of the city's routines by the hour on top (`DreamCity::Life::TideAt`). Its parking spots are taken
@@ -356,6 +357,36 @@ the actor stands from the car's middle on the road, for a mesh whose origin is e
 The tier of a vehicle, and so whether it is an actor, depends on the players. What is far off -- the lanes, the lights,
 the vehicles as numbers -- is the same every run for the same seed and players; what is near them is decided on the same
 steps, and is the same at any frame rate up to what the physics scene does with its bodies (Near the players, above).
+
+## Blockades closed
+
+A blockade between regions closed (City.md, Regions: `DreamCity::Regions::IsBlockadeClosed`) shuts the lanes its line crosses
+(`FDreamCityLaneGraph::TracksAcross`), as the traffic sees each time the regions change, with `bTrafficReachOnly` (the
+default): vehicles come only on the lanes the players can drive to without crossing one, and on those it cuts off beyond
+only where none could drive anyway; one left there out of sight is taken away (`FDreamCityVehicleSim::SetShut`, `MayBeOn`).
+A vehicle comes on no shut lane; one on it already drives on.
+
+## Roads closed
+
+What is closed to the traffic the vehicles find their way round: with `bRouteRoundBlockades` (the default), the lanes a
+closed blockade crosses, as the regions change; and the roads a game closes, by who closes them,
+`SetClosedRoads(Source, SubEdges)` -- each road by its sub-edge (`FDreamCityLane::SubEdge`), its lanes both ways and the
+movements onto them; every source's together, until each says again, an empty list clearing its; kept as the traffic is
+made again.
+
+- No way is found into what is closed (`FDreamCityLaneGraph::FindRoute`, its `Closed`), but off the track it starts on.
+- A track whose every way on is closed is closed with them, back as far as that holds: nothing leads a vehicle into a
+  corner it can only drive out of through what is closed.
+- As what is closed changes, each vehicle whose way left goes into it finds another; one that can get there no more goes
+  nowhere in particular -- its goal cleared, as when a goal is given that cannot be reached, for whoever sent it to send
+  it again. One going nowhere in particular turns at the junction ahead onto none closed where it has another way, chosen
+  again where it was to; where every way is closed it goes on as ever.
+- A vehicle on a closed track already drives off it as ever; no new vehicle comes on one.
+- What is chosen by whether a vehicle can drive there -- a spot to park, a place to pull over, where one made out of sight
+  to drive somewhere comes on -- is chosen by the ways open.
+
+The crowd's people keep to the walk edges what is shut leaves open as before (Crowd.md, Where people come): their routes
+are found again as the ways shut change.
 
 ## Drawing
 

@@ -111,6 +111,10 @@ struct FDreamCityCrowdSettings
 	/** People go beyond DespawnRadius of every viewer, where none sees them, cm. */
 	double DespawnRadius = 18000.0;
 
+	/** Past a way shut (SetShut) -- a blockade's, a stage kept clear -- where the viewers cannot walk on to, people still come
+	 *  this far along the walkways beyond it, cm: what is seen past it is not left empty. 0 for none. */
+	double SeenPastBlockade = 8000.0;
+
 	/** How far a viewer sees a person, cm. */
 	double ViewDistance = 20000.0;
 
@@ -219,6 +223,9 @@ struct FDreamCityPerson
 
 	/** Which person this is, counted from the first the crowd made. */
 	uint32 Number = 0;
+
+	/** How many steps they walk once in, where they stand (FDreamCityActiveArea): 1 in an active area or with none set. */
+	int32 Every = 1;
 
 	/** Their place is told from outside, where they are an actor knocked down or running from a car: the crowd moves them no
 	 *  further, nor takes them away. */
@@ -336,6 +343,17 @@ public:
 	 *  stay. */
 	void SetNoneCome(TBitArray<> InNoneCome);
 
+	/** Where people walk every step (Agents.md, Active areas): out of all of them, each walking once every OutsideEvery steps,
+	 *  by turns by their number, as far as those steps take them; none, everyone every step. Told from outside, like the
+	 *  density: not written with the crowd. */
+	void SetActiveAreas(TArray<FDreamCityActiveArea> InAreas);
+
+	/** How many steps the crowd has taken. */
+	uint32 GetSteps() const
+	{
+		return Steps;
+	}
+
 	/** Over 0, everyone's own pace given up for this, cm/s; 0, each their own again. */
 	void SetSyncedPace(double Pace);
 
@@ -417,6 +435,17 @@ public:
 	{
 		return Shut;
 	}
+
+	/** Spans along a walk edge, from and to, cm along it. */
+	using FSpans = TArray<FVector2D, TInlineAllocator<2>>;
+
+	/**
+	 * Whether people come, and stay where none sees them, Distance along Edge from its Start, as the viewers stood when the
+	 * walkways round them were last gathered (Crowd.md, Where people come): where they can walk to from there, past what is shut;
+	 * within SeenPastBlockade beyond it, along the walkways; and anywhere of the walkways nothing shut parts from the viewers'.
+	 * Everywhere, with nothing shut.
+	 */
+	bool MayBeAt(int32 Edge, double Distance) const;
 
 	IDreamCityCrowdPolicy& GetPolicy() const
 	{
@@ -600,6 +629,8 @@ private:
 		double Pace = 0.0;
 		double Here = 0.0;
 		double Want = 0.0;
+		/** The steps it covers (FDreamCityPerson::Every). */
+		int32 Every = 1;
 	};
 
 	/** Every person's move worked out from where everyone stands, each reading only that: on the task graph. */
@@ -619,6 +650,20 @@ private:
 	void Spawn(TConstArrayView<FDreamCityViewer> Viewers, int32 Most, bool bSeenToo);
 	void Gather(TConstArrayView<FDreamCityViewer> Viewers);
 
+	/** Which piece each place is of with what is shut now, and what is in sight past it: worked out each time it is shut. */
+	void WorkOutReach();
+
+	/** Of the walk nodes and after them the ways over the roads, which piece each is of: of the walk graph whole, or with what
+	 *  is shut now, an edge shut partway joining its ends no more. */
+	void WorkOutPieces(bool bOpen, TArray<int32>& Out) const;
+
+	/** Which of those Distance along Edge is with: of a way over a road, it; of an edge shut partway, with what is shut, its end
+	 *  on that side; of one shut all along, none; else its Start. */
+	int32 PlaceKey(int32 Edge, double Distance, bool bOpen) const;
+
+	/** The spans along Edge people come on (MayBeAt), from and to, cm along it, in order. */
+	void SpansOf(int32 Edge, FSpans& Out) const;
+
 	TSharedRef<const FDreamCityWalkGraph> Walks;
 	TSharedPtr<const FDreamCityCrossings> Crossings;
 	TArray<FDreamCityPersonKind> Kinds;
@@ -630,6 +675,10 @@ private:
 	TDreamCityAgentPool<FDreamCityPerson> People;
 	uint32 Made = 0;
 	double Time = 0.0;
+
+	/** The active areas (SetActiveAreas), and the steps taken: whose turn it is out of them. */
+	TArray<FDreamCityActiveArea> Areas;
+	uint32 Steps = 0;
 
 	/** Where each slot's person stood at the step's start, the way they faced and their right; and the slots in each cell of
 	 *  the ground, LookAhead across, in slot order. */
@@ -654,6 +703,17 @@ private:
 	TBitArray<> Shut;
 	TMap<int32, double> ShutAt;
 
+	/**
+	 * Which piece of the walk graph each place is of (PlaceKey), whole and with what is shut; worked out only while something
+	 * is. Past what is shut, the spans of each edge within SeenPastBlockade of it along the walkways. And the pieces the viewers
+	 * stood in, whole and open, as the walkways round them were last gathered.
+	 */
+	TArray<int32> WholePieces;
+	TArray<int32> OpenPieces;
+	TMap<int32, FSpans> PastShut;
+	TArray<int32> ViewerWhole;
+	TArray<int32> ViewerOpen;
+
 	/** What stands in the way, and in which of the cells each stands. */
 	TArray<FDreamCityWalkBlock> Blocks;
 	TArray<FDreamCityPasser> Passers;
@@ -673,6 +733,8 @@ private:
 	/** The edges new people may come onto, their lengths, and where the viewers stood when they were found. */
 	TArray<int32> Candidates;
 	TArray<double> CandidateLengths;
+	/** Of each, the spans along it people come on (SpansOf); not written. */
+	TArray<FSpans> CandidateSpans;
 	FDreamCityDensity Density;
 	TArray<FVector> GatheredAt;
 	int32 Target = 0;
