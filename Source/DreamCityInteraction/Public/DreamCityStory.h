@@ -30,7 +30,7 @@ namespace DreamCity::Story
 
 	/**
 	 * Opens every door of City tagged gate on the lot of the anchor named Gate, the story's lock taken off it, or shuts it and
-	 * locks it, the story's (Interaction.md, Doors): the doors' own interface, Owner Story, nothing of its own. How many doors it
+	 * locks it, the story's (Interaction.md, Doors): each through the interaction's SetGateOpen, Owner Story. How many doors it
 	 * opened or shut, as they were or not.
 	 */
 	DREAMCITYINTERACTION_API int32 SetGateOpen(UDreamCityInteractionSubsystem& Interaction, const UDreamCityData& City, FName Gate, bool bOpen);
@@ -53,6 +53,11 @@ public:
 	 *  writes on. Whether there is one to draw so. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City|Story", meta = (WorldContext = "WorldContext"))
 	static bool ReskinStoryPiece(const UObject* WorldContext, FName Anchor, FName Tag, UStaticMesh* Mesh, const TArray<UMaterialInterface*>& Materials);
+
+	/** Keeps that piece as it is over rounds, or no longer (UDreamCityInteractionSubsystem::SetPieceKept): a kiosk broken that
+	 *  stays broken. Whether there is one to keep so. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Story", meta = (WorldContext = "WorldContext"))
+	static bool KeepStoryPiece(const UObject* WorldContext, FName Anchor, FName Tag, bool bKept);
 
 	/** Opens the gate of the anchor named Gate, or shuts and locks it (DreamCity::Story::SetGateOpen). How many doors it moved. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City|Story", meta = (WorldContext = "WorldContext"))

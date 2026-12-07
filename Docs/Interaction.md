@@ -227,10 +227,6 @@ with the box it stands in: what the navigation's obstacles are made of round wha
 of each cell drawn -- the navigation does (`Navigation.md`, What moves) -- hears of it as the interaction takes it in, with
 the box its pieces are drawn in, and as it goes (`OnCellDrawn`, `OnCellGone`).
 
-A game's story finds the pieces it changes by an anchor and a tag (City.md, Story pieces): `UDreamCityStoryLibrary`
-reskins one, owned by `Story`, and opens or shuts and locks a gate's doors through `SetDoorAccess` and `OpenDoor` (forced),
-the lock owned by `Story` too.
-
 A piece whose collision is merged into its lot's body (`Runtime.md`, A lot's collision) has the shapes that are its alone put
 off as it is hidden, changed or moved, and on again as it is put back -- said as whether its original is shown changes, and
 again as its cell is drawn again (`DreamCity::Drawn::SetPieceCollision`). A wall panel in a box made of several cannot be put
@@ -376,6 +372,10 @@ A gate a story opens and shuts is a door of a kit, its react `Knock = Fixed; Kic
 open: `SetGateOpen(City, Item, bOpen)` opens it -- the story's lock let go, opened as if forced -- or shuts it and locks it,
 `Owner` the story's (`"Story"` unsaid), so that nobody opens it, the navigation as a door locked, until the story opens it.
 The lock is let go as a new round begins, as every game's is: a story sets it each round.
+
+A game finds the pieces by the anchor and a tag a city's .dct and grammars give them (City.md, Story pieces):
+`UDreamCityStoryLibrary` finds the nearest, reskins it or keeps it, and opens or shuts every door tagged `gate` on an
+anchor's lot through `SetGateOpen`, `Owner` `Story`.
 
 ## Seen and counted
 

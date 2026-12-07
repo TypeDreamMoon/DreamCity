@@ -75,17 +75,7 @@ namespace DreamCity::Story
 			{
 				continue;
 			}
-			if (bOpen)
-			{
-				Interaction.SetDoorAccess(City, *Item, TOptional<EDreamCityDoorAccess>(), Owner);
-				Interaction.OpenDoor(City, *Item, FDreamCitySpotUser(), EDreamCityDoorSide::Outside, true);
-			}
-			else
-			{
-				Interaction.CloseDoor(City, *Item);
-				Interaction.SetDoorAccess(City, *Item, EDreamCityDoorAccess::Locked, Owner);
-			}
-			++Moved;
+			Moved += Interaction.SetGateOpen(City, *Item, bOpen, Owner) ? 1 : 0;
 		}
 		return Moved;
 	}
@@ -106,6 +96,15 @@ bool UDreamCityStoryLibrary::ReskinStoryPiece(const UObject* WorldContext, const
 	const UDreamCityData* City = DreamCityStoryPrivate::CityOf(World, Anchor);
 	const FDreamCityId Found = City ? DreamCity::Story::FindPiece(*City, Anchor, Tag) : FDreamCityId();
 	return Interaction && Found.IsValid() && Interaction->ReskinPiece(*City, Found, Mesh, Materials, DreamCity::Story::Owner);
+}
+
+bool UDreamCityStoryLibrary::KeepStoryPiece(const UObject* WorldContext, const FName Anchor, const FName Tag, const bool bKept)
+{
+	UWorld* World = DreamCityStoryPrivate::WorldOf(WorldContext);
+	UDreamCityInteractionSubsystem* Interaction = World ? World->GetSubsystem<UDreamCityInteractionSubsystem>() : nullptr;
+	const UDreamCityData* City = DreamCityStoryPrivate::CityOf(World, Anchor);
+	const FDreamCityId Found = City ? DreamCity::Story::FindPiece(*City, Anchor, Tag) : FDreamCityId();
+	return Interaction && Found.IsValid() && Interaction->SetPieceKept(*City, Found, bKept);
 }
 
 int32 UDreamCityStoryLibrary::SetGateOpen(const UObject* WorldContext, const FName Gate, const bool bOpen)

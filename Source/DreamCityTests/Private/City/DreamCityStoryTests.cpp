@@ -265,6 +265,12 @@ bool FDreamCityStoryGateOpenTest::RunTest(const FString& Parameters)
 	}
 	TestFalse(TEXT("a player cannot open it now"), Interaction->OpenDoor(*Data, Items[0], FDreamCitySpotUser(), EDreamCityDoorSide::Outside));
 	TestEqual(TEXT("an anchor that is no gate's moves nothing"), DreamCity::Story::SetGateOpen(*Interaction, *Data, TEXT("NO_SUCH"), true), 0);
+
+	// Found from a blueprint by the world's cities: the story's leaf kept over rounds, and let go.
+	TestTrue(TEXT("the library keeps the story's leaf"), UDreamCityStoryLibrary::KeepStoryPiece(&World.Get(), TEXT("EAST_GATE"), TEXT("story"), true)
+		&& Interaction->IsPieceKept(*Data, DreamCity::Story::FindPiece(*Data, TEXT("EAST_GATE"), TEXT("story"))));
+	TestTrue(TEXT("and lets it go"), UDreamCityStoryLibrary::KeepStoryPiece(&World.Get(), TEXT("EAST_GATE"), TEXT("story"), false)
+		&& !Interaction->IsPieceKept(*Data, DreamCity::Story::FindPiece(*Data, TEXT("EAST_GATE"), TEXT("story"))));
 	return true;
 }
 

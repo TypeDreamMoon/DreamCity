@@ -192,8 +192,9 @@ a gate to open. The bake keeps, for each lot an anchor is bound to, every piece 
 A game finds them by the anchor and a tag, the nearest where the anchor stands first: `DreamCity::Story::FindPieces(Data,
 Anchor, Tag)` or `FindPiece`, and from a blueprint `UDreamCityStoryLibrary::FindStoryPiece`. `ReskinStoryPiece` draws the
 nearest as another mesh or in other materials, owned by the story (`DreamCity::Story::Owner`) until it is restored or a
-round begins, as `ReskinPiece` does (Interaction.md); `SetGateOpen(Gate, bOpen)` opens every door tagged `gate` on the
-anchor's lot whatever its lock, the story's lock taken off it, or shuts and locks it, the story's
+round begins, as `ReskinPiece` does (Interaction.md); `KeepStoryPiece` keeps it as it is over rounds (`SetPieceKept`): a kiosk
+broken that stays broken; and `SetGateOpen(Gate, bOpen)` opens every door tagged `gate` on the anchor's lot whatever its
+lock, or shuts and locks it, each through the interaction's `SetGateOpen`, its lock the story's
 (`DreamCity.Story.AGatesAnchorIsItsGatehouseAndItsTaggedPiecesAreKept`,
 `DreamCity.Story.AStoryOpensAGateWhateverItsLockAndShutsAndLocksIt`).
 
