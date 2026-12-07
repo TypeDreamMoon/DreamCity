@@ -6,9 +6,12 @@
 #include "Containers/Ticker.h"
 #include "DreamCityActor.h"
 #include "DreamCityAddresses.h"
+#include "DreamCityAgents.h"
 #include "DreamCityData.h"
 #include "DreamCityLog.h"
+#include "DreamCityRegionState.h"
 #include "DreamCityWhereIndex.h"
+#include "DreamCityZonesSubsystem.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -18,6 +21,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "NavigationPath.h"
 #include "NavigationSystem.h"
 
 FString FDreamCityPlaceInfo::ToString() const
@@ -166,6 +170,258 @@ TArray<FDreamCityAnchor> UDreamCityQuerySubsystem::AnchorsTagged(const FName Tag
 					Out.Add(Anchor);
 				}
 			}
+		}
+	}
+	return Out;
+}
+
+TArray<const UDreamCityData*> UDreamCityQuerySubsystem::Cities() const
+{
+	TArray<const UDreamCityData*> Out;
+	UWorld* World = GetWorld();
+	for (TActorIterator<ADreamCityActor> It(World); World && It; ++It)
+	{
+		if (const UDreamCityData* City = It->City)
+		{
+			Out.AddUnique(City);
+		}
+	}
+	return Out;
+}
+
+const UDreamCityData* UDreamCityQuerySubsystem::CityAt(const FVector& Location)
+{
+	const TArray<const UDreamCityData*> All = Cities();
+	for (const UDreamCityData* City : All)
+	{
+		const FDreamCityWhereIndex& Index = IndexOf(*City);
+		if (Index.BlockAt(FVector2D(Location)) != INDEX_NONE || Index.LotAt(Location) != INDEX_NONE)
+		{
+			return City;
+		}
+	}
+	return All.IsEmpty() ? nullptr : All[0];
+}
+
+bool UDreamCityQuerySubsystem::IsRegionOpenNow(const FName Region) const
+{
+	const UWorld* World = GetWorld();
+	const IDreamCityRegionState* State = World ? DreamCity::Regions::StateOf(*World) : nullptr;
+	return !State || State->IsRegionOpen(Region);
+}
+
+const TBitArray<>& UDreamCityQuerySubsystem::ShutNow(const UDreamCityData& City)
+{
+	FShutCache& Cache = ShutCaches.FindOrAdd(&City);
+	const UDreamCityZonesSubsystem* Zones = UDreamCityZonesSubsystem::Get(this);
+	const uint32 Version = Zones ? Zones->GetRegionsVersion() : 0;
+	if (Cache.Revision != City.Revision || Cache.Version != Version)
+	{
+		Cache.Revision = City.Revision;
+		Cache.Version = Version;
+		Cache.Shut.Reset();
+		const FDreamCityAgentGraphs Graphs = DreamCity::Agents::GraphsOf(City);
+		if (Zones && Graphs.Walks)
+		{
+			Cache.Shut = DreamCity::Ways::ShutBy(City, *Graphs.Walks, [Zones](const FDreamCityBlockade& Blockade) { return Zones->IsClosed(Blockade); });
+		}
+	}
+	return Cache.Shut;
+}
+
+double UDreamCityQuerySubsystem::WalkDistance(const FVector& From, const FVector& To, const bool bHonourBlockades)
+{
+	const UDreamCityData* City = CityAt(From);
+	const FDreamCityAgentGraphs Graphs = City ? DreamCity::Agents::GraphsOf(*City) : FDreamCityAgentGraphs();
+	if (!Graphs.Walks)
+	{
+		return -1.0;
+	}
+	const FDreamCityWalkField Field(*Graphs.Walks, From, bHonourBlockades ? &ShutNow(*City) : nullptr);
+	return Field.DistanceTo(To);
+}
+
+double UDreamCityQuerySubsystem::AnchorWalkDistance(const FName From, const FName To, const bool bHonourBlockades)
+{
+	const FDreamCityAnchor* A = FindAnchor(From);
+	const FDreamCityAnchor* B = FindAnchor(To);
+	return A && B ? WalkDistance(A->World.GetLocation(), B->World.GetLocation(), bHonourBlockades) : -1.0;
+}
+
+double UDreamCityQuerySubsystem::NavPathLength(const FVector& From, const FVector& To) const
+{
+	UWorld* World = GetWorld();
+	UNavigationSystemV1* Navigation = World ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) : nullptr;
+	if (!Navigation)
+	{
+		return -1.0;
+	}
+	const UNavigationPath* Path = Navigation->FindPathToLocationSynchronously(World, From, To);
+	return Path && Path->IsValid() && !Path->IsPartial() ? Path->GetPathLength() : -1.0;
+}
+
+TArray<FDreamCityStationInfo> UDreamCityQuerySubsystem::Stations() const
+{
+	TArray<FDreamCityStationInfo> Out;
+	UDreamCityQuerySubsystem* Self = const_cast<UDreamCityQuerySubsystem*>(this);
+	for (const UDreamCityData* City : Cities())
+	{
+		for (const FDreamCityStation& Station : City->Transit.Stations)
+		{
+			FDreamCityStationInfo& Info = Out.AddDefaulted_GetRef();
+			Info.StationId = Station.Id;
+			Info.Id = Station.Id.ToString();
+			Info.Name = Station.Name;
+			Info.Title = Station.Title;
+			Info.Data = City;
+			if (City->Transit.Lines.IsValidIndex(Station.Line))
+			{
+				const FDreamCityRail& Line = City->Transit.Lines[Station.Line];
+				Info.Line = Line.Name;
+				FVector Direction = FVector::ForwardVector;
+				Info.Location = DreamCity::Transit::PointAt(Line, Station.Along, &Direction);
+				Info.Along = FVector(FVector2D(Direction).GetSafeNormal(), 0.0);
+			}
+			for (const FDreamCityId& Lot : Station.HallLots)
+			{
+				Info.HallLots.Add(Lot.ToString());
+			}
+			for (const FDreamCityStationExit& Exit : Station.Exits)
+			{
+				FDreamCityStationExitInfo& Way = Info.Exits.AddDefaulted_GetRef();
+				Way.Kind = Exit.Kind == EDreamCityStationExitKind::Escalator ? FName(TEXT("Escalator")) : Exit.Kind == EDreamCityStationExitKind::Lift ? FName(TEXT("Lift")) : FName(TEXT("Stair"));
+				Way.Ground = Exit.Ground;
+				Way.Top = Exit.Top;
+				Way.Facing = Exit.Facing;
+				Way.Width = Exit.Width;
+			}
+			for (const FDreamCityStationGate& Gate : Station.Gates)
+			{
+				FDreamCityStationGateInfo& Through = Info.Gates.AddDefaulted_GetRef();
+				Through.Location = Gate.Location;
+				Through.Facing = Gate.Facing;
+				Through.Width = Gate.Width;
+				Through.Lot = Gate.Lot.ToString();
+			}
+			const FVector Where = !Station.Exits.IsEmpty() ? Station.Exits[0].Ground : !Station.Gates.IsEmpty() ? Station.Gates[0].Location : Info.Location;
+			Info.Region = Self->WhereIs(*City, Where).Region;
+		}
+	}
+	return Out;
+}
+
+bool UDreamCityQuerySubsystem::NearestStation(const FVector& From, FDreamCityStationInfo& OutStation, double& OutDistance, int32& OutExit)
+{
+	OutDistance = -1.0;
+	OutExit = INDEX_NONE;
+	const UDreamCityData* City = CityAt(From);
+	const FDreamCityAgentGraphs Graphs = City ? DreamCity::Agents::GraphsOf(*City) : FDreamCityAgentGraphs();
+	if (!Graphs.Walks)
+	{
+		return false;
+	}
+	const FDreamCityWalkField Field(*Graphs.Walks, From, &ShutNow(*City));
+	bool bFound = false;
+	for (const FDreamCityStationInfo& Station : Stations())
+	{
+		if (Station.Data.Get() != City)
+		{
+			continue;
+		}
+		const auto Consider = [&](const FVector& At, const int32 Exit)
+		{
+			const double Distance = Field.DistanceTo(At);
+			if (Distance >= 0.0 && (!bFound || Distance < OutDistance))
+			{
+				bFound = true;
+				OutDistance = Distance;
+				OutExit = Exit;
+				OutStation = Station;
+			}
+		};
+		if (!Station.Exits.IsEmpty())
+		{
+			for (int32 Exit = 0; Exit < Station.Exits.Num(); ++Exit)
+			{
+				Consider(Station.Exits[Exit].Ground, Exit);
+			}
+		}
+		else
+		{
+			for (const FDreamCityStationGateInfo& Gate : Station.Gates)
+			{
+				Consider(Gate.Location, INDEX_NONE);
+			}
+		}
+	}
+	return bFound;
+}
+
+TArray<FDreamCityMarkedPoint> UDreamCityQuerySubsystem::PointsTagged(const FName Tag, const FVector& Center, const double Radius, const bool bOpenOnly)
+{
+	TArray<FDreamCityMarkedPoint> Out;
+	for (const UDreamCityData* City : Cities())
+	{
+		const FDreamCityWhereIndex& Index = IndexOf(*City);
+		for (const FDreamCityPoint& Point : City->Points)
+		{
+			if (!Point.HasTag(Tag) || (Radius >= 0.0 && FVector::DistSquared(Point.Location, Center) > FMath::Square(Radius)))
+			{
+				continue;
+			}
+			const int32 Block = Index.BlockAt(FVector2D(Point.Location));
+			const FName Region = Block != INDEX_NONE ? City->Blocks[Block].Region : NAME_None;
+			if (bOpenOnly && !IsRegionOpenNow(Region))
+			{
+				continue;
+			}
+			FDreamCityMarkedPoint& Marked = Out.AddDefaulted_GetRef();
+			Marked.PointId = Point.Id;
+			Marked.Location = Point.Location;
+			Marked.Forward = Point.Forward;
+			Marked.Size = Point.Size;
+			Marked.Tags = Point.Tags;
+			Marked.Region = Region;
+			Marked.Lot = Point.Lot.IsValid() ? Point.Lot.ToString() : FString();
+			Marked.Road = Point.Road.IsValid() ? Point.Road.ToString() : FString();
+		}
+	}
+	return Out;
+}
+
+const TArray<FDreamCitySweepPoint>& UDreamCityQuerySubsystem::SweepPointsOf(const UDreamCityData& City)
+{
+	FSweepCache& Cache = SweepCaches.FindOrAdd(&City);
+	if (Cache.Revision != City.Revision)
+	{
+		Cache.Revision = City.Revision;
+		const FDreamCityAgentGraphs Graphs = DreamCity::Agents::GraphsOf(City);
+		Cache.Points = Graphs.Walks ? DreamCity::Ways::SweepPointsOf(City, *Graphs.Walks) : TArray<FDreamCitySweepPoint>();
+	}
+	return Cache.Points;
+}
+
+TArray<FDreamCitySweepPoint> UDreamCityQuerySubsystem::SweepPoints(const FVector& Center, const double Inner, const double Outer, const FDreamCitySweepFilter& Filter)
+{
+	TArray<FDreamCitySweepPoint> Out;
+	const double InnerSquared = FMath::Square(FMath::Max(0.0, Inner));
+	const double OuterSquared = FMath::Square(FMath::Max(0.0, Outer));
+	const double StageSquared = FMath::Square(static_cast<double>(Filter.StageRadius));
+	for (const UDreamCityData* City : Cities())
+	{
+		for (const FDreamCitySweepPoint& Point : SweepPointsOf(*City))
+		{
+			const double Squared = FVector::DistSquared2D(Point.Location, Center);
+			if (Squared < InnerSquared || Squared > OuterSquared || (Filter.bLargeOnly && !Point.bLarge) || (Filter.bMainRoadOnly && !Point.bMainRoad)
+				|| (Filter.bOpenOnly && !IsRegionOpenNow(Point.Region)))
+			{
+				continue;
+			}
+			if (Filter.StageRadius > 0.0f && Filter.Stages.ContainsByPredicate([&Point, StageSquared](const FVector& Stage) { return FVector::DistSquared2D(Stage, Point.Location) < StageSquared; }))
+			{
+				continue;
+			}
+			Out.Add(Point);
 		}
 	}
 	return Out;
