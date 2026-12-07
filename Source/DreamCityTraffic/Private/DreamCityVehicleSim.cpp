@@ -1282,7 +1282,8 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 							}
 						}
 					}
-					bStop = Room < Length + Settings.MinGap;
+					// A way out shorter than it needs with its gap is taken whole: else, empty, it never had room on it.
+					bStop = Room < FMath::Min(Length + Settings.MinGap, Graph->GetTrack(Onto[0]).Length);
 				}
 			}
 			// Pulling over no further on than the line, it stops at its place: to stop for the line as well would hold it short

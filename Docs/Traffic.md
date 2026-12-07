@@ -160,7 +160,9 @@ in a game. Each step:
   whether a crowd walks them or not), each as wide as its crossing and half a metre beyond either edge. A vehicle whose way
   ahead stands, or will -- slower than 5 m/s, where what is ahead of it will have stopped braking from its speed -- too near
   past one for it to get over waits a metre short of it; and it goes into a
-  junction only with room for it beyond the one where its way out begins, unless nobody is on the way out.
+  junction only with room for it beyond the one where its way out begins, unless nobody is on the way out. Room is its
+  length and `MinGap`, or the whole way out where that is shorter -- a long van onto a short lane between two junctions
+  near each other goes on along it when it is empty.
 - **The way on.** A vehicle coming onto a lane chooses the movement it will take at its end: straight on four times as
   often as a turn, back the way it came only at a dead end, and a lane that leads nowhere hardly ever.
 - **Bus lanes.** A lane for buses alone (`BusLane`, `City.md`) is driven by a bus alone: no car moves over into one, comes

@@ -796,6 +796,58 @@ bool FDreamCityGiveWayHeldTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityShortWayOutTest, "DreamCity.Traffic.JunctionControl.OneGoesOntoAnEmptyWayOutShorterThanItNeedsWithItsGap",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityShortWayOutTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityCompiledCity City = Compile(*this, CrossTown(false));
+	const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+	const int32 Cross = TeeOf(Layout);
+	if (!TestTrue(TEXT("the cross"), Cross != INDEX_NONE))
+	{
+		return false;
+	}
+	const FDreamCityLaneGraph Plain(Layout.Traffic);
+	int32 Way = INDEX_NONE;
+	for (const int32 Each : WaysThrough(Plain, Cross))
+	{
+		Way = Way == INDEX_NONE && !Plain.GetTrack(Plain.NextOf(Each)[0]).bLeaves ? Each : Way;
+	}
+	if (!TestTrue(TEXT("a way through"), Way != INDEX_NONE))
+	{
+		return false;
+	}
+	// Its gap kept behind what is ahead as long as the whole way out: as a long van's body and gap on a short lane between two
+	// junctions near each other. The way out empty, it goes on onto it, not waiting at its line for room it never has.
+	const int32 Out = Plain.NextOf(Way)[0];
+	FDreamCityTrafficSettings Settings;
+	Settings.Density = 0.0;
+	Settings.MaxVehicles = 0;
+	Settings.MinGap = Plain.GetTrack(Out).Length;
+	FDreamCityVehicleSim Sim(MakeShared<const FDreamCityLaneGraph>(Layout.Traffic), {}, {}, Settings, 9, TArray<bool>(), RulesOf(Layout, City.Definition));
+	const FDreamCityLaneGraph& Graph = Sim.GetGraph();
+	FDreamCityViewer Viewer;
+	Viewer.Location = FVector(0.0, 0.0, 5000.0);
+	Viewer.Forward = -FVector::UpVector;
+	Viewer.HalfFieldOfView = FMath::DegreesToRadians(60.0);
+	const int32 In = Graph.PreviousOf(Way)[0];
+	const FDreamCityTrack& Lane = Graph.GetTrack(In);
+	const double Front = (Lane.StopAt >= 0.0 ? Lane.StopAt : Lane.Length) - 300.0;
+	const FDreamCityAgentHandle Handle = Sim.Add(In, Front, 0.0);
+	Sim.SetWay(Handle, { In, Way, Out }, Front);
+	double Onto = -1.0;
+	for (int32 Round = 0; Round < 30 * 30 && Onto < 0.0; ++Round)
+	{
+		Sim.Step(1.0 / 30.0, { Viewer });
+		const FDreamCityVehicle* Its = Sim.GetVehicles().Find(Handle);
+		Onto = Its && Its->Place.Track == Out ? Sim.GetTime() : Onto;
+	}
+	AddInfo(FString::Printf(TEXT("way out %.0f cm, gap %.0f cm: onto it at %.1f s"), Graph.GetTrack(Out).Length, Settings.MinGap, Onto));
+	TestTrue(FString::Printf(TEXT("onto the empty way out: %.1f s"), Onto), Onto >= 0.0 && Onto < 15.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGiveWayRoadTest, "DreamCity.Traffic.JunctionControl.ARoadOnItsWayHasItOverOneGivingWayHoweverItTurns",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
