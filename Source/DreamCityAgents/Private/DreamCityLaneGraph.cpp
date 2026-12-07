@@ -758,31 +758,24 @@ TArray<int32> FDreamCityWalkGraph::EdgesNear(const FVector& Center, const double
 	return Index.Near(Center, Radius);
 }
 
-TArray<FDreamCityShutEdge> FDreamCityWalkGraph::EdgesAcross(const FVector& Location, const FVector& Across, const double Width, const double MinZ,
-	const double MaxZ) const
+namespace DreamCityLaneGraphPrivate
 {
-	const FVector2D Outward = FVector2D(Across).GetSafeNormal();
-	const FVector2D Along = Outward.IsNearlyZero() ? FVector2D(0.0, 1.0) : FVector2D(-Outward.Y, Outward.X);
-	const FVector2D A = FVector2D(Location) - Along * (Width * 0.5);
-	const FVector2D B = FVector2D(Location) + Along * (Width * 0.5);
-	TSet<int32> Candidates;
-	Candidates.Append(EdgesNear(Location, Width * 0.5 + 100.0));
-	for (const FDreamCityJaywalk& Jaywalk : Jaywalks)
+	/** The ends of a line across the ways, Width wide through Location, square to Across. */
+	void LineAcross(const FVector& Location, const FVector& Across, const double Width, FVector2D& OutA, FVector2D& OutB)
 	{
-		Candidates.Add(Jaywalk.Edge);
+		const FVector2D Outward = FVector2D(Across).GetSafeNormal();
+		const FVector2D Along = Outward.IsNearlyZero() ? FVector2D(0.0, 1.0) : FVector2D(-Outward.Y, Outward.X);
+		OutA = FVector2D(Location) - Along * (Width * 0.5);
+		OutB = FVector2D(Location) + Along * (Width * 0.5);
 	}
-	TArray<FDreamCityShutEdge> Out;
-	for (const int32 Edge : Candidates)
+
+	/** How far along a polyline it first crosses the line from A to B, between MinZ and MaxZ; under 0 where it does not. */
+	double FirstAcross(const TArray<FVector>& Points, const TArray<double>& Distances, const FVector2D& A, const FVector2D& B, const double MinZ, const double MaxZ)
 	{
-		if (!Edges.IsValidIndex(Edge) || Edges[Edge].Kind == EDreamCityWalkwayKind::Lift)
+		for (int32 Point = 0; Point + 1 < Points.Num(); ++Point)
 		{
-			continue;
-		}
-		const FDreamCityWalkEdge& Of = Edges[Edge];
-		for (int32 Point = 0; Point + 1 < Of.Points.Num(); ++Point)
-		{
-			const FVector& P = Of.Points[Point];
-			const FVector& Q = Of.Points[Point + 1];
+			const FVector& P = Points[Point];
+			const FVector& Q = Points[Point + 1];
 			if (FMath::Max(P.Z, Q.Z) < MinZ || FMath::Min(P.Z, Q.Z) > MaxZ)
 			{
 				continue;
@@ -802,10 +795,56 @@ TArray<FDreamCityShutEdge> FDreamCityWalkGraph::EdgesAcross(const FVector& Locat
 			{
 				continue;
 			}
-			const double From = Of.Distances.IsValidIndex(Point) ? Of.Distances[Point] : 0.0;
-			const double To = Of.Distances.IsValidIndex(Point + 1) ? Of.Distances[Point + 1] : From;
-			Out.Add({ Edge, From + (To - From) * T });
-			break;
+			const double From = Distances.IsValidIndex(Point) ? Distances[Point] : 0.0;
+			const double To = Distances.IsValidIndex(Point + 1) ? Distances[Point + 1] : From;
+			return From + (To - From) * T;
+		}
+		return -1.0;
+	}
+}
+
+TArray<int32> FDreamCityLaneGraph::TracksAcross(const FVector& Location, const FVector& Across, const double Width, const double MinZ, const double MaxZ) const
+{
+	using namespace DreamCityLaneGraphPrivate;
+	FVector2D A;
+	FVector2D B;
+	LineAcross(Location, Across, Width, A, B);
+	TArray<int32> Out;
+	for (const int32 Track : TracksNear(Location, Width * 0.5 + 100.0))
+	{
+		if (Tracks.IsValidIndex(Track) && FirstAcross(Tracks[Track].Points, Tracks[Track].Distances, A, B, MinZ, MaxZ) >= 0.0)
+		{
+			Out.Add(Track);
+		}
+	}
+	Out.Sort();
+	return Out;
+}
+
+TArray<FDreamCityShutEdge> FDreamCityWalkGraph::EdgesAcross(const FVector& Location, const FVector& Across, const double Width, const double MinZ,
+	const double MaxZ) const
+{
+	using namespace DreamCityLaneGraphPrivate;
+	FVector2D A;
+	FVector2D B;
+	LineAcross(Location, Across, Width, A, B);
+	TSet<int32> Candidates;
+	Candidates.Append(EdgesNear(Location, Width * 0.5 + 100.0));
+	for (const FDreamCityJaywalk& Jaywalk : Jaywalks)
+	{
+		Candidates.Add(Jaywalk.Edge);
+	}
+	TArray<FDreamCityShutEdge> Out;
+	for (const int32 Edge : Candidates)
+	{
+		if (!Edges.IsValidIndex(Edge) || Edges[Edge].Kind == EDreamCityWalkwayKind::Lift)
+		{
+			continue;
+		}
+		const FDreamCityWalkEdge& Of = Edges[Edge];
+		if (const double At = FirstAcross(Of.Points, Of.Distances, A, B, MinZ, MaxZ); At >= 0.0)
+		{
+			Out.Add({ Edge, At });
 		}
 	}
 	Out.Sort([](const FDreamCityShutEdge& X, const FDreamCityShutEdge& Y) { return X.Edge < Y.Edge; });
