@@ -818,6 +818,8 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 	}
 	Added.RemoveAll([](const FAdded& Mover) { return !Mover.Actor.IsValid(); });
 
+	// Out of the world's active areas, its people walk once in a few steps (Agents.md, Active areas).
+	Sim->SetActiveAreas(Agents ? Agents->GetActiveAreas() : TArray<FDreamCityActiveArea>());
 	// On the city's clock: as it runs faster or slower than the world, or stands.
 	const double CityDelta = Agents ? Agents->CityDelta(DeltaTime) : DeltaTime;
 	for (int32 Steps = Clock.Advance(CityDelta); Steps > 0; --Steps)

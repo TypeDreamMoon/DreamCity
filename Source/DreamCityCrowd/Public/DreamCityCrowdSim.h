@@ -224,6 +224,9 @@ struct FDreamCityPerson
 	/** Which person this is, counted from the first the crowd made. */
 	uint32 Number = 0;
 
+	/** How many steps they walk once in, where they stand (FDreamCityActiveArea): 1 in an active area or with none set. */
+	int32 Every = 1;
+
 	/** Their place is told from outside, where they are an actor knocked down or running from a car: the crowd moves them no
 	 *  further, nor takes them away. */
 	bool bExternal = false;
@@ -339,6 +342,17 @@ public:
 	/** Where none comes, by walk edge, from the next look on (a game's areas and fade-outs: Life.md, Profiles): those about
 	 *  stay. */
 	void SetNoneCome(TBitArray<> InNoneCome);
+
+	/** Where people walk every step (Agents.md, Active areas): out of all of them, each walking once every OutsideEvery steps,
+	 *  by turns by their number, as far as those steps take them; none, everyone every step. Told from outside, like the
+	 *  density: not written with the crowd. */
+	void SetActiveAreas(TArray<FDreamCityActiveArea> InAreas);
+
+	/** How many steps the crowd has taken. */
+	uint32 GetSteps() const
+	{
+		return Steps;
+	}
 
 	/** Over 0, everyone's own pace given up for this, cm/s; 0, each their own again. */
 	void SetSyncedPace(double Pace);
@@ -615,6 +629,8 @@ private:
 		double Pace = 0.0;
 		double Here = 0.0;
 		double Want = 0.0;
+		/** The steps it covers (FDreamCityPerson::Every). */
+		int32 Every = 1;
 	};
 
 	/** Every person's move worked out from where everyone stands, each reading only that: on the task graph. */
@@ -659,6 +675,10 @@ private:
 	TDreamCityAgentPool<FDreamCityPerson> People;
 	uint32 Made = 0;
 	double Time = 0.0;
+
+	/** The active areas (SetActiveAreas), and the steps taken: whose turn it is out of them. */
+	TArray<FDreamCityActiveArea> Areas;
+	uint32 Steps = 0;
 
 	/** Where each slot's person stood at the step's start, the way they faced and their right; and the slots in each cell of
 	 *  the ground, LookAhead across, in slot order. */

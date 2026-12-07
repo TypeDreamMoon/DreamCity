@@ -353,6 +353,20 @@ void FDreamCityCrowdSim::SetNoneCome(TBitArray<> InNoneCome)
 	GatheredAt.Reset();
 }
 
+void FDreamCityCrowdSim::SetActiveAreas(TArray<FDreamCityActiveArea> InAreas)
+{
+	if (DreamCity::Agents::SameAreas(InAreas, Areas))
+	{
+		return;
+	}
+	Settle();
+	Areas = MoveTemp(InAreas);
+	if (Areas.IsEmpty())
+	{
+		People.ForEach([](const int32, FDreamCityPerson& Person) { Person.Every = 1; });
+	}
+}
+
 void FDreamCityCrowdSim::SetSyncedPace(const double Pace)
 {
 	Settle();
@@ -1383,6 +1397,14 @@ void FDreamCityCrowdSim::PeopleAbout(const FVector& Center, const double Radius,
 
 void FDreamCityCrowdSim::Locate()
 {
+	// How many steps each walking walks once in, where they stand now.
+	if (!Areas.IsEmpty())
+	{
+		People.ForEach([this](const int32, FDreamCityPerson& Person)
+		{
+			Person.Every = Person.bExternal || Person.AtSpot.Stage != EDreamCityAtSpot::None ? 1 : DreamCity::Agents::StepEveryAt(Areas, LocationOf(Person.Place));
+		});
+	}
 	Spots.SetNum(People.Slots());
 	Cells.Reset();
 	TArray<int32> Slots;
@@ -1877,9 +1899,10 @@ void FDreamCityCrowdSim::WorkOutMoves()
 {
 	TArray<int32> Slots;
 	Slots.Reserve(People.Num());
-	People.ForEach([&Slots](const int32 Slot, const FDreamCityPerson& Person)
+	// Out of the active areas, only those whose turn it is.
+	People.ForEach([this, &Slots](const int32 Slot, const FDreamCityPerson& Person)
 	{
-		if (!Person.bExternal && Person.AtSpot.Stage == EDreamCityAtSpot::None)
+		if (!Person.bExternal && Person.AtSpot.Stage == EDreamCityAtSpot::None && DreamCity::Agents::StepsOn(Steps, Person.Number, Person.Every))
 		{
 			Slots.Add(Slot);
 		}
@@ -1890,6 +1913,7 @@ void FDreamCityCrowdSim::WorkOutMoves()
 	ParallelFor(Slots.Num(), [this, &Slots](const int32 Index)
 	{
 		Moves[Index].Slot = Slots[Index];
+		Moves[Index].Every = People[Slots[Index]].Every;
 		WorkOutMove(Moves[Index]);
 	}, Slots.Num() < 64 ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None);
 }
@@ -1915,11 +1939,12 @@ void FDreamCityCrowdSim::FinishMoves(const double DeltaSeconds, const FDreamCity
 			}
 		}
 		const double Top = FMath::Clamp(Move.Cap, 0.0, Move.Pace);
-		Move.Speed = Person.Speed < Top ? FMath::Min(Person.Speed + Settings.Acceleration * DeltaSeconds, Top)
-			: FMath::Max(Person.Speed - Settings.Deceleration * DeltaSeconds, Top);
+		const double Over = DeltaSeconds * Move.Every;
+		Move.Speed = Person.Speed < Top ? FMath::Min(Person.Speed + Settings.Acceleration * Over, Top)
+			: FMath::Max(Person.Speed - Settings.Deceleration * Over, Top);
 		// Slowed for whoever is ahead at once, not as they can: walkers stop in a step.
 		Move.Speed = FMath::Min(Move.Speed, Top);
-		Move.Side = Move.Here + FMath::Clamp(Move.Want - Move.Here, -Settings.SideSpeed * DeltaSeconds, Settings.SideSpeed * DeltaSeconds);
+		Move.Side = Move.Here + FMath::Clamp(Move.Want - Move.Here, -Settings.SideSpeed * Over, Settings.SideSpeed * Over);
 	}
 }
 
@@ -2168,6 +2193,17 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 	{
 		StepSpots[Move.Slot] = Spots[Move.Slot].Location;
 	}
+	// Those out of the active areas whose turn it is not: where they stand, for the others to keep out of.
+	if (!Areas.IsEmpty())
+	{
+		People.ForEach([this](const int32 Slot, const FDreamCityPerson& Person)
+		{
+			if (!Person.bExternal && Person.AtSpot.Stage == EDreamCityAtSpot::None && !DreamCity::Agents::StepsOn(Steps, Person.Number, Person.Every))
+			{
+				StepSpots[Slot] = Spots[Slot].Location;
+			}
+		});
+	}
 
 	for (const FMove& Move : Moves)
 	{
@@ -2182,14 +2218,16 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 			Person.Jaywalk = INDEX_NONE;
 			Person.bCleared = false;
 		}
-		// As far as they want, and where across, as far as it fits: never into anyone.
+		// As far as they want, and where across, as far as it fits: never into anyone. Out of the active areas, as far as the
+		// steps since they last walked take them.
+		const double Over = DeltaSeconds * Move.Every;
 		double Side = Move.Side;
-		double Travel = Move.bBack ? -PaceOf(Person) * BackShare * DeltaSeconds : Move.Speed * DeltaSeconds;
+		double Travel = Move.bBack ? -PaceOf(Person) * BackShare * Over : Move.Speed * Over;
 		TOptional<double> LandSide;
 		const double Wanted = Travel;
 		FitMove(Person, Move.Slot, Side, Travel, LandSide);
-		Person.Speed = Move.bBack ? 0.0 : Travel < Wanted ? Travel / DeltaSeconds : Move.Speed;
-		Person.Standing = Person.Speed < StandingSpeed ? Person.Standing + DeltaSeconds : 0.0;
+		Person.Speed = Move.bBack ? 0.0 : Travel < Wanted ? Travel / Over : Move.Speed;
+		Person.Standing = Person.Speed < StandingSpeed ? Person.Standing + Over : 0.0;
 		Place.Side = Side * Way;
 		// Carried on an escalator, they take no steps; stepping back, back along their walkway, never off it.
 		Person.Walked += IsRiding(Person) ? 0.0 : FMath::Max(Travel, 0.0);
@@ -2263,6 +2301,7 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 	}
 	StepAtSpots(DeltaSeconds);
 	Time += DeltaSeconds;
+	++Steps;
 
 	Despawn(Viewers);
 	// Dealt again: many a step where none sees, until the walkways are full -- or have taken all they will for a while.
@@ -2648,13 +2687,15 @@ FTransform FDreamCityCrowdSim::TransformOf(const int32 Slot, const double Alpha)
 		const FVector Towards = Over.Start == Node ? Over.Points[1] - Over.Points[0] : Over.Points[Over.Points.Num() - 2] - Over.Points.Last();
 		Now.SetRotation(FRotationMatrix::MakeFromX(Towards.GetSafeNormal2D(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector)).ToQuat());
 	}
-	if (Alpha >= 1.0 || !Edges.IsValidIndex(Person.Previous.Edge))
+	// Walking once in a few steps, drawn between over all of them.
+	const double Drawn = DreamCity::Agents::AlphaOf(Steps, Person.Number, Person.Every, Alpha);
+	if (Drawn >= 1.0 || !Edges.IsValidIndex(Person.Previous.Edge))
 	{
 		return Now;
 	}
 	const FTransform Then = Stand(Person.Previous);
 	FTransform Between;
-	Between.Blend(Then, Now, float(FMath::Clamp(Alpha, 0.0, 1.0)));
+	Between.Blend(Then, Now, float(FMath::Clamp(Drawn, 0.0, 1.0)));
 	return Between;
 }
 
