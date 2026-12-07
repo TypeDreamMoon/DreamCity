@@ -1855,6 +1855,40 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 								Next, int32(Light), Vehicle->bStoppedAtLine, Vehicle->WaitingSince >= 0.0 ? Sim->GetTime() - Vehicle->WaitingSince : -1.0, int32(Vehicle->Yield),
 								Ahead ? *FString::Printf(TEXT("#%u %.0f cm on, %.0f km/h, stage %d, standing %.0f s, way %d"), Ahead->Number, Gap, Ahead->Speed * 0.036,
 									int32(Ahead->PullStage), Ahead->Standing, Ahead->HasWay()) : TEXT("none"));
+							// Queued: the one ahead of each ahead, up to the head of the queue -- what that one waits on.
+							if (Ahead && Vehicle->WaitingSince < 0.0 && Moved % 30 == 0)
+							{
+								const auto AheadOf = [Sim, &Graph](const FDreamCityVehicle& Of)
+								{
+									const FDreamCityVehicle* NearestAhead = nullptr;
+									double NearestGap = TNumericLimits<double>::Max();
+									const double OfEnd = Graph.GetTrack(Of.Place.Track).Length - Of.Place.Distance;
+									Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Other)
+									{
+										const double OtherBack = Other.Place.Distance - Sim->GetKinds()[Other.Kind].Length;
+										const double Apart = Other.Place.Track == Of.Place.Track && Other.Place.Distance > Of.Place.Distance ? OtherBack - Of.Place.Distance
+											: Other.Place.Track == Of.NextMovement && Of.NextMovement != INDEX_NONE ? OfEnd + OtherBack : TNumericLimits<double>::Max();
+										if (&Other != &Of && Apart < NearestGap)
+										{
+											NearestGap = Apart;
+											NearestAhead = &Other;
+										}
+									});
+									return NearestGap < 1500.0 ? NearestAhead : nullptr;
+								};
+								FString Queue;
+								const FDreamCityVehicle* Link = Ahead;
+								for (int32 Hop = 0; Link && Hop < 20; ++Hop)
+								{
+									const FDreamCityTrack& LinkOn = Graph.GetTrack(Link->Place.Track);
+									Queue += FString::Printf(TEXT(" [#%u %s %d %.0f/%.0f line %.0f next %d light %d %.0f km/h stage %d standing %.0f waiting %.0f]"), Link->Number,
+										LinkOn.IsLane() ? TEXT("lane") : TEXT("mv"), Link->Place.Track, Link->Place.Distance, LinkOn.Length, LinkOn.StopAt, Link->NextMovement,
+										Link->NextMovement != INDEX_NONE ? int32(Sim->SignalOf(Link->NextMovement)) : -1, Link->Speed * 0.036, int32(Link->PullStage),
+										Link->Standing, Link->WaitingSince >= 0.0 ? Sim->GetTime() - Link->WaitingSince : -1.0);
+									Link = AheadOf(*Link);
+								}
+								UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d vehicle #%d queue:%s"), *Shots[Current].Name, Moved, Number, *Queue);
+							}
 							// Waiting at its line: everything within 40 m -- where it is, where it goes, how it stands -- and the ways out.
 							if (Vehicle->WaitingSince >= 0.0 && Moved % 30 == 0)
 							{
