@@ -129,6 +129,17 @@ be drawn.
 loop of its middle, and writes `Saved/DreamCityPerf/Xindu.md`. On 2026-10-18, the components as they come -- some 160 vehicles
 and 250 people -- cost 0.3 ms a frame, 2.5 at worst; busy -- 550 vehicles, 900 people -- 1.1 ms, 3.4 at worst, drawn as instances.
 
+## Active areas
+
+Where a game sweeps (its regions as it closes them in), what is further out can step less: each source -- a sweep, a camera
+-- sets the area its agents step every step in, in place of what it set before (`UDreamCityAgentsSubsystem::SetActiveArea(
+Source, Center, Radius, OutsideEvery)`, `ClearActiveArea`); an area whose source is gone goes with it. Out of every area set,
+people and vehicles each step once every `OutsideEvery` steps (4 by default), by turns by their numbers, never all on the
+same step, as far as that many steps take them, and drawn going between over all of them: as far a second as ever (measured
+on the test grid, people 99.9%, vehicles 98.6%). A vehicle out of them changes no lane; one driven or walked from outside,
+or someone at a point someone uses, steps every step wherever they are. With none set, all every step, the same as ever to
+the last draw (`DreamCity::Agents::StepEveryAt`, `StepsOn`, `AlphaOf`).
+
 ## The city's clock
 
 `UDreamCityAgentsSubsystem` (`DreamCityAgentsSubsystem.h`) is a world's, in a game and in Play In Editor. Its clock is the
