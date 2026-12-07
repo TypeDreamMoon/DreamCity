@@ -2,7 +2,8 @@
 
 // Lane changes on an avenue with two lanes each way: a vehicle held up by something standing in its lane moves over and
 // passes it; on a busy avenue vehicles move over only into room, never into one another, easing across as they go, and keep
-// mostly to the lane by the kerb; and the same seed makes the same changes.
+// mostly to the lane by the kerb; and the same seed makes the same changes. One with a body moves over as any, once its body is
+// where it is drawn, and the move waits for a body left behind.
 
 #include "DreamCityLaneGraph.h"
 #include "DreamCityVehicleSim.h"
@@ -165,6 +166,117 @@ bool FDreamCityLaneChangeBusyTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("keeping mostly to the lane by the kerb: %d of %d"), Kerb, Beside), Beside > 0 && Kerb * 2 > Beside);
 	int32 Ignored = 0;
 	TestEqual(TEXT("the same seed makes the same changes"), Run(5, Ignored, Ignored, Ignored, Ignored, Ignored), First);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLaneChangeBodyTest, "DreamCity.Traffic.Lanes.AVehicleWithABodyMovesOverOnceItsBodyIsWhereItIsDrawn",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLaneChangeBodyTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentAvenue(*this);
+	FDreamCityTrafficSettings Rules = Settings();
+	Rules.Density = 0.0;
+	const TSharedRef<const FDreamCityLaneGraph> Shared = MakeShared<const FDreamCityLaneGraph>(Layout.Traffic);
+	const FDreamCityLaneGraph& Graph = *Shared;
+	const int32 Kerb = EastboundKerbLane(Graph);
+	if (!TestTrue(TEXT("the avenue has a lane by the kerb with one beside it"), Kerb != INDEX_NONE))
+	{
+		return true;
+	}
+	const int32 Inner = Graph.GetTrack(Kerb).Left;
+	// A body driven perfectly after the traffic: on as fast as it is told, where it is drawn -- or, Off over from there.
+	const auto Drive = [&](FDreamCityVehicleSim& Sim, const FDreamCityAgentHandle& Handle, const double Off)
+	{
+		const FDreamCityVehicle* Found = Sim.GetVehicles().Find(Handle);
+		if (!Found)
+		{
+			return false;
+		}
+		const double Speed = FMath::Min(Found->Command, 1000.0);
+		Sim.Advance(Handle, Speed * Step, Speed);
+		const FTransform Drawn = Sim.TransformOf(Handle.Index, 1.0);
+		Sim.TellBody(Handle, Drawn.GetLocation() + Drawn.GetUnitAxis(EAxis::Y) * Off);
+		return true;
+	};
+	const TArray<FDreamCityViewer> Viewers = { ViewerAt(Graph.PointAt(Kerb, 6000.0) + FVector(0.0, 0.0, 1000.0)) };
+
+	// Told to keep to the lane by the kerb, from the lane beside it: a body held 1 m over from where it is drawn does not begin to
+	// move over; put back where it is drawn, it does, and eases across with its body after it.
+	{
+		FDreamCityVehicleSim Sim(Shared, {}, {}, Rules, 4);
+		const FDreamCityAgentHandle Handle = Sim.Add(Inner, 1500.0, 800.0);
+		Sim.SetExternal(Handle, true);
+		FDreamCityVehicleOrders Orders;
+		Orders.bKerbLane = true;
+		Sim.SetOrders(Handle, Orders);
+		bool bOverWhileOff = false;
+		for (int32 Round = 0; Round < 3 * 30; ++Round)
+		{
+			Drive(Sim, Handle, 100.0);
+			Sim.Step(Step, Viewers);
+			const FDreamCityVehicle* Found = Sim.GetVehicles().Find(Handle);
+			bOverWhileOff |= Found && Found->Place.Track != Inner;
+		}
+		TestFalse(TEXT("a body off where it is drawn does not begin to move over"), bOverWhileOff);
+		bool bOver = false;
+		for (int32 Round = 0; Round < 10 * 30 && !bOver; ++Round)
+		{
+			if (!Drive(Sim, Handle, 0.0))
+			{
+				break;
+			}
+			Sim.Step(Step, Viewers);
+			const FDreamCityVehicle* Found = Sim.GetVehicles().Find(Handle);
+			bOver = Found && Found->Place.Track == Kerb;
+		}
+		TestTrue(TEXT("where it is drawn, a body told to the lane by the kerb moves over"), bOver);
+		// Its body left 2 m behind across: the move waits for it, drawn where it was; caught up, it goes on over.
+		const FDreamCityVehicle* Moving = Sim.GetVehicles().Find(Handle);
+		const double Before = Moving ? Moving->Offset : 0.0;
+		for (int32 Round = 0; Round < 30 && Moving; ++Round)
+		{
+			Drive(Sim, Handle, 200.0);
+			Sim.Step(Step, Viewers);
+			Moving = Sim.GetVehicles().Find(Handle);
+		}
+		TestTrue(FString::Printf(TEXT("its body left behind, the move waits: %.1f cm across, then %.1f"), Before, Moving ? Moving->Offset : 0.0),
+			Moving && FMath::Abs(Before) > 100.0 && FMath::Abs(Moving->Offset - Before) < 1.0 && Moving->ChangeLeft > 0.0);
+		for (int32 Round = 0; Round < 5 * 30 && Moving && Moving->ChangeLeft > 0.0; ++Round)
+		{
+			Drive(Sim, Handle, 0.0);
+			Sim.Step(Step, Viewers);
+			Moving = Sim.GetVehicles().Find(Handle);
+		}
+		TestTrue(TEXT("its body caught up, it goes on over"), Moving && Moving->ChangeLeft <= 0.0 && FMath::Abs(Moving->Offset) < 1.0);
+	}
+
+	// Held up by something standing in its lane: a body moves over and passes it, as one without.
+	{
+		FDreamCityVehicleSim Sim(Shared, {}, {}, Rules, 4);
+		FDreamCityObstacle Standing;
+		Standing.Track = Kerb;
+		Standing.Distance = 6450.0;
+		Standing.Length = 450.0;
+		const FDreamCityAgentHandle Handle = Sim.Add(Kerb, 1500.0, 800.0);
+		Sim.SetExternal(Handle, true);
+		bool bMovedOver = false;
+		bool bPassed = false;
+		for (int32 Round = 0; Round < 30 * 30 && !bPassed; ++Round)
+		{
+			if (!Drive(Sim, Handle, 0.0))
+			{
+				break;
+			}
+			Sim.SetObstacles({ Standing });
+			Sim.Step(Step, Viewers);
+			const FDreamCityVehicle* Found = Sim.GetVehicles().Find(Handle);
+			bMovedOver |= Found && Found->Place.Track == Inner;
+			bPassed |= Found && Found->Place.Track == Inner && Found->Place.Distance > Standing.Distance + 500.0;
+		}
+		TestTrue(TEXT("held up, a body moves over"), bMovedOver);
+		TestTrue(TEXT("and passes what stands in its lane"), bPassed);
+	}
 	return true;
 }
 }

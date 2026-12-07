@@ -76,6 +76,15 @@ namespace DreamCityVehicleSimPrivate
 	 *  goes for: a body standing still goes over no further. As long as one let go of waits to be taken back (RejoinTime). */
 	constexpr double BodyStandWait = 3.0;
 
+	/** How far a body may be across from where the traffic draws it, cm, and still begin to move over: the way it eases along
+	 *  starts from where it is drawn, so one already off that would start the change further off still. */
+	constexpr double BodyChangeSlack = 60.0;
+
+	/** How far ahead across of its body the traffic draws one with a body moving over, cm, at most: further, and the move waits
+	 *  for its body. A body goes over only as it drives on; slow, it would be left behind -- and let go of -- by a move timed for
+	 *  the traffic. */
+	constexpr double BodyChangeLead = 80.0;
+
 	/** Room spare past the room to pass, cm, that lets one with the way go by one with a body, or as one: each body a half of
 	 *  it over from where it goes for, at most. With less, the bodies never have the room to pass between them. */
 	constexpr double BodySpareLeast = 5.0;
@@ -784,7 +793,10 @@ int32 FDreamCityVehicleSim::ChooseLane(const int32 Slot, const TConstArrayView<d
 	// Told to pull over, or pulling over: none of its own choosing until it is back in its lane.
 	const bool bPulling = Vehicle.PullStage != EDreamCityPullStage::None || (Vehicle.Orders.PullOver.Track != INDEX_NONE && !Vehicle.bPullDone);
 	const bool bChanges = Must != INDEX_NONE || (!bPulling && !Vehicle.Orders.bKerbLane && (Vehicle.ChangesLanes() > 0 || (Vehicle.ChangesLanes() == 0 && Settings.bChangeLanes)));
-	if (!bChanges || Vehicle.Holds() || !Track.IsLane() || Vehicle.bExternal || Vehicle.ChangeLeft > 0.0 || (Must == INDEX_NONE && Vehicle.SinceChange < Settings.ChangeCooldown)
+	// One with a body moves over as any, its body steering after where it is drawn (WayAhead) -- once it has told where it is and
+	// that is near where it is drawn.
+	const bool bBodyReady = !Vehicle.bExternal || (Vehicle.bBodyAcross && FMath::Abs(Vehicle.BodyAcross - AcrossOf(Vehicle)) <= BodyChangeSlack);
+	if (!bChanges || Vehicle.Holds() || !Track.IsLane() || !bBodyReady || Vehicle.ChangeLeft > 0.0 || (Must == INDEX_NONE && Vehicle.SinceChange < Settings.ChangeCooldown)
 		|| Here < Length + Settings.MinGap || EndOf(Track) - Here < KeepBeforeEnd)
 	{
 		return INDEX_NONE;
@@ -2129,7 +2141,8 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 		{
 			Vehicle.SinceChange += Over;
 		}
-		if (Vehicle.ChangeLeft > 0.0)
+		// One with a body, its body left behind: the move waits for it.
+		if (Vehicle.ChangeLeft > 0.0 && !(Vehicle.bExternal && Vehicle.bBodyAcross && FMath::Abs(Vehicle.BodyAcross - AcrossOf(Vehicle)) > BodyChangeLead))
 		{
 			Vehicle.ChangeLeft = FMath::Max(Vehicle.ChangeLeft - Over, 0.0);
 			const double Share = Vehicle.ChangeLeft / FMath::Max(Settings.LaneChangeTime, UE_DOUBLE_SMALL_NUMBER);
