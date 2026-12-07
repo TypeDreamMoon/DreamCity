@@ -1889,9 +1889,10 @@ void FDreamCityVehicleSim::TendYield()
 			{
 				const int32 OtherSlot = Order[Index];
 				FDreamCityVehicle& Other = Vehicles[OtherSlot];
-				// Ahead of it, or still beside it as it goes by.
+				// Ahead of it, or still beside it as it goes by; not one with the way itself -- but one on duty standing pulled over, its
+				// siren off, is gone by as any.
 				const double Ahead = Offset + Other.Place.Distance - Kinds[Other.Kind].Length;
-				if (OtherSlot == Slot || Other.Orders.bPriority || Offset + Other.Place.Distance <= -Kinds[Priority.Kind].Length || Ahead > YieldReach)
+				if (OtherSlot == Slot || Other.HasWay() || Offset + Other.Place.Distance <= -Kinds[Priority.Kind].Length || Ahead > YieldReach)
 				{
 					continue;
 				}

@@ -205,7 +205,8 @@ in a game. Each step:
   distances: it stops there, not short of the crossing past it, nor first for the line it is to stand short of, red light or
   not.
 - **Making way.** A vehicle with the way (`bPriority`, an emergency vehicle with its siren on) is made way for by those on its
-  way ahead of it, as far as 120 m: one in its lane moves over to the lane by the kerb where there is one, and slows to 30
+  way ahead of it, as far as 120 m -- any but another with the way; one on duty standing pulled over, its siren off, is gone
+  by as any --: one in its lane moves over to the lane by the kerb where there is one, and slows to 30
   km/h; one beside its way slows; one in a lane with none to move over to pulls aside and slows, stopping once the one with the
   way comes on behind it in the same lane within 30 m, and the one with the way goes by on the far side -- where the lane is
   too narrow for that, it goes on ahead of it at 30 km/h rather than stand where it cannot be passed. They keep to it until it
