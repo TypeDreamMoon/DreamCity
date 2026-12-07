@@ -130,7 +130,7 @@ private:
 	 *  -DreamCityOpenDoor=x,y,z[,inside][,force];... the door nearest x,y,z, within 3 m, opened by the first player, from inside
 	 *  where inside is 1, whatever its lock says where force is; -DreamCityStand=x,y,z,seconds;... someone standing there, in
 	 *  the way as a player's capsule is, for so many seconds. And said in the log, besides what the doors and points used tell: what each box hits, how the first piece
-	 *  it hit stands 8 s later, and with -DreamCityWatch=x,y,z the points within 2.5 m of there and their state as it throws
+	 *  it hit stands 8 s later -- once it lies still, 30 s at most --, and with -DreamCityWatch=x,y,z the points within 2.5 m of there and their state as it throws
 	 *  and every 2 s after for 10 s. -DreamCityHour=<h> holds the city's clock at that hour from the start. */
 	void TendThrows();
 
@@ -152,7 +152,7 @@ private:
 	void BoxHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
 	int32 BoxHits = 0;
 
-	/** The first piece of a city a box hit, and how it stands 8 s later, said once. */
+	/** The first piece of a city a box hit, and how it stands 8 s later, or once it lies still, said once. */
 	TWeakObjectPtr<const class UDreamCityData> HitCity;
 	FDreamCityId HitPiece;
 	bool bToldHit = false;
