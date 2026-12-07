@@ -61,7 +61,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 
 # Bump whenever anything under Template\ changes, so a host records which template it was made from.
-$TemplateVersion = 54
+$TemplateVersion = 55
 $ProjectFileName = 'DreamCityTestHost.uproject'
 $MetadataFileName = '.dreamcity-testhost.json'
 $MinimumFreeGigabytes = 20
