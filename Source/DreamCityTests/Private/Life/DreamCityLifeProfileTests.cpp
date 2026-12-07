@@ -515,8 +515,18 @@ bool FDreamCityLifeProfileFadeTest::RunTest(const FString& Parameters)
 		Whitening += Faded.X > 0.9f && Faded.Y > 0.0f && Faded.Y < 1.0f ? 1 : 0;
 	});
 	const int32 FadingThen = Streets.Crowd->NumFading();
+	// Beyond it and not fading: one who walks over the line along a way already under them fades from when they cross it.
+	const auto Unfaded = [&Streets](const double Radius)
+	{
+		int32 Count = 0;
+		for (const uint32 Number : Within(Streets.Who(), Radius, /*bBeyond*/ true))
+		{
+			Count += Streets.Crowd->FadeOf(Number).IsNearlyZero() ? 1 : 0;
+		}
+		return Count;
+	};
 	Streets.Run(1.0);
-	const int32 BeyondFirst = Within(Streets.Who(), 6000.0, /*bBeyond*/ true).Num();
+	const int32 BeyondFirst = Unfaded(6000.0);
 	// Closing in to 30 m.
 	Volume.Radius = 3000.0f;
 	UDreamCityLifeLibrary::FadeOutCrowd(&Streets.World.Get(), Sweep, Volume);
@@ -526,18 +536,18 @@ bool FDreamCityLifeProfileFadeTest::RunTest(const FString& Parameters)
 		Streets.Run(0.1);
 		MostReacting = FMath::Max(MostReacting, Streets.Reacting());
 	}
-	const int32 Beyond = Within(Streets.Who(), 3000.0, true).Num();
+	const int32 Beyond = Unfaded(3000.0);
 	int32 CarsBeyond = 0;
 	const FDreamCityVehicleSim* Cars = Streets.Traffic->GetSim();
 	Cars->GetVehicles().ForEach([&](const int32 Slot, const FDreamCityVehicle&) { CarsBeyond += FVector::Dist2D(Cars->TransformOf(Slot, 1.0).GetLocation(), Middle) > 3000.0 ? 1 : 0; });
 	// Some more of the world: none comes beyond it while it stands.
 	Streets.Run(20.0);
 	const int32 BeyondLater = Within(Streets.Who(), 3000.0, true).Num();
-	AddInfo(FString::Printf(TEXT("%d people; %d fading at first, %d whitened and fading; beyond 60 m %d after; beyond 30 m %d, then %d 20 s on; %d gone; vehicles %d gone, %d beyond"),
+	AddInfo(FString::Printf(TEXT("%d people; %d fading at first, %d whitened and fading; beyond 60 m and not fading %d after; beyond 30 m and not fading %d, then %d 20 s on; %d gone; vehicles %d gone, %d beyond"),
 		People, FadingThen, Whitening, BeyondFirst, Beyond, BeyondLater, Streets.Crowd->GetFadedAway(), Streets.Traffic->GetFadedAway(), CarsBeyond));
 	TestTrue(TEXT("some fading, whitened first"), FadingThen > 10 && Whitening > 0);
-	TestEqual(TEXT("none left beyond 60 m"), BeyondFirst, 0);
-	TestEqual(TEXT("closed in, none left beyond 30 m"), Beyond, 0);
+	TestEqual(TEXT("none left beyond 60 m but fading"), BeyondFirst, 0);
+	TestEqual(TEXT("closed in, none left beyond 30 m but fading"), Beyond, 0);
 	TestEqual(TEXT("none comes beyond it"), BeyondLater, 0);
 	TestEqual(TEXT("none reacting"), MostReacting, 0);
 	TestEqual(TEXT("nothing told the world"), Streets.Agents->GetStimuli().Num(), Stimuli);
