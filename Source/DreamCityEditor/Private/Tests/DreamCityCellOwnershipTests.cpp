@@ -3,6 +3,7 @@
 #include "DreamCityCellBake.h"
 
 #include "Algo/AllOf.h"
+#include "Async/Async.h"
 #include "Components/StaticMeshComponent.h"
 #include "DreamCityCellActor.h"
 #include "DreamCityData.h"
@@ -12,7 +13,9 @@
 #include "EngineUtils.h"
 #include "FileHelpers.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "MeshDescription.h"
+#include "DreamCityFixtureFiles.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
@@ -103,7 +106,7 @@ bool FDreamCityCellOwnershipTest::RunTest(const FString& Parameters)
 		Unload.bResetTransBuffer = false;
 		UPackageTools::UnloadPackages(Unload);
 		FPackageName::UnRegisterMountPoint(Mount, Directory);
-		TestTrue(TEXT("removed the exact private fixture directory"), IFileManager::Get().DeleteDirectory(*Directory, false, true));
+		TestTrue(TEXT("removed the exact private fixture directory"), DreamCityEditorTests::DeleteFixtureDirectory(Directory));
 	};
 	const auto SaveMesh = [this](UStaticMesh& Mesh)
 	{
@@ -180,7 +183,17 @@ bool FDreamCityCellOwnershipTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("the second map's mesh remains public"), MeshB->IsAsset());
 	TestEqual(TEXT("removing the first map's cell preserves the second map's surface"), Vertices(*CellB->Surfaces), Original);
+	// Read a moment as it is saved -- as what watches the disk reads a file just written -- Windows lets none delete it: the
+	// file deleted all the same, once let go of.
+	TUniquePtr<FArchive> Reading(IFileManager::Get().CreateFileReader(*FileA));
+	TestNotNull(TEXT("the first map's mesh file read as it is saved"), Reading.Get());
+	TFuture<void> LetGo = Async(EAsyncExecution::Thread, [Held = MoveTemp(Reading)]() mutable
+	{
+		FPlatformProcess::Sleep(0.3f);
+		Held.Reset();
+	});
 	TestTrue(TEXT("saved the first map's retired mesh package"), UEditorLoadingAndSavingUtils::SavePackages({ MeshA->GetOutermost() }, true));
+	LetGo.Wait();
 	TestFalse(TEXT("saving removed only the first map's mesh file"), IFileManager::Get().FileExists(*FileA));
 	TArray<uint8> Actual;
 	TestTrue(TEXT("the second map's file is unchanged"), FFileHelper::LoadFileToArray(Actual, *FileB) && Actual == BytesB);

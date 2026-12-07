@@ -28,6 +28,7 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
+#include "DreamCityFixtureFiles.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -240,7 +241,7 @@ bool FDreamCityRoadsWriteTest::RunTest(const FString& Parameters)
 		GEditor->ResetTransaction(FText::FromString(TEXT("DreamCity roads mode test")));
 		World->DestroyWorld(false);
 		GEngine->DestroyWorldContext(World);
-		IFileManager::Get().DeleteDirectory(*Directory, false, true);
+		DreamCityEditorTests::DeleteFixtureDirectory(Directory);
 	};
 	TestTrue(TEXT("the town written"), FFileHelper::SaveStringToFile(FString(Town), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
 
@@ -313,7 +314,7 @@ bool FDreamCityRoadsStaleTest::RunTest(const FString& Parameters)
 		GEditor->ResetTransaction(FText::FromString(TEXT("DreamCity roads mode test")));
 		World->DestroyWorld(false);
 		GEngine->DestroyWorldContext(World);
-		IFileManager::Get().DeleteDirectory(*Directory, false, true);
+		DreamCityEditorTests::DeleteFixtureDirectory(Directory);
 	};
 	TestTrue(TEXT("the town written"), FFileHelper::SaveStringToFile(FString(Town), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
 
