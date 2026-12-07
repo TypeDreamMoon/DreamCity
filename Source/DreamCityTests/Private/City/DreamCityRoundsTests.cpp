@@ -7,6 +7,7 @@
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityAnchors.h"
+#include "DreamCityCellActor.h"
 #include "DreamCityData.h"
 #include "DreamCityDctCodes.h"
 #include "DreamCityGrammarVM.h"
@@ -298,6 +299,59 @@ bool FDreamCityVariantTest::RunTest(const FString& Parameters)
 	TestNotNull(TEXT("a grammar the city has not"), Find(DreamCity::Project::BuildCity(NoGrammar).Diagnostics, DreamCity::DctCodes::VariantGrammar));
 	const FDreamCityCompiledCity Reserved = Compile(TEXT("    anchor A { At = (40m, 50m); }\n    reserve R { Anchor = A; Height = 10m; }\n    variant V { Anchor = A; Rounds = R2; Grammar = Ruin; }\n"));
 	TestNotNull(TEXT("a lot nothing grows on"), Find(DreamCity::Project::BuildCity(Reserved).Diagnostics, DreamCity::DctCodes::VariantUnbound));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoundsCellLoadedTest, "DreamCity.Rounds.ACellLoadedInARoundShowsWhatThatRoundShowsHoweverTheBakeLeftIt",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRoundsCellLoadedTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false);
+	if (!TestNotNull(TEXT("a world"), World))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		World->DestroyWorld(false);
+	};
+	UDreamCityShownSubsystem* Switch = World->GetSubsystem<UDreamCityShownSubsystem>();
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!TestNotNull(TEXT("the switch"), Switch) || !TestNotNull(TEXT("a mesh"), Cube))
+	{
+		return false;
+	}
+	// A cell's pieces of the second round alone, saved as a bake in the first round leaves them -- hidden, colliding with nothing --
+	// its actor loaded (its components registered) in the round given.
+	const auto Load = [World, Cube](const EDreamCityRound Round)
+	{
+		ADreamCityCellActor* Cell = World->SpawnActor<ADreamCityCellActor>();
+		Cell->UnregisterAllComponents();
+		UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(Cell);
+		Component->SetupAttachment(Cell->GetRootComponent());
+		Component->SetStaticMesh(Cube);
+		Component->AddInstance(FTransform::Identity);
+		Component->SetVisibility(false);
+		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Cell->AddInstanceComponent(Component);
+		FDreamCityCellPieces& Pieces = Cell->Pieces.AddDefaulted_GetRef();
+		Pieces.Component = Component;
+		Pieces.Rounds = DreamCity::Rounds::Bit(EDreamCityRound::R2);
+		Pieces.Collision = EDreamCityCollision::Own;
+		World->GetSubsystem<UDreamCityShownSubsystem>()->SetRound(Round);
+		Cell->RegisterAllComponents();
+		return Component;
+	};
+	const UInstancedStaticMeshComponent* InTheSecond = Load(EDreamCityRound::R2);
+	TestTrue(TEXT("loaded in the second round: drawn"), InTheSecond->IsVisible());
+	TestTrue(TEXT("and colliding as its own"), InTheSecond->GetCollisionEnabled() != ECollisionEnabled::NoCollision);
+	const UInstancedStaticMeshComponent* InTheFirst = Load(EDreamCityRound::R1);
+	TestFalse(TEXT("loaded in the first: hidden"), InTheFirst->IsVisible());
+	TestTrue(TEXT("colliding with nothing"), InTheFirst->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+	TestFalse(TEXT("the one loaded in the second hidden as the first comes back"), InTheSecond->IsVisible());
+	Switch->SetRound(EDreamCityRound::R2);
+	TestTrue(TEXT("the one loaded in the first drawn as the second comes"), InTheFirst->IsVisible() && InTheFirst->GetCollisionEnabled() != ECollisionEnabled::NoCollision);
 	return true;
 }
 }
