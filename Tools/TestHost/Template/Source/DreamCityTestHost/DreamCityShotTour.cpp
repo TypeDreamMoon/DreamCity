@@ -1855,6 +1855,36 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 								Next, int32(Light), Vehicle->bStoppedAtLine, Vehicle->WaitingSince >= 0.0 ? Sim->GetTime() - Vehicle->WaitingSince : -1.0, int32(Vehicle->Yield),
 								Ahead ? *FString::Printf(TEXT("#%u %.0f cm on, %.0f km/h, stage %d, standing %.0f s, way %d"), Ahead->Number, Gap, Ahead->Speed * 0.036,
 									int32(Ahead->PullStage), Ahead->Standing, Ahead->HasWay()) : TEXT("none"));
+							// Waiting at its line: everything within 40 m -- where it is, where it goes, how it stands -- and the ways out.
+							if (Vehicle->WaitingSince >= 0.0 && Moved % 30 == 0)
+							{
+								const FVector HeldAt = Graph.PointAt(Vehicle->Place.Track, Vehicle->Place.Distance);
+								FString AroundIt = FString::Printf(TEXT(" line %.0f; out"), On.StopAt);
+								if (Next != INDEX_NONE)
+								{
+									for (const int32 Out : Graph.NextOf(Next))
+									{
+										AroundIt += FString::Printf(TEXT(" %d (%.0f, from"), Out, Graph.GetTrack(Out).Length);
+										for (const int32 Into : Graph.PreviousOf(Out))
+										{
+											AroundIt += FString::Printf(TEXT(" %d"), Into);
+										}
+										AroundIt += TEXT(")");
+									}
+								}
+								Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Each)
+								{
+									const FVector EachAt = Graph.PointAt(Each.Place.Track, Each.Place.Distance);
+									if (&Each != Vehicle && FVector::Dist2D(EachAt, HeldAt) < 4000.0)
+									{
+										AroundIt += FString::Printf(TEXT(" [#%u %s %d %.0f/%.0f next %d %.0f km/h stage %d standing %.0f waiting %.0f way %d]"), Each.Number,
+											Graph.GetTrack(Each.Place.Track).IsLane() ? TEXT("lane") : TEXT("mv"), Each.Place.Track, Each.Place.Distance,
+											Graph.GetTrack(Each.Place.Track).Length, Each.NextMovement, Each.Speed * 0.036, int32(Each.PullStage), Each.Standing,
+											Each.WaitingSince >= 0.0 ? Sim->GetTime() - Each.WaitingSince : -1.0, Each.HasWay());
+									}
+								});
+								UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d vehicle #%d around:%s"), *Shots[Current].Name, Moved, Number, *AroundIt);
+							}
 						}
 					}
 				}
