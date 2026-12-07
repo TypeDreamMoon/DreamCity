@@ -385,6 +385,12 @@ public:
 	 *  place where pieces changed as one box, Before, After empty. */
 	TMulticastDelegate<void(const UDreamCityData& City, const FBox& Before, const FBox& After)> OnAreaChanged;
 
+	/** Said once after the places of such pieces have each been told (OnAreaChanged): a listener that makes something again
+	 *  round each may gather them while IsTellingAreas and make each thing again once, here. */
+	TMulticastDelegate<void()> OnAreasTold;
+
+	bool IsTellingAreas() const { return bTellingAreas; }
+
 	/**
 	 * What of City's pieces that move stands in the way within Where now, each piece once and the box it stands in, in the
 	 * world: of those that react or may be carried -- no door, nothing a grammar marked -- one where it was baked, as it was
@@ -799,6 +805,8 @@ private:
 	static constexpr double HeldAreaGap = 200.0;
 	int32 TellingHeld = 0;
 	bool bBlockersOwed = false;
+	/** Whether the places held are being told (IsTellingAreas). */
+	bool bTellingAreas = false;
 	TMap<TObjectKey<UDreamCityData>, TArray<FBox>> HeldAreas;
 
 	/** An item's own lights (its Links that are lights) put off at the city's night, or on again; whether it has any. */

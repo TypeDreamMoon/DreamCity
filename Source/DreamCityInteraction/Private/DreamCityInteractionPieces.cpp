@@ -18,6 +18,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/ScopeExit.h"
 
 namespace DreamCityInteractionPiecesPrivate
 {
@@ -337,6 +338,16 @@ void UDreamCityInteractionSubsystem::LetGoTelling()
 		bBlockersOwed = false;
 		TellBlockers();
 	}
+	if (Areas.IsEmpty())
+	{
+		return;
+	}
+	bTellingAreas = true;
+	ON_SCOPE_EXIT
+	{
+		bTellingAreas = false;
+		OnAreasTold.Broadcast();
+	};
 	for (TPair<TObjectKey<UDreamCityData>, TArray<FBox>>& Of : Areas)
 	{
 		const UDreamCityData* City = Of.Key.ResolveObjectPtr();
