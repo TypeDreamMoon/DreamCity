@@ -215,6 +215,11 @@ a bridge laid between them never said apart while the mesh is made again (`Dream
 A city's blocks are each of a region (City.md, Regions), and a game opens the regions to the player round by round:
 `UDreamCityZonesSubsystem::SetOpenZones(Regions)` opens those, by the names the city's .dct gives them, and shuts every other;
 `OpenAllZones` opens every one again. Every region is open until a game says which are, and a block of no region always.
+A city's ground of no region -- past its edge, its blocks of none -- opens in a round of its own, with the earliest of the
+regions beside it (`UDreamCityData::NoneOpens`, City.md, Regions): open once the rounds have come to it, any region opening in
+it or after open (`IsNoneOpen`, `DreamCity::Regions::IsNoneOpen`), and always where the city keeps no round for it -- none
+beside it, or baked before it was kept. What stands between it and a region -- a blockade from it, none a station's gates,
+whose none is the paid side -- is closed while it is shut, and `IsOpenAt` a place on it false.
 It is the world's region state (`DreamCity::Regions`, `IDreamCityRegionState`): what is kept shut by the regions -- the doors
 of a region shut (Interaction.md), its blockades -- asks it, and is told as it changes (`DreamCity::Regions::OnChanged`), its
 version (`GetRegionsVersion`) moved on first; told nothing where the same regions are said open again.
