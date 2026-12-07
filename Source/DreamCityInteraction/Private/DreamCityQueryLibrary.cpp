@@ -58,3 +58,49 @@ bool UDreamCityQueryLibrary::TeleportTo(const UObject* WorldContext, const FVect
 	APawn* Pawn = DreamCityQueryLibraryPrivate::PlayerPawnOf(WorldContext);
 	return Pawn && DreamCity::Debug::TeleportPawn(*Pawn, Place * 100.0);
 }
+
+float UDreamCityQueryLibrary::WalkDistance(const UObject* WorldContext, const FVector From, const FVector To, const bool bHonourBlockades)
+{
+	UDreamCityQuerySubsystem* Query = UDreamCityQuerySubsystem::Get(WorldContext);
+	return Query ? static_cast<float>(Query->WalkDistance(From, To, bHonourBlockades)) : -1.0f;
+}
+
+float UDreamCityQueryLibrary::AnchorWalkDistance(const UObject* WorldContext, const FName From, const FName To, const bool bHonourBlockades)
+{
+	UDreamCityQuerySubsystem* Query = UDreamCityQuerySubsystem::Get(WorldContext);
+	return Query ? static_cast<float>(Query->AnchorWalkDistance(From, To, bHonourBlockades)) : -1.0f;
+}
+
+float UDreamCityQueryLibrary::NavPathLength(const UObject* WorldContext, const FVector From, const FVector To)
+{
+	const UDreamCityQuerySubsystem* Query = UDreamCityQuerySubsystem::Get(WorldContext);
+	return Query ? static_cast<float>(Query->NavPathLength(From, To)) : -1.0f;
+}
+
+TArray<FDreamCityStationInfo> UDreamCityQueryLibrary::Stations(const UObject* WorldContext)
+{
+	const UDreamCityQuerySubsystem* Query = UDreamCityQuerySubsystem::Get(WorldContext);
+	return Query ? Query->Stations() : TArray<FDreamCityStationInfo>();
+}
+
+bool UDreamCityQueryLibrary::NearestStation(const UObject* WorldContext, const FVector From, FDreamCityStationInfo& Station, float& Distance, int32& Exit)
+{
+	UDreamCityQuerySubsystem* Query = UDreamCityQuerySubsystem::Get(WorldContext);
+	double Found = -1.0;
+	Exit = INDEX_NONE;
+	const bool bFound = Query && Query->NearestStation(From, Station, Found, Exit);
+	Distance = static_cast<float>(Found);
+	return bFound;
+}
+
+TArray<FDreamCityMarkedPoint> UDreamCityQueryLibrary::PointsTagged(const UObject* WorldContext, const FName Tag, const FVector Center, const float Radius, const bool bOpenOnly)
+{
+	UDreamCityQuerySubsystem* Query = UDreamCityQuerySubsystem::Get(WorldContext);
+	return Query ? Query->PointsTagged(Tag, Center, Radius, bOpenOnly) : TArray<FDreamCityMarkedPoint>();
+}
+
+TArray<FDreamCitySweepPoint> UDreamCityQueryLibrary::SweepPoints(const UObject* WorldContext, const FVector Center, const float Inner, const float Outer, const FDreamCitySweepFilter& Filter)
+{
+	UDreamCityQuerySubsystem* Query = UDreamCityQuerySubsystem::Get(WorldContext);
+	return Query ? Query->SweepPoints(Center, Inner, Outer, Filter) : TArray<FDreamCitySweepPoint>();
+}

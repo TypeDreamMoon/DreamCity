@@ -676,6 +676,9 @@ namespace DreamCity::PointTags
 	/** An advertisement's face, point("ad", Size = (w, h)): a picture of the city's adverts tables is shown there, its brand's
 	 *  words written over it (DreamCity::Adverts; Grammar::AdTag). */
 	inline const FName Ad(TEXT("ad"));
+	/** A public speaker, point("speaker"): where a game may play what the city's speakers say -- its announcements, its
+	 *  broadcasts -- facing its way (UDreamCityQuerySubsystem::PointsTagged). No place to go to. */
+	inline const FName Speaker(TEXT("speaker"));
 	/** The face of a street name plate: the bake writes the title of the road the point is kept with on it, facing its way,
 	 *  and keeps no point there (DreamCity::Lettering). */
 	inline const FName Name(TEXT("name"));
