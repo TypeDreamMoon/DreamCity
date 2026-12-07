@@ -1719,6 +1719,21 @@ FTransform UDreamCityTrafficComponent::GroundOf(const AActor& Actor)
 	return Vehicle ? Vehicle->GetTrafficOffset().Inverse() * Actor.GetActorTransform() : Actor.GetActorTransform();
 }
 
+bool UDreamCityTrafficComponent::HasGroundUnder(const FVector& Place, const AActor* Itself) const
+{
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	FCollisionObjectQueryParams Ground;
+	Ground.AddObjectTypesToQuery(ECC_WorldStatic);
+	Ground.AddObjectTypesToQuery(ECC_WorldDynamic);
+	const FCollisionQueryParams Query(TEXT("DreamCityTrafficGround"), false, Itself);
+	FHitResult Hit;
+	return World->LineTraceSingleByObjectType(Hit, Place + FVector(0.0, 0.0, 150.0), Place - FVector(0.0, 0.0, 250.0), Ground, Query);
+}
+
 TArray<APawn*> UDreamCityTrafficComponent::PlayerPawns() const
 {
 	TArray<APawn*> Pawns;
@@ -2064,7 +2079,13 @@ void UDreamCityTrafficComponent::UpdateTiers(const TConstArrayView<FDreamCityVie
 			}
 			return;
 		}
-		const EDreamCityVehicleMode Wanted = Tier == 2 ? EDreamCityVehicleMode::Physics : EDreamCityVehicleMode::Kinematic;
+		EDreamCityVehicleMode Wanted = Tier == 2 ? EDreamCityVehicleMode::Physics : EDreamCityVehicleMode::Kinematic;
+		// A body falls only onto ground there is: where the cell under it has not come in yet, it goes on its lane till it has,
+		// or it drops through and is let go as off its way.
+		if (Wanted == EDreamCityVehicleMode::Physics && Body.Mode != EDreamCityVehicleMode::Physics && !HasGroundUnder(Place.GetLocation(), Actor))
+		{
+			Wanted = EDreamCityVehicleMode::Kinematic;
+		}
 		if (!Actor)
 		{
 			Actor = Acquire(Vehicle.Kind);

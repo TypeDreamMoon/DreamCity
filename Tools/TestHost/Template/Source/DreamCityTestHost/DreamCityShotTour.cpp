@@ -2260,9 +2260,11 @@ void UDreamCityShotTour::PlaceByCar(UWorld& World, const FTransform& Them, const
 		At = Face + FVector(0.0, 0.0, 40.0);
 	}
 	// Never behind a wall: in front of whatever is between it and the car.
+	// Following one sent through traffic: from over the roofs of the vehicles about it, so none of them pulls it in.
 	FHitResult Between;
 	const FCollisionQueryParams Query(TEXT("DreamCityShotCar"), false, Actor);
-	if (World.LineTraceSingleByChannel(Between, At, From, ECC_Visibility, Query))
+	const bool bSent = Name.StartsWith(TEXT("car_sent_"));
+	if (World.LineTraceSingleByChannel(Between, bSent ? At + FVector(0.0, 0.0, 400.0) : At, From, ECC_Visibility, Query))
 	{
 		From = Between.ImpactPoint + (At - From).GetSafeNormal() * 60.0;
 	}

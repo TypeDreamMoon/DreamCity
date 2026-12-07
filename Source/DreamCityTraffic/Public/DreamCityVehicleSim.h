@@ -927,8 +927,14 @@ private:
 	TArray<bool> TurnsAcross;
 	TArray<TArray<int32>> Conflicts;
 
+	/** Of each of those, how far along the other way it is crossed -- that way's end where the two end on one lane, cm. */
+	TArray<TArray<double>> ConflictsAt;
+
 	/** The same, of every junction, lights or not: what one with the way waits for, and who stops for it. */
 	TArray<TArray<int32>> Crossings;
+
+	/** Of each of those, how far along the other way it is crossed -- that way's end where the two end on one lane, cm. */
+	TArray<TArray<double>> CrossingsAt;
 
 	/** Signalled junctions: their roads in, in turn; the turn each movement's road has; each junction's offset in the cycle. */
 	TMap<int32, TArray<int32>> Legs;

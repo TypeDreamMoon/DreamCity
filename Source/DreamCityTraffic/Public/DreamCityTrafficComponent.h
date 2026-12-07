@@ -943,6 +943,9 @@ private:
 	/** The frame the traffic places a vehicle in -- its middle on the road, facing its way -- of an actor. */
 	static FTransform GroundOf(const AActor& Actor);
 
+	/** Whether there is ground to stand on -- static or moving, not a vehicle -- under a place on the road, its own body aside. */
+	bool HasGroundUnder(const FVector& Place, const AActor* Itself) const;
+
 	UFUNCTION()
 	void OnVehicleHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComponent, FVector NormalImpulse, const FHitResult& Hit);
 
