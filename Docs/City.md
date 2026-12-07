@@ -281,6 +281,29 @@ region Restricted  { Outline = polygon((400m, 900m), (700m, 900m), (700m, 1200m)
       RoadBlockade = RoadBlockade; WalkwayBlockade = RoadBlockade; FenceBlockade = FenceBlockade; GateBlockade = GateBlockade;
   ```
 
+- In a game, a blockade's props -- the street pieces its profile dressed it with, not a station's flaps -- are shown while it
+  is closed and hidden while it is open (`UDreamCityBlockadePropsSubsystem`): as the world's region state says and tells, as
+  the world begins, and again the frame after a new round puts every piece back. They are hidden as the world's interaction
+  hides a piece (`HidePiece`, owner `DreamCity.Blockades`), in every cell drawn of them; what it hid alone is put back, as it
+  was baked, and a piece another has hidden is left to it. So a barrier knocked over, then hidden as its blockade opens,
+  stands again where it was baked as the blockade closes.
+- A blockade's pieces collide with nothing. In a game, the city actor's `Blockades` (`UDreamCityBlockadeComponent`) keeps a
+  box at each blockade the world's region state keeps closed (`DreamCity::Regions::IsBlockadeClosed`), made again as the
+  regions open and shut: 1 m along its way, as wide as it, from its `MinZ` to its `MaxZ` (`DreamCity::Blockades::BoxOf`);
+  none at a row of fare gates, whose gates, locked, stop the way. The boxes block pawns and nothing else -- not a trace for
+  what is seen, not the camera -- and are of the object channel the project names `DreamCityBlockade`, or `WorldDynamic`
+  where it names none. With the channel, what a pawn's capsule says to it says whether it is stopped: the player's
+  blocking it and a game's other characters ignoring it keeps out the player alone. The crowd's people block nothing but
+  pawns, so no box stops them: they keep to the walk edges the blockades leave open, or go through where
+  `bBlockadesStopCrowd` is off -- through the gap a person wide a road's barriers leave. What is shut on the navigation is
+  the navigation's own to mark.
+
+  ```
+  ; DefaultEngine.ini
+  [/Script/Engine.CollisionProfile]
+  +DefaultChannelResponses=(Channel=ECC_GameTraceChannel1,DefaultResponse=Block,bTraceType=False,bStaticObject=False,Name="DreamCityBlockade")
+  ```
+
 ## Zones
 
 A **zone** (`FDreamCityZone`) is an area laid over a city that says, where it lies, what a district says: which district a
