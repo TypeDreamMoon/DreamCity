@@ -6,6 +6,10 @@
 // away, joined again. And the leaks of a city laid over such ground: found where no blockade stops a way, and a road's way in
 // left unsaid only up to the blockade standing, not to one farther on that does not.
 
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+
 #include "ActorFactories/ActorFactory.h"
 #include "Builders/CubeBuilder.h"
 #include "DreamCityData.h"
@@ -16,13 +20,10 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
-#include "Misc/AutomationTest.h"
 #include "NavigationSystem.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
 #include "NavMesh/RecastNavMesh.h"
 #include "NavModifierVolume.h"
-
-#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 namespace DreamCityBlockadeTest
 {

@@ -5,6 +5,10 @@
 // builds over the city -- a road turning off, the ground between the fronts facing a road, a walkway, a station's ways out --
 // the crowd's walk edges across them shut, the ground open put together, and the leaks the mesh still lets through said.
 
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+
 #include "ActorFactories/ActorFactory.h"
 #include "Builders/CubeBuilder.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -23,15 +27,12 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
-#include "Misc/AutomationTest.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
 #include "NavMesh/RecastNavMesh.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectIterator.h"
-
-#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 namespace DreamCityRegionsNavTest
 {

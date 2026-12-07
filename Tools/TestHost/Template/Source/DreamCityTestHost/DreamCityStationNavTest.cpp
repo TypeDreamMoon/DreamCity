@@ -4,6 +4,10 @@
 // from where each lands on the street to where it leaves the platform 12 m up, and back down, a way found whole -- up its
 // stair or its escalator -- for every way out of both stations.
 
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+
 #include "ActorFactories/ActorFactory.h"
 #include "Builders/CubeBuilder.h"
 #include "DreamCityActor.h"
@@ -14,14 +18,11 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
-#include "Misc/AutomationTest.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
 #include "NavMesh/RecastNavMesh.h"
 #include "UObject/StrongObjectPtr.h"
-
-#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 namespace DreamCityStationNavTest
 {
