@@ -608,8 +608,8 @@ namespace DreamCity::Regions
 		// the ground of no region where the junction is on it; and so across a bank, the promenade along a shore, as the
 		// block beside it is.
 		// Of each road stopped up at a junction, how far along it from there, and the region let in up to it, none from the
-		// ground of no region.
-		struct FStop { double Along; FName Inside; };
+		// ground of no region; and whether it is a bank.
+		struct FStop { double Along; FName Inside; bool bBank; };
 		TMap<TPair<int32, int32>, FStop> Stops;
 		// At a junction, each of its roads to stop up there, the region let in up to it, and how far the street lines it is
 		// stopped past reach out from the junction's middle.
@@ -683,7 +683,8 @@ namespace DreamCity::Regions
 					// and along the water's edge both, and RoadBlockadeIn on, from the shore to the water's edge and half a
 					// blockade's depth past either.
 					const double AtShore = StreetLineAt(NodeIndex, Link.SubEdge);
-					FVector OnShore = PointAlong(Road.Points, FMath::Min(AtShore + RoadBlockadeIn, Length * 0.5), !Link.bLeaves, Away);
+					double Stopped = FMath::Min(AtShore + RoadBlockadeIn, Length * 0.5);
+					FVector OnShore = PointAlong(Road.Points, Stopped, !Link.bLeaves, Away);
 					FVector2D Edge;
 					double Bank = ToWater(Layout.Water, FVector2D(OnShore), WidestBank, Edge);
 					if (Bank < WidestBank && Bank > 0.0)
@@ -691,12 +692,15 @@ namespace DreamCity::Regions
 						const double AtEdge = BankLineAt(NodeIndex, Link.SubEdge, (Edge - FVector2D(OnShore)) / Bank, Bank);
 						if (AtEdge > AtShore)
 						{
-							OnShore = PointAlong(Road.Points, FMath::Min(AtEdge + RoadBlockadeIn, Length * 0.5), !Link.bLeaves, Away);
+							Stopped = FMath::Min(AtEdge + RoadBlockadeIn, Length * 0.5);
+							OnShore = PointAlong(Road.Points, Stopped, !Link.bLeaves, Away);
 							Bank = ToWater(Layout.Water, FVector2D(OnShore), WidestBank, Edge);
 						}
 					}
 					if (Bank < WidestBank && Bank > 0.0)
 					{
+						// Stopped up as a road is: the ground beside it, from the corner on to it, kept as along a road.
+						Stops.Add({ NodeIndex, Link.SubEdge }, { Stopped, Inside, true });
 						const FVector2D Middle = FMath::Lerp(FVector2D(OnShore), Edge, 0.5);
 						Add(Layout.Blockades, EDreamCityBlockadeKind::Road, Road.Id, Inside, Region, Link.bLeaves ? 0 : 1, FVector(Middle, OnShore.Z), Away, Bank + BlockadeDepth);
 					}
@@ -713,7 +717,7 @@ namespace DreamCity::Regions
 				const int32 Far = Link.bLeaves ? Road.EndNode : Road.StartNode;
 				const double Furthest = StoppedEnds.Contains({ Far, Link.SubEdge }) ? Length * 0.5 : FMath::Max(Length - StreetLineAt(Far, Link.SubEdge), Length * 0.5);
 				const double Stopped = FMath::Min(FMath::Max(Reach, StreetLineAt(NodeIndex, Link.SubEdge)) + RoadBlockadeIn, Furthest);
-				Stops.Add({ NodeIndex, Link.SubEdge }, { Stopped, Inside });
+				Stops.Add({ NodeIndex, Link.SubEdge }, { Stopped, Inside, false });
 				const FVector Location = PointAlong(Road.Points, Stopped, !Link.bLeaves, Away);
 				Add(Layout.Blockades, EDreamCityBlockadeKind::Road, Road.Id, Inside, Region, Link.bLeaves ? 0 : 1, Location, Away, Road.Width + 2.0 * Road.Sidewalk);
 			});
@@ -931,7 +935,8 @@ namespace DreamCity::Regions
 					const double NextLine = StreetLineOf(Corner->Next);
 					const FName NextRoad = RoadOf(Corner->Next);
 					const bool bNextFenced = !NextRoad.IsNone() && Earlier(NextRoad, Block.Region);
-					if ((bNextFenced && StreetLine - NextLine >= LeastGap) || (Stops.Contains({ NodeIndex, Corner->Next }) && FMath::Abs(StreetLine - NextLine) >= LeastGap))
+					const FStop* NextStop = Stops.Find({ NodeIndex, Corner->Next });
+					if ((bNextFenced && StreetLine - NextLine >= LeastGap) || (NextStop && !NextStop->bBank && FMath::Abs(StreetLine - NextLine) >= LeastGap))
 					{
 						const FVector2D In = -Corner->Out;
 						const FVector2D Across = Leaving(Side.SubEdge, NodeIndex);

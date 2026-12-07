@@ -337,11 +337,19 @@ bool FDreamCityBankBlockadeTest::RunTest(const FString& Parameters)
 	TArray<FVector2D> BanksFromOld;
 	TArray<FVector2D> RoadsFromOld;
 	int32 BanksFromNone = 0;
+	int32 BankFencesFromOld = 0;
 	for (const FDreamCityBlockade& Blockade : Layout.Blockades)
 	{
 		const FString What = FString::Printf(TEXT("the blockade at %s, from %s"), *Blockade.Location.ToString(), *Blockade.Inside.ToString());
 		TestEqual(*(What + TEXT(" is the way into New")), Blockade.Outside, FName(TEXT("New")));
 		const bool bBank = KindOfWay(Blockade.Way) == EDreamCityRoadKind::Water;
+		// Along a bank stopped up, New's ground beside it from the corner on to its blockade: a fence on the shore, along it.
+		if (bBank && Blockade.Kind == EDreamCityBlockadeKind::Fence)
+		{
+			BankFencesFromOld += Blockade.Inside == TEXT("Old") ? 1 : 0;
+			TestTrue(*(What + TEXT(", a fence along a bank, is along it")), FMath::Abs(Blockade.Across.Y) > 0.99);
+			continue;
+		}
 		if (bBank)
 		{
 			TestEqual(*(What + TEXT(", a bank's, is a road's")), Blockade.Kind, EDreamCityBlockadeKind::Road);
@@ -375,6 +383,7 @@ bool FDreamCityBankBlockadeTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("the avenue at %.0f, south off its bridge"), X), Has(RoadsFromOld, FVector2D(X, -7600.0 - 1000.0)));
 	}
 	TestTrue(TEXT("New's banks stopped up where they run past the edge"), BanksFromNone > 0);
+	TestTrue(TEXT("New's ground along the banks stopped up from Old fenced from the corners on to their blockades"), BankFencesFromOld > 0);
 	return true;
 }
 
