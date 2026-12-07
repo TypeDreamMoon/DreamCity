@@ -362,6 +362,10 @@ struct FDreamCityVehicle
 	bool bMayMerge = false;
 	bool bPullDone = false;
 
+	/** Pulling over, gone into the lane beside to go by what held it up: its way goes back over into the lane it left, once
+	 *  nothing stands between it and its place there. Not saved: one loaded goes back over as soon as there is room. */
+	bool bPassing = false;
+
 	/** Making way for one with the way, as this step has it: how, and into which lane moving over. And of one with the way,
 	 *  whether those ahead of it pulled aside in their lane leave it to go by on the far side. */
 	EDreamCityYield Yield = EDreamCityYield::None;
