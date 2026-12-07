@@ -2,6 +2,7 @@
 
 #include "DreamCitySightSurvey.h"
 
+#include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
 #include "DreamCityAnchors.h"
 #include "DreamCityData.h"
@@ -97,6 +98,29 @@ int32 FDreamCitySightReport::FurtherThan(const double Walk) const
 	}).Num();
 }
 
+double FDreamCitySightReport::WithinWalk(const FDreamCitySightPlace::EKind Kind, const double Walk) const
+{
+	const int32 All = Count(Kind);
+	const int32 Near = Places.FilterByPredicate([Kind, Walk](const FDreamCitySightPlace& Place) { return Place.Kind == Kind && Place.ToSeen >= 0.0 && Place.ToSeen <= Walk; }).Num();
+	return All > 0 ? static_cast<double>(Near) / All : 0.0;
+}
+
+double FDreamCitySightReport::StreetsWithin(const double Walk) const
+{
+	const int32 All = Count(FDreamCitySightPlace::EKind::Street) + Count(FDreamCitySightPlace::EKind::MainStreet);
+	return All > 0 ? 1.0 - static_cast<double>(FurtherThan(Walk)) / All : 0.0;
+}
+
+double FDreamCitySightReport::TrainsSeeingWithin(const double Along) const
+{
+	const int32 All = Count(FDreamCitySightPlace::EKind::Train);
+	const int32 Near = Places.FilterByPredicate([Along](const FDreamCitySightPlace& Place)
+	{
+		return Place.Kind == FDreamCitySightPlace::EKind::Train && Place.Ahead >= 0.0 && Place.Ahead <= Along;
+	}).Num();
+	return All > 0 ? static_cast<double>(Near) / All : 0.0;
+}
+
 TArray<FString> FDreamCitySightReport::Lines() const
 {
 	using namespace DreamCitySightSurveyPrivate;
@@ -109,19 +133,29 @@ TArray<FString> FDreamCitySightReport::Lines() const
 				Place.Location.Z / 100.0, Place.bCrown ? TEXT("seen") : TEXT("hidden"), Place.Body * 100.0, Place.bCrown ? TEXT("PASS") : TEXT("FAIL")));
 		}
 	}
-	const auto Line = [this, &Out](const EKind Kind, const double Least)
-	{
-		const int32 All = Count(Kind);
-		Out.Add(FString::Printf(TEXT("%s: %d of %d see the crown, %.1f%% -- at least %.0f%%: %s"), *KindName(Kind), Seeing(Kind), All, Share(Kind) * 100.0, Least * 100.0,
-			All == 0 ? TEXT("none looked from") : Share(Kind) >= Least ? TEXT("PASS") : TEXT("FAIL")));
-	};
-	Line(EKind::Plaza, 1.0);
-	Line(EKind::MainStreet, 0.7);
-	Line(EKind::Train, 0.8);
+	const auto Verdict = [](const int32 All, const bool bPass) { return All == 0 ? TEXT("none looked from") : bPass ? TEXT("PASS") : TEXT("FAIL"); };
+
+	// Round its foot it must be seen from everywhere. Elsewhere what counts is how soon it is found -- a street between tall
+	// blocks sees little of the sky wherever it is, and no height of the landmark makes most of its places see it -- so: how far
+	// a walk, or a ride, from where it is seen (Far.md, Sightlines).
+	const int32 Plaza = Count(EKind::Plaza);
+	Out.Add(FString::Printf(TEXT("plaza: %d of %d see the crown, %.1f%% -- all: %s"), Seeing(EKind::Plaza), Plaza, Share(EKind::Plaza) * 100.0,
+		Verdict(Plaza, Seeing(EKind::Plaza) == Plaza)));
+	const int32 Main = Count(EKind::MainStreet);
+	const double MainNear = WithinWalk(EKind::MainStreet, 10000.0);
+	Out.Add(FString::Printf(TEXT("main street: %d places, %.1f%% within 100 m on foot of where the crown is seen (%.1f%% see it) -- at least 85%%: %s"), Main,
+		MainNear * 100.0, Share(EKind::MainStreet) * 100.0, Verdict(Main, MainNear >= 0.85)));
+	const int32 Train = Count(EKind::Train);
+	const double Speed = FMath::Max(TrainSpeed, 1.0);
+	const double TrainNear = TrainsSeeingWithin(30.0 * Speed);
+	Out.Add(FString::Printf(TEXT("train window: %d places, %.1f%% see the crown within 30 s on at %.0f km/h, the longest not seeing it %.0f s (%.1f%% see it) -- at least 90%%, ")
+		TEXT("at most 60 s: %s"), Train, TrainNear * 100.0, Speed * 0.036, LongestDark / Speed, Share(EKind::Train) * 100.0,
+		Verdict(Train, TrainNear >= 0.9 && LongestDark <= 60.0 * Speed)));
 	const int32 Streets = Count(EKind::Street) + Count(EKind::MainStreet);
-	const int32 Far = FurtherThan(10000.0);
-	Out.Add(FString::Printf(TEXT("streets: %d places, %d of them (%.1f%%) more than 100 m on foot from where the crown is seen -- none: %s"), Streets, Far,
-		Streets > 0 ? Far * 100.0 / Streets : 0.0, Far == 0 ? TEXT("PASS") : TEXT("FAIL")));
+	const double StreetsNear = StreetsWithin(20000.0);
+	Out.Add(FString::Printf(TEXT("streets: %d places, %.1f%% within 200 m on foot of where the crown is seen, %.1f%% within 100 m (%.1f%% see it) -- at least 95%%: %s"),
+		Streets, StreetsNear * 100.0, StreetsWithin(10000.0) * 100.0, Streets > 0 ? (Seeing(EKind::Street) + Seeing(EKind::MainStreet)) * 100.0 / Streets : 0.0,
+		Verdict(Streets, StreetsNear >= 0.95)));
 	const int32 Other = Places.FilterByPredicate([](const FDreamCitySightPlace& Place) { return Place.bOtherCrown; }).Num();
 	const int32 Confusable = Places.FilterByPredicate([](const FDreamCitySightPlace& Place) { return Place.bConfusable; }).Num();
 	Out.Add(FString::Printf(TEXT("the other landmark's crown seen from %d places; both seen close together, one taken for the other, from %d"), Other, Confusable));
@@ -154,6 +188,7 @@ namespace DreamCity::Sight
 		};
 		const auto IsOpen = [&Options](const FName Region) { return Options.Open.IsEmpty() || Region.IsNone() || Options.Open.Contains(Region); };
 
+		Report.TrainSpeed = Options.TrainSpeed;
 		Report.Top = TopOf(City, *Landmark);
 		const double Foot = Field.GroundAt(FVector2D(Report.Top));
 		const TArray<FVector> Crown = Down(Report.Top, Report.Top.Z - Options.CrownDepth, Options.CrownPoints);
@@ -222,6 +257,8 @@ namespace DreamCity::Sight
 				}
 			});
 		}
+		// Each track's places in the way its trains run, and whether its line comes round.
+		TArray<TPair<TArray<int32>, bool>> Runs;
 		for (const FDreamCityRail& Line : City.Transit.Lines)
 		{
 			if (Line.Layer <= 0)
@@ -229,12 +266,26 @@ namespace DreamCity::Sight
 				continue;
 			}
 			const double Length = DreamCity::Transit::LengthOf(Line);
+			const int32 First = Runs.Num();
+			for (int32 Track = 0; Track < Line.Tracks; ++Track)
+			{
+				Runs.Emplace(TArray<int32>(), Line.bLoop);
+			}
 			for (double At = Options.Spacing * 0.5; At < Length; At += Options.Spacing)
 			{
 				for (int32 Track = 0; Track < Line.Tracks; ++Track)
 				{
 					const FVector Seat = DreamCity::Transit::OffsetAt(Line, At, DreamCity::Transit::TrackOffset(Line, Track));
+					Runs[First + Track].Key.Add(Report.Places.Num());
 					Add(EKind::Train, Seat + FVector(0.0, 0.0, DreamCity::RailTop + Options.TrainWindow), RegionAt(Seat));
+				}
+			}
+			const int32 Forward = DreamCity::Transit::ForwardTrack(City.Transit, Line);
+			for (int32 Track = 0; Track < Line.Tracks; ++Track)
+			{
+				if (Track != Forward)
+				{
+					Algo::Reverse(Runs[First + Track].Key);
 				}
 			}
 		}
@@ -279,6 +330,22 @@ namespace DreamCity::Sight
 				Place.bConfusable = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2D::DotProduct(ToOne, ToOther), -1.0, 1.0))) < Options.Confusable;
 			}
 		});
+
+		// How far on each train's window is from where it is seen, and the longest way any rides not seeing it.
+		for (const TPair<TArray<int32>, bool>& Run : Runs)
+		{
+			TArray<bool> Seen;
+			for (const int32 Place : Run.Key)
+			{
+				Seen.Add(Report.Places[Place].bCrown);
+			}
+			const TArray<double> Ahead = AheadAlong(Seen, Options.Spacing, Run.Value);
+			for (int32 At = 0; At < Run.Key.Num(); ++At)
+			{
+				Report.Places[Run.Key[At]].Ahead = Ahead[At];
+			}
+			Report.LongestDark = FMath::Max(Report.LongestDark, LongestUnseen(Seen, Options.Spacing, Run.Value));
+		}
 
 		// How far each place on the streets is on foot from the nearest the crown is seen from.
 		TArray<FVector> Seeing;
@@ -328,5 +395,44 @@ namespace DreamCity::Sight
 		}
 		Out += TEXT("</svg>\n");
 		return Out;
+	}
+
+	TArray<double> AheadAlong(const TConstArrayView<bool> Seen, const double Spacing, const bool bLoop)
+	{
+		TArray<double> Out;
+		Out.Init(-1.0, Seen.Num());
+		// Back from its end, and, a loop, round again, each the next's distance a place on.
+		double Next = -1.0;
+		for (int32 Pass = 0; Pass < (bLoop ? 2 : 1); ++Pass)
+		{
+			for (int32 Index = Seen.Num() - 1; Index >= 0; --Index)
+			{
+				Next = Seen[Index] ? 0.0 : Next >= 0.0 ? Next + Spacing : -1.0;
+				Out[Index] = Next;
+			}
+		}
+		return Out;
+	}
+
+	double LongestUnseen(const TConstArrayView<bool> Seen, const double Spacing, const bool bLoop)
+	{
+		const int32 First = Seen.IndexOfByKey(true);
+		if (First == INDEX_NONE)
+		{
+			return Seen.Num() * Spacing;
+		}
+		int32 Longest = 0;
+		int32 Run = 0;
+		for (int32 Index = 0; Index < Seen.Num(); ++Index)
+		{
+			Run = Seen[Index] ? 0 : Run + 1;
+			Longest = FMath::Max(Longest, Run);
+		}
+		if (bLoop)
+		{
+			// Its end's run goes on into its start's.
+			Longest = FMath::Max(Longest, Run + First);
+		}
+		return Longest * Spacing;
 	}
 }
