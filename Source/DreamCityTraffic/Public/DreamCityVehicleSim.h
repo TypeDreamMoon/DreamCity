@@ -550,6 +550,26 @@ public:
 	/** Whether a vehicle comes on Track, and stays on it where none sees it, as the viewers stood when last gathered. */
 	bool MayBeOn(int32 Track) const;
 
+	/**
+	 * The tracks closed to traffic (Traffic.md, Roads closed): no vehicle's way goes into one, nor one choosing its own way
+	 * turns onto one where it has another; a track whose every way on is closed is closed with them. As they change, each
+	 * whose way left goes into one finds another, and one that has none goes nowhere in particular; one on a closed track
+	 * already drives off it as ever. None given, none closed.
+	 */
+	void SetClosed(TBitArray<> InClosed);
+
+	/** Whether Track is closed (SetClosed), as worked out: those given, and those that lead into nothing but them. */
+	bool IsClosed(int32 Track) const
+	{
+		return Closed.IsValidIndex(Track) && Closed[Track];
+	}
+
+	/** The tracks closed as worked out (SetClosed); null while none is, for FDreamCityLaneGraph::FindRoute. */
+	const TBitArray<>* GetClosed() const
+	{
+		return Closed.IsEmpty() ? nullptr : &Closed;
+	}
+
 	/** Where vehicles drive every step (Agents.md, Active areas): out of all of them, each driving once every OutsideEvery
 	 *  steps, by turns by its number, as far as those steps take it and never into what is ahead, changing lanes no more; one
 	 *  whose body is told from outside, every step. None, all every step. Not written with the traffic. */
@@ -779,6 +799,14 @@ private:
 	/** The movement a vehicle takes at the end of Lane: on its way, where it is going somewhere, else as it chooses. */
 	int32 ChooseNext(int32 Lane, FDreamCityVehicle& Vehicle);
 
+	/** Whether a way, past the track it starts on, goes into any track closed (SetClosed). */
+	bool GoesIntoClosed(TConstArrayView<int32> Route) const;
+
+	/** Vehicle on its way again as what is closed changed (SetClosed): by another way where its way left goes into what is
+	 *  closed, nowhere in particular where none goes there; the way it turns at the junction ahead chosen again where that is
+	 *  closed. */
+	void FindWayRound(FDreamCityVehicle& Vehicle);
+
 	/** Whether Other is a lane beside the lane Lane, going the same way. */
 	bool IsBeside(int32 Lane, int32 Other) const;
 
@@ -900,6 +928,9 @@ private:
 	TArray<int32> OpenPieces;
 	TArray<int32> ViewerWhole;
 	TArray<int32> ViewerOpen;
+
+	/** The tracks closed (SetClosed), as worked out; empty while none is. */
+	TBitArray<> Closed;
 
 	/** Where vehicles moving over still are, half in the lane they left, by track, front first: made with the step's order. */
 	TMap<int32, TArray<FDreamCityObstacle>> Ghosts;

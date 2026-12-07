@@ -2,6 +2,7 @@
 
 #include "DreamCityVehicleSim.h"
 
+#include "Algo/AnyOf.h"
 #include "Async/ParallelFor.h"
 #include "DreamCityCrossings.h"
 #include "DreamCityLaneGraph.h"
@@ -430,11 +431,24 @@ void FDreamCityVehicleSim::SetPolicy(TSharedPtr<IDreamCityTrafficPolicy> InPolic
 int32 FDreamCityVehicleSim::ChooseMovement(const int32 Lane, const FDreamCityVehicle& Vehicle)
 {
 	using namespace DreamCityVehicleSimPrivate;
-	const TConstArrayView<int32> Options = Graph->NextOf(Lane);
-	if (Options.IsEmpty())
+	const TConstArrayView<int32> All = Graph->NextOf(Lane);
+	if (All.IsEmpty())
 	{
 		return INDEX_NONE;
 	}
+	// None closed, where any way on is open: every one closed, on as ever.
+	TArray<int32, TInlineAllocator<8>> Open;
+	if (!Closed.IsEmpty())
+	{
+		for (const int32 Movement : All)
+		{
+			if (!IsClosed(Movement))
+			{
+				Open.Add(Movement);
+			}
+		}
+	}
+	const TConstArrayView<int32> Options = Open.IsEmpty() ? All : TConstArrayView<int32>(Open);
 	TArray<double, TInlineAllocator<8>> Weights;
 	for (const int32 Movement : Options)
 	{
@@ -467,8 +481,8 @@ int32 FDreamCityVehicleSim::ChooseNext(const int32 Lane, FDreamCityVehicle& Vehi
 	if (Vehicle.GoalTrack != INDEX_NONE && !Vehicle.bArrived)
 	{
 		// On its way: the next track of it; or where it moves over to the lane beside first, for now as it chooses, should it
-		// find no room to.
-		if (Vehicle.Route.Num() >= 2 && Vehicle.Route[0] == Lane)
+		// find no room to. A way that goes into what is closed, found again.
+		if (Vehicle.Route.Num() >= 2 && Vehicle.Route[0] == Lane && !GoesIntoClosed(Vehicle.Route))
 		{
 			if (Graph->NextOf(Lane).Contains(Vehicle.Route[1]))
 			{
@@ -481,7 +495,7 @@ int32 FDreamCityVehicleSim::ChooseNext(const int32 Lane, FDreamCityVehicle& Vehi
 		}
 		if (Lane != Vehicle.GoalTrack)
 		{
-			Vehicle.Route = Graph->FindRoute(Lane, Vehicle.GoalTrack);
+			Vehicle.Route = Graph->FindRoute(Lane, Vehicle.GoalTrack, GetClosed());
 			if (Vehicle.Route.Num() >= 2 && Vehicle.Route[0] == Lane && Graph->NextOf(Lane).Contains(Vehicle.Route[1]))
 			{
 				return Vehicle.Route[1];
@@ -522,7 +536,7 @@ bool FDreamCityVehicleSim::SetGoal(const FDreamCityAgentHandle& Handle, const in
 	}
 	// Through a junction: on its way from the lane it comes onto.
 	const TConstArrayView<int32> Onto = Graph->NextOf(On);
-	TArray<int32> Way = Onto.IsEmpty() ? TArray<int32>() : Graph->FindRoute(Onto[0], Track);
+	TArray<int32> Way = Onto.IsEmpty() ? TArray<int32>() : Graph->FindRoute(Onto[0], Track, GetClosed());
 	if (Way.IsEmpty())
 	{
 		Vehicle->GoalTrack = INDEX_NONE;
@@ -2317,6 +2331,102 @@ bool FDreamCityVehicleSim::MayBeOn(const int32 Track) const
 		|| ViewerOpen.Contains(OpenPieces[Track]);
 }
 
+void FDreamCityVehicleSim::SetClosed(TBitArray<> InClosed)
+{
+	if (InClosed.Find(true) == INDEX_NONE)
+	{
+		InClosed.Reset();
+	}
+	else
+	{
+		// A track whose every way on is closed leads nowhere but into them: closed with them, back as far as that holds.
+		InClosed.SetNum(Graph->GetTracks().Num(), false);
+		TArray<int32> Work;
+		for (TConstSetBitIterator<> It(InClosed); It; ++It)
+		{
+			Work.Add(It.GetIndex());
+		}
+		while (!Work.IsEmpty())
+		{
+			const int32 Track = Work.Pop(EAllowShrinking::No);
+			for (const int32 Before : Graph->PreviousOf(Track))
+			{
+				if (!InClosed[Before] && !Algo::AnyOf(Graph->NextOf(Before), [&InClosed](const int32 Next) { return !InClosed[Next]; }))
+				{
+					InClosed[Before] = true;
+					Work.Add(Before);
+				}
+			}
+		}
+	}
+	if (InClosed == Closed)
+	{
+		return;
+	}
+	Closed = MoveTemp(InClosed);
+	// The lanes new vehicles come on found again.
+	GatheredAt.Reset();
+	Vehicles.ForEach([this](const int32, FDreamCityVehicle& Vehicle)
+	{
+		FindWayRound(Vehicle);
+	});
+}
+
+bool FDreamCityVehicleSim::GoesIntoClosed(const TConstArrayView<int32> Route) const
+{
+	if (Closed.IsEmpty())
+	{
+		return false;
+	}
+	for (int32 Index = 1; Index < Route.Num(); ++Index)
+	{
+		if (IsClosed(Route[Index]))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void FDreamCityVehicleSim::FindWayRound(FDreamCityVehicle& Vehicle)
+{
+	// One whose place is told from outside goes where whoever tells it says.
+	if (Vehicle.bExternal || !Graph->GetTracks().IsValidIndex(Vehicle.Place.Track))
+	{
+		return;
+	}
+	const int32 On = Vehicle.Place.Track;
+	const bool bOnLane = Graph->GetTrack(On).IsLane();
+	if (Vehicle.GoalTrack != INDEX_NONE && !Vehicle.bArrived)
+	{
+		if (!GoesIntoClosed(Vehicle.Route))
+		{
+			return;
+		}
+		Vehicle.Route.Reset();
+		if (bOnLane)
+		{
+			Vehicle.NextMovement = ChooseNext(On, Vehicle);
+			return;
+		}
+		// Through a junction: on its way from the lane it comes onto, closed or not -- it is on its way onto it already.
+		const TConstArrayView<int32> Onto = Graph->NextOf(On);
+		TArray<int32> Way = Onto.IsEmpty() ? TArray<int32>() : Graph->FindRoute(Onto[0], Vehicle.GoalTrack, GetClosed());
+		if (Way.IsEmpty())
+		{
+			Vehicle.GoalTrack = INDEX_NONE;
+			return;
+		}
+		Way.Insert(On, 0);
+		Vehicle.Route = MoveTemp(Way);
+		return;
+	}
+	if (bOnLane && Vehicle.NextMovement != INDEX_NONE && IsClosed(Vehicle.NextMovement))
+	{
+		Vehicle.NextMovement = ChooseNext(On, Vehicle);
+	}
+}
+
 void FDreamCityVehicleSim::Gather(const TConstArrayView<FDreamCityViewer> Viewers)
 {
 	using namespace DreamCityVehicleSimPrivate;
@@ -2366,8 +2476,8 @@ void FDreamCityVehicleSim::Gather(const TConstArrayView<FDreamCityViewer> Viewer
 	double Total = 0.0;
 	for (const int32 Track : Near)
 	{
-		// Lanes for all, where the viewers' own lanes reach.
-		if (Graph->GetTrack(Track).IsLane() && Graph->GetTrack(Track).Length > 0.0 && !Graph->GetTrack(Track).bBus && MayBeOn(Track))
+		// Lanes for all, where the viewers' own lanes reach; none closed.
+		if (Graph->GetTrack(Track).IsLane() && Graph->GetTrack(Track).Length > 0.0 && !Graph->GetTrack(Track).bBus && MayBeOn(Track) && !IsClosed(Track))
 		{
 			Candidates.Add(Track);
 		}
