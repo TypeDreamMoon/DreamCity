@@ -698,7 +698,8 @@ private:
 	/** What a vehicle has ahead of it, from where everything was at the step's start. */
 	FAhead Ahead(int32 Slot) const;
 
-	/** How far over towards the kerb a vehicle can be in the lane it is on, cm: as the lane's width and its own leave room. */
+	/** How far over towards the kerb a vehicle can be in the lane it is on, cm: as the lane's width and its own leave room -- a
+	 *  body pulling in to its place short of the lane's edge, a kerb there and not a gutter. */
 	double MaxSide(const FDreamCityVehicle& Vehicle) const;
 
 	/** Whether Passing has room to go by Ahead, in the same lane, beside it. Of the two, one whose body has told where it is goes

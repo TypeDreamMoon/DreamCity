@@ -16,6 +16,13 @@ namespace DreamCityVehicleSimPrivate
 	constexpr double SideRate = 100.0;
 	constexpr double KerbOverhang = 40.0;
 
+	/** A body pulling in to its place has a kerb to meet where the lane ends, not a gutter: how far short of its lane's edge it
+	 *  keeps, cm; and going over towards it, how fast it eases over for how fast it goes -- at most so steep at the kerb (8 degrees), its front corner not
+	 *  run up against the kerb's face -- and the least it eases over at, as at 1 m/s. */
+	constexpr double BodyKerbClear = 10.0;
+	constexpr double BodySideSlope = 0.14;
+	constexpr double BodySideLeastSpeed = 100.0;
+
 	/** How far one pulled over keeps from the cars parked beside its lane, cm. */
 	constexpr double ParkedClearance = 15.0;
 	constexpr double PassRoom = 30.0;
@@ -1436,7 +1443,15 @@ double FDreamCityVehicleSim::Accelerate(const FDreamCityVehicle& Vehicle, const 
 
 double FDreamCityVehicleSim::MaxSide(const FDreamCityVehicle& Vehicle) const
 {
-	return MaxSideOf(Vehicle.Place.Track, Vehicle.Kind);
+	using namespace DreamCityVehicleSimPrivate;
+	const double Most = MaxSideOf(Vehicle.Place.Track, Vehicle.Kind);
+	const FDreamCityTrack* Lane = Graph->GetTracks().IsValidIndex(Vehicle.Place.Track) ? &Graph->GetTrack(Vehicle.Place.Track) : nullptr;
+	if (!Vehicle.bExternal || !Lane || !Kinds.IsValidIndex(Vehicle.Kind) || !IsBoundForItsPlacesSide(Vehicle))
+	{
+		return Most;
+	}
+	// A body pulling in to its place: no further than its lane's edge, BodyKerbClear short of it.
+	return FMath::Max(FMath::Min(Most, Lane->Width * 0.5 - Kinds[Vehicle.Kind].Width * 0.5 - BodyKerbClear), 0.0);
 }
 
 bool FDreamCityVehicleSim::CanPass(const FDreamCityVehicle& Passing, const FDreamCityVehicle& Ahead) const
@@ -1643,8 +1658,11 @@ void FDreamCityVehicleSim::TendSide(const int32 Slot, const double DeltaSeconds)
 	const bool bAside = Vehicle.Yield == EDreamCityYield::Aside || Vehicle.Yield == EDreamCityYield::Stop;
 	const double Asked = bToKerb ? Told.Side : bAside ? Most : Vehicle.Orders.bPriority && Vehicle.bByCentre ? -Most : Vehicle.Orders.Side;
 	const double Wanted = SideHeldBy(Slot, FMath::Clamp(Asked, -Most, Most));
+	// A body pulling in eases over towards the kerb no steeper than BodySideSlope for how fast it goes: driven after the side,
+	// its front would meet the kerb at an angle it cannot be steered off.
+	const double Rate = Vehicle.bExternal && bToKerb && Wanted > Vehicle.Side ? FMath::Min(SideRate, FMath::Max(Vehicle.Speed, BodySideLeastSpeed) * BodySideSlope) : SideRate;
 	Vehicle.PreviousSide = Vehicle.Side;
-	Vehicle.Side = Vehicle.Side + FMath::Clamp(Wanted - Vehicle.Side, -SideRate * DeltaSeconds, SideRate * DeltaSeconds);
+	Vehicle.Side = Vehicle.Side + FMath::Clamp(Wanted - Vehicle.Side, -Rate * DeltaSeconds, Rate * DeltaSeconds);
 	// Back in its lane: the pull over done.
 	if (Vehicle.PullStage == EDreamCityPullStage::Merging && Vehicle.bMayMerge && FMath::Abs(Vehicle.Side - Wanted) < 1.0)
 	{
