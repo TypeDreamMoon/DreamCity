@@ -144,7 +144,8 @@ in a game. Each step:
   goes nowhere for something else -- no room on its way out, a jam past it -- and is waited for no more. Who waits for whom is so an order -- the road,
   then the turn, then who came first -- and nobody waits round in a circle. One that has waited at its line
   `YieldPatience` (12 s) is let go: whoever has the way over it and can still stop comfortably stops at its own line for
-  it, and it goes past one with the way standing so. A stream of traffic never keeps one turning across it, or one on a
+  it, and it goes past one with the way standing so -- unless its way out has no room for it: let go, it would go nowhere,
+  and the junction would be held for it as long. A stream of traffic never keeps one turning across it, or one on a
   side street, waiting for ever.
 - **Following.** Every vehicle's acceleration is the intelligent driver model's, from where everything was at the step's
   start: what is ahead -- the vehicle in front on its lane, the back of one still coming off it into the junction,
