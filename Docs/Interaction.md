@@ -340,17 +340,31 @@ snapshot as it was taken, all in that frame, its pieces that stand otherwise and
 block left as it is. Or it puts some blocks back as baked, `ResetBlocks(City, Blocks)`. Each piece is of the block it was
 baked in, by where it was baked: a bench on a road's sidewalk of the block on that side of the road, and one knocked into
 the next block of its own still. Blocks given none, every block's and what stands on none; `NumChangedIn` counts a block's
-changed.
+changed. Where pieces changed is told once as all are set, each place one box (`OnAreaChanged`, `IsTellingAreas` true as it
+is), then `OnAreasTold` once, and what stands in the way once: the navigation gathers the cells the places meet and makes
+each again once, not once for each piece or place there.
+
+Where setting many pieces in a frame would show, a game spreads it over frames, `SetBlockSpread` (`FDreamCityBlockSpread`,
+off as made): what is set is worked out in the frame asked and its pieces set at most so many a frame (`PiecesPerFrame`), or
+for so long a frame (`MillisecondsPerFrame`, at least one piece), the first share in that frame; where pieces changed and what
+stands in the way still told once, as the last is set, and `OnBlocksSet` said then. Spread, `RestoreBlocks` gives back what
+it worked out -- `PutBack` and `ResetBlocks`'s count what is to be put back, not what was. `IsSettingBlocks` says whether
+blocks are being set yet, `FinishBlocks` sets the rest at once, and `GetBlockSpreadStats` how the last were set: over how many
+frames, the longest frame's share and how long the telling took. Taking blocks, taking back or resetting others, taking back
+the whole city or some pieces, or a save of the crowd's, finishes those being set first; turned off, so does the switch. Off,
+it all happens in the frame asked as before.
 
 A snapshot (`FDreamCityBlockSnapshot`) keeps what a save keeps of each piece that stands other than baked -- knocked over,
 broken, bent, moved, a door open, a game's flags; one going where it is now, one carried put down where it is, taken from
 whoever carries it as the snapshot is taken back (`OnCarryLost`) -- and of each block its print: where its middle is, how
-large it is, its region and the roads round it. What an owner hid or drew another in place of is the owner's, and a door's
-lock a game's to set as it goes: neither is taken, put back or reset. What was flung from a piece broken is not kept: a
-piece broken is taken back broken, nothing flung. A snapshot is kept in memory; every field is a save's, should a game write it.
+large it is, its region, the roads round it and its corners -- where its boundary turns from one of them to another. What an
+owner hid or drew another in place of is the owner's, and a door's lock a game's to set as it goes: neither is taken, put
+back or reset. What was flung from a piece broken is not kept: a piece broken is taken back broken, nothing flung. A snapshot
+is kept in memory; every field is a save's, should a game write it.
 
 Baked anew, a block whose identity is no more is found again by its print (`DreamCity::Blocks::Follow`): the block of its
-region whose middle is within 8 m and whose area is from half to twice, sharing the most of its roads, then the nearest; a
+region whose middle is within 8 m and whose area is from half to twice, sharing the most of its roads, then of its corners,
+then the nearest; a
 piece whose identity is no more, by its kit's slot within a metre of where it was baked, in its block. A block not found is
 left as the city has it, its pieces lost. `RestoreBlocks` gives back what it did block by block
 (`FDreamCityBlockRestoreReport`) and says it in a line (`DCI1025`), a warning where a block or a piece was not found.
@@ -358,6 +372,12 @@ left as the city has it, its pieces lost. `RestoreBlocks` gives back what it did
 `DreamCity::Blocks` (`DreamCityBlockQuery.h`) asks of a city's blocks on any thread, by their shapes to the road centrelines,
 not their bounds: the block a point is in (`BlockAt`, none on a centreline or outside the city), those a circle or a polygon
 meets (`BlocksWithin`, `BlocksIn`, by identity), a block's region (`RegionOf`).
+
+A blueprint asks the same of a city (`UDreamCityBlocksLibrary`: `BlockAt`, `BlocksWithin`, `BlocksIn`, `FindBlock`,
+`RegionOfBlock`) and takes, puts back and resets blocks through the city's interaction component (`CaptureBlocks`,
+`RestoreBlocks`, `ResetBlocks`, `NumChangedIn`), each block named by its identity as text. A name that is no block's is said
+(`DCI1026`) and left out; of names none of which is a block's, nothing is taken or reset -- not the whole city, as none named
+is. How long taking back 200 pieces takes is timed by `CityPerf.Interact.Blocks`.
 
 ## A story's pieces
 
@@ -428,6 +448,7 @@ gives it back at once, a save and a load. What the doors, the points used and th
 | `DCI1023` | warning | a slot claimed or taken into use through the Smart Objects that Dream City will not have them hold: put out of it |
 | `DCI1024` | warning | no Smart Object definitions named, or none of a kind of point: those points not made Smart Objects, said once each |
 | `DCI1025` | log, warning | a snapshot of blocks taken back: how many of its blocks and pieces by identity, found again and not found; a warning where any was not, or a block to take is none |
+| `DCI1026` | warning | a blueprint named a block of a city's that is none, to take, reset or count: left out |
 | `DCG5082` | warning | a piece of a slot that moves is bent onto a curve (`Fit = Deform`): drawn as triangles, it does not move and is no item |
 
 ## Not yet

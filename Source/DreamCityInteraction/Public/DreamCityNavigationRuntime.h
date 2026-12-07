@@ -10,6 +10,7 @@
 
 class AActor;
 class UDreamCityData;
+class UDreamCityInteractionSubsystem;
 class UNavAreaBase;
 struct FDreamCityDrawnCell;
 
@@ -169,6 +170,10 @@ private:
 	void CellDrawn(const FDreamCityDrawnCell& Cell, const FBox& Bounds);
 	void CellGone(FObjectKey Owner, const FIntPoint& Cell);
 	void AreaChanged(const UDreamCityData& City, const FBox& Before, const FBox& After);
+	/** The cells gathered as many places were told made again, each once. */
+	void AreasTold();
+	/** Its obstacles found again and its marks made again, the navigation told where they changed. */
+	void Refind(FCell& Cell);
 	void DoorAccessChanged(const UDreamCityData* City, TConstArrayView<int32> Items);
 
 	/** A door's mark now, as the public asks. */
@@ -191,5 +196,8 @@ private:
 	TArray<FDoorKey> Named;
 	TArray<FDoorKey> Whole;
 	TMap<FObjectKey, TWeakObjectPtr<const UDreamCityData>> Cities;
-	FDelegateHandle DrawnHandle, GoneHandle, AreaHandle, DoorHandle;
+	FDelegateHandle DrawnHandle, GoneHandle, AreaHandle, DoorHandle, ToldHandle;
+	/** The cells a place told meets, gathered as the interaction tells many (IsTellingAreas). */
+	TSet<FCellKey> Stale;
+	TWeakObjectPtr<UDreamCityInteractionSubsystem> Teller;
 };

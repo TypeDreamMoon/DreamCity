@@ -18,6 +18,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/ScopeExit.h"
 
 namespace DreamCityInteractionPiecesPrivate
 {
@@ -99,7 +100,7 @@ void UDreamCityInteractionSubsystem::SetPieceStateAs(const UDreamCityData& City,
 		}
 		if (const FBox After = BoxOf(City, Piece, nullptr); After != Before && !IsDoor(City, ItemOf(City, Piece)))
 		{
-			OnAreaChanged.Broadcast(City, Before, After);
+			TellAreaChanged(City, Before, After);
 		}
 		TellDoorChanged(City, Piece, Was, FDreamCityPieceState());
 		return;
@@ -145,7 +146,7 @@ void UDreamCityInteractionSubsystem::SetPieceStateAs(const UDreamCityData& City,
 	// Where it stands told only as that changes: not for a game's flags, nor a door -- its opening and lock told as its access.
 	if (const FBox After = BoxOf(City, Piece, &Kept); After != Before && !IsDoor(City, ItemOf(City, Piece)))
 	{
-		OnAreaChanged.Broadcast(City, Before, After);
+		TellAreaChanged(City, Before, After);
 	}
 	TellDoorChanged(City, Piece, bWas ? Was : FDreamCityPieceState(), Kept);
 	// Too many changed: the one changed longest ago and seen by nobody lately put back, none its owner's nor kept over rounds.
@@ -284,6 +285,11 @@ bool UDreamCityInteractionSubsystem::SetLightsOff(const UDreamCityData& City, co
 
 void UDreamCityInteractionSubsystem::TellBlockers()
 {
+	if (TellingHeld > 0)
+	{
+		bBlockersOwed = true;
+		return;
+	}
 	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
 	if (!Agents)
 	{
@@ -312,6 +318,114 @@ void UDreamCityInteractionSubsystem::TellBlockers()
 		}
 	}
 	Agents->SetBlockers(this, MoveTemp(Blockers));
+}
+
+void UDreamCityInteractionSubsystem::HoldTelling()
+{
+	++TellingHeld;
+}
+
+void UDreamCityInteractionSubsystem::LetGoTelling()
+{
+	if (TellingHeld == 0 || --TellingHeld > 0)
+	{
+		return;
+	}
+	TMap<TObjectKey<UDreamCityData>, TArray<FBox>> Areas = MoveTemp(HeldAreas);
+	HeldAreas.Reset();
+	if (bBlockersOwed)
+	{
+		bBlockersOwed = false;
+		TellBlockers();
+	}
+	if (Areas.IsEmpty())
+	{
+		return;
+	}
+	bTellingAreas = true;
+	ON_SCOPE_EXIT
+	{
+		bTellingAreas = false;
+		OnAreasTold.Broadcast();
+	};
+	for (TPair<TObjectKey<UDreamCityData>, TArray<FBox>>& Of : Areas)
+	{
+		const UDreamCityData* City = Of.Key.ResolveObjectPtr();
+		const TArray<FBox>& Boxes = Of.Value;
+		if (!City || Boxes.IsEmpty())
+		{
+			continue;
+		}
+		// Those within the gap of each other as one: each box by the squares it reaches into, those of a square met paired.
+		constexpr double Square = 2000.0;
+		TArray<int32> Parent;
+		Parent.SetNum(Boxes.Num());
+		for (int32 Index = 0; Index < Boxes.Num(); ++Index)
+		{
+			Parent[Index] = Index;
+		}
+		const auto Root = [&Parent](int32 Index)
+		{
+			while (Parent[Index] != Index)
+			{
+				Parent[Index] = Parent[Parent[Index]];
+				Index = Parent[Index];
+			}
+			return Index;
+		};
+		TMap<FIntVector, TArray<int32>> Squares;
+		for (int32 Index = 0; Index < Boxes.Num(); ++Index)
+		{
+			const FBox Reach = Boxes[Index].ExpandBy(HeldAreaGap * 0.5);
+			const FIntVector From(FMath::FloorToInt32(Reach.Min.X / Square), FMath::FloorToInt32(Reach.Min.Y / Square), FMath::FloorToInt32(Reach.Min.Z / Square));
+			const FIntVector To(FMath::FloorToInt32(Reach.Max.X / Square), FMath::FloorToInt32(Reach.Max.Y / Square), FMath::FloorToInt32(Reach.Max.Z / Square));
+			for (int32 Z = From.Z; Z <= To.Z; ++Z)
+			{
+				for (int32 Y = From.Y; Y <= To.Y; ++Y)
+				{
+					for (int32 X = From.X; X <= To.X; ++X)
+					{
+						TArray<int32>& In = Squares.FindOrAdd(FIntVector(X, Y, Z));
+						for (const int32 Other : In)
+						{
+							if (Root(Other) != Root(Index) && Boxes[Other].ExpandBy(HeldAreaGap * 0.5).Intersect(Reach))
+							{
+								Parent[Root(Other)] = Root(Index);
+							}
+						}
+						In.Add(Index);
+					}
+				}
+			}
+		}
+		TMap<int32, FBox> Merged;
+		for (int32 Index = 0; Index < Boxes.Num(); ++Index)
+		{
+			FBox& Into = Merged.FindOrAdd(Root(Index), FBox(ForceInit));
+			Into += Boxes[Index];
+		}
+		for (const TPair<int32, FBox>& Each : Merged)
+		{
+			OnAreaChanged.Broadcast(*City, Each.Value, FBox(ForceInit));
+		}
+	}
+}
+
+void UDreamCityInteractionSubsystem::TellAreaChanged(const UDreamCityData& City, const FBox& Before, const FBox& After)
+{
+	if (TellingHeld == 0)
+	{
+		OnAreaChanged.Broadcast(City, Before, After);
+		return;
+	}
+	TArray<FBox>& Held = HeldAreas.FindOrAdd(TObjectKey<UDreamCityData>(&City));
+	for (const FBox& Box : { Before, After })
+	{
+		if (Box.IsValid)
+		{
+			Held.Add(Box);
+		}
+	}
 }
 
 void UDreamCityInteractionSubsystem::ApplyToOriginal(const UDreamCityData& City, const FDreamCityId& Piece, FDreamCityPieceState* State, const FDreamCityPieceState* Was)

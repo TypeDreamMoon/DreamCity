@@ -41,7 +41,7 @@ struct DREAMCITYINTERACTION_API FDreamCityBlockPieceSaved
  * print. Not what an owner hid or drew another in place of, nor a door's lock: those are a game's to set as it goes (Interaction.md,
  * Snapshots). Kept in memory by a game; every field a save's, should a game write it.
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct DREAMCITYINTERACTION_API FDreamCityBlockSnapshot
 {
 	GENERATED_BODY()
@@ -107,7 +107,7 @@ struct DREAMCITYINTERACTION_API FDreamCityBlockRestored
 };
 
 /** What taking back a snapshot did, block by block (Interaction.md, Snapshots). */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct DREAMCITYINTERACTION_API FDreamCityBlockRestoreReport
 {
 	GENERATED_BODY()
@@ -116,21 +116,75 @@ struct DREAMCITYINTERACTION_API FDreamCityBlockRestoreReport
 	TArray<FDreamCityBlockRestored> Blocks;
 
 	/** Of the snapshot's pieces, all its blocks': set by identity, found again, and lost. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City|Blocks")
 	int32 Direct = 0;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City|Blocks")
 	int32 Followed = 0;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City|Blocks")
 	int32 Lost = 0;
 
 	/** Pieces of its blocks that stood other than baked and the snapshot had not: put back. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City|Blocks")
 	int32 PutBack = 0;
+
+	/** Of its blocks: those found again by their prints, and those not found, whose pieces stand as the city has them. */
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City|Blocks")
+	int32 BlocksFollowed = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City|Blocks")
+	int32 BlocksNotFound = 0;
 
 	int32 NumBlocks(const EDreamCityBlockRestored How) const
 	{
 		return Blocks.FilterByPredicate([How](const FDreamCityBlockRestored& Each) { return Each.How == How; }).Num();
 	}
+};
+
+/**
+ * Whether blocks taken back or put back as baked (UDreamCityInteractionSubsystem::RestoreBlocks, ResetBlocks) are set over the
+ * frames the world runs rather than all in the frame asked, and how much a frame (Interaction.md, Snapshots). Off, all in that
+ * frame. On, what is set is worked out in that frame and its pieces set a share a frame, the first share in that frame; where
+ * pieces changed and what stands in the way told once as the last is set.
+ */
+USTRUCT(BlueprintType)
+struct DREAMCITYINTERACTION_API FDreamCityBlockSpread
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Blocks")
+	bool bSpread = false;
+
+	/** The most pieces set a frame; at least one. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Blocks", meta = (ClampMin = 1))
+	int32 PiecesPerFrame = 50;
+
+	/** How long a frame may set pieces for, ms, at least one piece a frame; none, 0. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Blocks", meta = (ClampMin = 0))
+	float MillisecondsPerFrame = 0.0f;
+};
+
+/** How the last blocks taken back or put back were set: over how many frames, and how long the longest frame's share took, ms
+ *  -- the last's with where pieces changed told. */
+USTRUCT(BlueprintType)
+struct DREAMCITYINTERACTION_API FDreamCityBlockSpreadStats
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City|Blocks")
+	int32 Frames = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City|Blocks")
+	int32 Pieces = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City|Blocks")
+	float WorstMilliseconds = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City|Blocks")
+	float TotalMilliseconds = 0.0f;
+
+	/** Of the last frame's, how long telling where pieces changed and what stands in the way took, ms. */
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City|Blocks")
+	float TellMilliseconds = 0.0f;
 };

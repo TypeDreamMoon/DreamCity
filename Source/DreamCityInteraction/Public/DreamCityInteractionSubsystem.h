@@ -358,17 +358,45 @@ public:
 	FDreamCityBlockSnapshot CaptureBlocks(const UDreamCityData& City, TConstArrayView<FDreamCityId> Blocks);
 
 	/**
-	 * Takes a snapshot back, all of it in this frame: each of its blocks the city has -- by identity, else found again by its
-	 * print -- as the snapshot had it, its pieces that stand otherwise and the snapshot had not put back; every other block left
-	 * as it is. A piece of the snapshot the city has no longer is found again by its slot and where it was baked, within
-	 * FollowPieceWithin, in its block; else lost. What an owner hid or drew another in place of, and a door's lock, left as they
-	 * are. Said in a line (DCI1025), a warning where anything was lost.
+	 * Takes a snapshot back, all of it in this frame, or over frames as the spread says (SetBlockSpread): each of its blocks the
+	 * city has -- by identity, else found again by its print -- as the snapshot had it, its pieces that stand otherwise and the
+	 * snapshot had not put back; every other block left as it is. A piece of the snapshot the city has no longer is found again
+	 * by its slot and where it was baked, within FollowPieceWithin, in its block; else lost. What an owner hid or drew another in
+	 * place of, and a door's lock, left as they are. Said in a line (DCI1025) as all is set, a warning where anything was lost.
+	 * Spread, the report's PutBack is how many are to be put back, the line how many were.
 	 */
 	FDreamCityBlockRestoreReport RestoreBlocks(const UDreamCityData& City, const FDreamCityBlockSnapshot& Snapshot);
 
 	/** Puts back as baked every piece of City's blocks given that stands otherwise -- every block's and what stands on none,
-	 *  Blocks empty -- but what an owner hid or drew another in place of, and a door's lock; how many. */
+	 *  Blocks empty -- but what an owner hid or drew another in place of, and a door's lock, in this frame or over frames as the
+	 *  spread says; how many, or spread, how many are to be. */
 	int32 ResetBlocks(const UDreamCityData& City, TConstArrayView<FDreamCityId> Blocks);
+
+	/** Whether blocks taken back or put back are set over frames, and how much a frame; off unless set. */
+	void SetBlockSpread(const FDreamCityBlockSpread& Spread);
+	const FDreamCityBlockSpread& GetBlockSpread() const
+	{
+		return BlockSpread;
+	}
+
+	/** Whether blocks taken back or put back over frames are being set still. */
+	bool IsSettingBlocks() const
+	{
+		return BlockJob.IsSet();
+	}
+
+	/** What is left of blocks being set over frames set now, and told. Done of itself before blocks are taken, taken back or put
+	 *  back again, a city's pieces taken or taken back for a save, or a new round begun. */
+	void FinishBlocks();
+
+	/** How the last blocks taken back or put back were set. */
+	const FDreamCityBlockSpreadStats& GetBlockSpreadStats() const
+	{
+		return BlockSpreadStats;
+	}
+
+	/** Told as blocks taken back or put back are all set -- at once, or over frames as the last is. */
+	TMulticastDelegate<void(const UDreamCityData& City)> OnBlocksSet;
 
 	/** How many of the pieces baked in Block stand other than baked now -- what an owner changed not counted. */
 	int32 NumChangedIn(const UDreamCityData& City, const FDreamCityId& Block);
@@ -381,8 +409,15 @@ public:
 
 	/** Told as a piece of a city stands other than it did, the box it stood in before and the box it stands in now -- either
 	 *  empty where it stood or stands nowhere: what the navigation is made again round. Not a door's: its opening and lock are
-	 *  told by OnDoorAccessChanged. */
+	 *  told by OnDoorAccessChanged. Blocks taken back or put back as baked are told once as all their pieces are set: each
+	 *  place where pieces changed as one box, Before, After empty. */
 	TMulticastDelegate<void(const UDreamCityData& City, const FBox& Before, const FBox& After)> OnAreaChanged;
+
+	/** Said once after the places of such pieces have each been told (OnAreaChanged): a listener that makes something again
+	 *  round each may gather them while IsTellingAreas and make each thing again once, here. */
+	TMulticastDelegate<void()> OnAreasTold;
+
+	bool IsTellingAreas() const { return bTellingAreas; }
 
 	/**
 	 * What of City's pieces that move stands in the way within Where now, each piece once and the box it stands in, in the
@@ -785,6 +820,52 @@ private:
 	/** The pieces moved of every city told to the world's agents as what stands in the way (UDreamCityAgentsSubsystem::
 	 *  SetBlockers): each as the box of its mesh where it lies, and the mesh. */
 	void TellBlockers();
+
+	/**
+	 * Many pieces set at once -- blocks taken back or put back as baked: while held, where pieces stand changed and what stands
+	 * in the way are gathered rather than told; as the last hold is let go, told once -- the boxes that overlap, or come within
+	 * HeldAreaGap of each other, as one (OnAreaChanged) -- so that the navigation is made again round each place once and not
+	 * once for each piece there.
+	 */
+	void HoldTelling();
+	void LetGoTelling();
+	void TellAreaChanged(const UDreamCityData& City, const FBox& Before, const FBox& After);
+	static constexpr double HeldAreaGap = 200.0;
+	int32 TellingHeld = 0;
+	bool bBlockersOwed = false;
+	/** Whether the places held are being told (IsTellingAreas). */
+	bool bTellingAreas = false;
+	TMap<TObjectKey<UDreamCityData>, TArray<FBox>> HeldAreas;
+
+	/** Blocks being taken back or put back: each piece to set, as a snapshot had it or as baked, in order. */
+	struct FBlockStep
+	{
+		FDreamCityId Piece;
+		bool bSaved = false;
+		FDreamCityPieceStateSaved Saved;
+	};
+	struct FBlockJob
+	{
+		TWeakObjectPtr<const UDreamCityData> City;
+		TArray<FBlockStep> Steps;
+		int32 Next = 0;
+		uint64 StartedFrame = 0;
+		/** A snapshot taken back, with its report; else blocks put back as baked. */
+		bool bRestore = false;
+		FDreamCityBlockRestoreReport Report;
+		int32 Put = 0;
+		TArray<TPair<FDreamCityId, FDreamCitySpotUser>> Lost;
+	};
+	FDreamCityBlockSpread BlockSpread;
+	FDreamCityBlockSpreadStats BlockSpreadStats;
+	TOptional<FBlockJob> BlockJob;
+
+	/** Begins setting Job: all of it now with the spread off -- what it did into OutReport or OutPut -- else its first share. */
+	void StartBlockJob(FBlockJob&& Job, FDreamCityBlockRestoreReport* OutReport = nullptr, int32* OutPut = nullptr);
+	FDreamCityBlockRestoreReport* BlockReportOut = nullptr;
+	int32* BlockPutOut = nullptr;
+	/** Sets the steps of the job begun up to a frame's share, or all; told and ended as its last is set. */
+	void TendBlocks(bool bAll);
 
 	/** An item's own lights (its Links that are lights) put off at the city's night, or on again; whether it has any. */
 	bool SetLightsOff(const UDreamCityData& City, int32 Item, bool bOff);

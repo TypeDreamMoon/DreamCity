@@ -109,6 +109,8 @@ FDreamCityBlockIndex::FDreamCityBlockIndex(const UDreamCityData& InCity)
 {
 	using namespace DreamCityBlockQueryPrivate;
 	Bounds.Reserve(InCity.Blocks.Num());
+	Corners.SetNum(InCity.Blocks.Num());
+	const FDreamCityBlockCorners Finder(InCity.Network);
 	for (int32 Index = 0; Index < InCity.Blocks.Num(); ++Index)
 	{
 		const FDreamCityBlock& Block = InCity.Blocks[Index];
@@ -122,6 +124,7 @@ FDreamCityBlockIndex::FDreamCityBlockIndex(const UDreamCityData& InCity)
 		}
 		Bounds.Add(Box);
 		ById.Add(Block.Id, Index);
+		Corners[Index] = Finder.Of(Block);
 		if (!Box.bIsValid)
 		{
 			continue;
@@ -232,6 +235,12 @@ int32 FDreamCityBlockIndex::IndexOf(const FDreamCityId& Block) const
 	return Index ? *Index : INDEX_NONE;
 }
 
+const TArray<FDreamCityId>& FDreamCityBlockIndex::CornersOf(const int32 Block) const
+{
+	static const TArray<FDreamCityId> None;
+	return Corners.IsValidIndex(Block) ? Corners[Block] : None;
+}
+
 TSharedRef<const FDreamCityBlockIndex> DreamCity::Blocks::IndexOf(const UDreamCityData& City)
 {
 	using namespace DreamCityBlockQueryPrivate;
@@ -288,7 +297,7 @@ FName DreamCity::Blocks::RegionOf(const UDreamCityData& City, const FDreamCityId
 	return Found ? Found->Region : NAME_None;
 }
 
-FDreamCityBlockPrint DreamCity::Blocks::PrintOf(const FDreamCityBlock& Block)
+FDreamCityBlockPrint DreamCity::Blocks::PrintOf(const UDreamCityData& City, const FDreamCityBlock& Block)
 {
 	FDreamCityBlockPrint Print;
 	Print.Id = Block.Id;
@@ -297,6 +306,10 @@ FDreamCityBlockPrint DreamCity::Blocks::PrintOf(const FDreamCityBlock& Block)
 	Print.Region = Block.Region;
 	Print.Parents = Block.Parents;
 	Print.Parents.Sort();
+	const TSharedRef<const FDreamCityBlockIndex> Index = IndexOf(City);
+	const int32 At = City.Blocks.GetData() <= &Block && &Block < City.Blocks.GetData() + City.Blocks.Num()
+		? static_cast<int32>(&Block - City.Blocks.GetData()) : Index->IndexOf(Block.Id);
+	Print.Corners = Index->CornersOf(At);
 	return Print;
 }
 
@@ -314,10 +327,12 @@ const FDreamCityBlock* DreamCity::Blocks::Follow(const UDreamCityData& City, con
 		}
 		return Same;
 	}
+	const TSharedRef<const FDreamCityBlockIndex> Built = IndexOf(City);
 	TArray<int32> Near;
-	IndexOf(City)->Within(Print.Centroid, FollowWithin, Near);
+	Built->Within(Print.Centroid, FollowWithin, Near);
 	const FDreamCityBlock* Best = nullptr;
 	int32 BestShared = -1;
+	int32 BestCorners = -1;
 	double BestDistance = TNumericLimits<double>::Max();
 	for (const int32 Index : Near)
 	{
@@ -333,10 +348,20 @@ const FDreamCityBlock* DreamCity::Blocks::Follow(const UDreamCityData& City, con
 		{
 			Shared += Algo::BinarySearch(Print.Parents, Parent) != INDEX_NONE ? 1 : 0;
 		}
-		if (Shared > BestShared || (Shared == BestShared && (Distance < BestDistance || (Distance == BestDistance && Best && Block.Id < Best->Id))))
+		int32 Corners = 0;
+		for (const FDreamCityId& Corner : Built->CornersOf(Index))
+		{
+			Corners += Algo::BinarySearch(Print.Corners, Corner) != INDEX_NONE ? 1 : 0;
+		}
+		const bool bBetter = Shared != BestShared ? Shared > BestShared
+			: Corners != BestCorners ? Corners > BestCorners
+			: Distance != BestDistance ? Distance < BestDistance
+			: Best && Block.Id < Best->Id;
+		if (bBetter)
 		{
 			Best = &Block;
 			BestShared = Shared;
+			BestCorners = Corners;
 			BestDistance = Distance;
 		}
 	}

@@ -35,6 +35,11 @@ struct DREAMCITYELEMENTS_API FDreamCityBlockPrint
 	/** The parent edges round it, sorted. */
 	UPROPERTY(SaveGame)
 	TArray<FDreamCityId> Parents;
+
+	/** Where its boundary turns from one parent edge to another, sorted (FDreamCityBlockCorners): what tells it from another
+	 *  round by as many of the same roads. */
+	UPROPERTY(SaveGame)
+	TArray<FDreamCityId> Corners;
 };
 
 /**
@@ -61,6 +66,9 @@ public:
 	/** The index of the block whose identity is Block, or INDEX_NONE. */
 	int32 IndexOf(const FDreamCityId& Block) const;
 
+	/** The corners of the block of index Block (FDreamCityBlockCorners), sorted; none for a block of no sides. */
+	const TArray<FDreamCityId>& CornersOf(int32 Block) const;
+
 	int32 Num() const
 	{
 		return Bounds.Num();
@@ -80,6 +88,7 @@ private:
 	TArray<FBox2D> Bounds;
 	TMap<FIntPoint, TArray<int32>> Cells;
 	TMap<FDreamCityId, int32> ById;
+	TArray<TArray<FDreamCityId>> Corners;
 
 	void Candidates(const FBox2D& Box, TArray<int32>& Out) const;
 };
@@ -103,7 +112,8 @@ namespace DreamCity::Blocks
 	/** The region Block is of, or None. */
 	DREAMCITYELEMENTS_API FName RegionOf(const UDreamCityData& City, const FDreamCityId& Block);
 
-	DREAMCITYELEMENTS_API FDreamCityBlockPrint PrintOf(const FDreamCityBlock& Block);
+	/** Block's print, Block one of City's. */
+	DREAMCITYELEMENTS_API FDreamCityBlockPrint PrintOf(const UDreamCityData& City, const FDreamCityBlock& Block);
 
 	/** How far a block's middle may have gone and still be found again by its print, cm, and how much smaller or larger it may
 	 *  be, as a part. */
@@ -113,7 +123,7 @@ namespace DreamCity::Blocks
 	/**
 	 * The block Print is of in City: the block of its identity; with none, the block of the same region whose middle is within
 	 * FollowWithin of the print's and whose area is from half to twice its, the one sharing the most of its parent edges, then
-	 * the nearest. Null where none is.
+	 * the most of its corners, then the nearest. Null where none is.
 	 */
 	DREAMCITYELEMENTS_API const FDreamCityBlock* Follow(const UDreamCityData& City, const FDreamCityBlockPrint& Print, bool* bOutById = nullptr);
 }

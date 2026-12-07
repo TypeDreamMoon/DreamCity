@@ -171,6 +171,8 @@ void UDreamCityNavigationSubsystem::Initialize(FSubsystemCollectionBase& Collect
 	DrawnHandle = Interaction->OnCellDrawn.AddUObject(this, &UDreamCityNavigationSubsystem::CellDrawn);
 	GoneHandle = Interaction->OnCellGone.AddUObject(this, &UDreamCityNavigationSubsystem::CellGone);
 	AreaHandle = Interaction->OnAreaChanged.AddUObject(this, &UDreamCityNavigationSubsystem::AreaChanged);
+	ToldHandle = Interaction->OnAreasTold.AddUObject(this, &UDreamCityNavigationSubsystem::AreasTold);
+	Teller = Interaction;
 	DoorHandle = Interaction->OnDoorAccessChanged.AddUObject(this, &UDreamCityNavigationSubsystem::DoorAccessChanged);
 }
 
@@ -181,6 +183,7 @@ void UDreamCityNavigationSubsystem::Deinitialize()
 		Interaction->OnCellDrawn.Remove(DrawnHandle);
 		Interaction->OnCellGone.Remove(GoneHandle);
 		Interaction->OnAreaChanged.Remove(AreaHandle);
+		Interaction->OnAreasTold.Remove(ToldHandle);
 		Interaction->OnDoorAccessChanged.Remove(DoorHandle);
 	}
 	for (TPair<FCellKey, FCell>& Each : Cells)
@@ -501,6 +504,9 @@ void UDreamCityNavigationSubsystem::SetShutMarks(const UObject* Source, TArray<F
 
 void UDreamCityNavigationSubsystem::AreaChanged(const UDreamCityData& City, const FBox& Before, const FBox& After)
 {
+	// Of many places told at once, a cell several meet made again once, as all are told.
+	const UDreamCityInteractionSubsystem* Interaction = Teller.Get();
+	const bool bGather = Interaction && Interaction->IsTellingAreas();
 	for (TPair<FCellKey, FCell>& Each : Cells)
 	{
 		FCell& Cell = Each.Value;
@@ -508,12 +514,35 @@ void UDreamCityNavigationSubsystem::AreaChanged(const UDreamCityData& City, cons
 		{
 			continue;
 		}
-		FindObstacles(Cell);
-		const FBox Changed = Remark(Cell);
-		if (Changed.IsValid)
+		if (bGather)
 		{
-			OnMarksChanged.Broadcast(Changed);
+			Stale.Add(Each.Key);
+			continue;
 		}
+		Refind(Cell);
+	}
+}
+
+void UDreamCityNavigationSubsystem::AreasTold()
+{
+	const TSet<FCellKey> Now = MoveTemp(Stale);
+	Stale.Reset();
+	for (const FCellKey& Key : Now)
+	{
+		if (FCell* Cell = Cells.Find(Key))
+		{
+			Refind(*Cell);
+		}
+	}
+}
+
+void UDreamCityNavigationSubsystem::Refind(FCell& Cell)
+{
+	FindObstacles(Cell);
+	const FBox Changed = Remark(Cell);
+	if (Changed.IsValid)
+	{
+		OnMarksChanged.Broadcast(Changed);
 	}
 }
 

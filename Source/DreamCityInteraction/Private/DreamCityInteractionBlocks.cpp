@@ -195,6 +195,7 @@ FDreamCityBlockSnapshot UDreamCityInteractionSubsystem::CaptureBlocks(const UDre
 {
 	using namespace DreamCityInteractionBlocksPrivate;
 	check(IsInGameThread());
+	FinishBlocks();
 	FDreamCityBlockSnapshot Snapshot;
 	Snapshot.City = TSoftObjectPtr<UDreamCityData>(FSoftObjectPath(&City));
 	Snapshot.bWhole = Blocks.IsEmpty();
@@ -203,7 +204,7 @@ FDreamCityBlockSnapshot UDreamCityInteractionSubsystem::CaptureBlocks(const UDre
 	{
 		for (const FDreamCityBlock& Block : City.Blocks)
 		{
-			Snapshot.Prints.Add(DreamCity::Blocks::PrintOf(Block));
+			Snapshot.Prints.Add(DreamCity::Blocks::PrintOf(City, Block));
 			Wanted.Add(Block.Id);
 		}
 	}
@@ -219,7 +220,7 @@ FDreamCityBlockSnapshot UDreamCityInteractionSubsystem::CaptureBlocks(const UDre
 			}
 			if (const FDreamCityBlock* Block = DreamCity::Blocks::FindBlock(City, Id))
 			{
-				Snapshot.Prints.Add(DreamCity::Blocks::PrintOf(*Block));
+				Snapshot.Prints.Add(DreamCity::Blocks::PrintOf(City, *Block));
 			}
 			else
 			{
@@ -260,6 +261,7 @@ FDreamCityBlockSnapshot UDreamCityInteractionSubsystem::CaptureBlocks(const UDre
 FDreamCityBlockRestoreReport UDreamCityInteractionSubsystem::RestoreBlocks(const UDreamCityData& City, const FDreamCityBlockSnapshot& Snapshot)
 {
 	check(IsInGameThread());
+	FinishBlocks();
 	FDreamCityBlockRestoreReport Report;
 	// Its blocks as the city has them now: by identity, else found again by their prints.
 	TMap<FDreamCityId, int32> EntryOf;
@@ -323,66 +325,68 @@ FDreamCityBlockRestoreReport UDreamCityInteractionSubsystem::RestoreBlocks(const
 		Wanted.Add(Items.Pieces[Near[0]], &Each.Saved);
 		Count(&FDreamCityBlockRestored::Followed, &FDreamCityBlockRestoreReport::Followed);
 	}
-	// Those carried taken from whoever carries them, told once all is as the snapshot had it.
-	TArray<TPair<FDreamCityId, FDreamCitySpotUser>> Lost;
-	ON_SCOPE_EXIT
-	{
-		for (const TPair<FDreamCityId, FDreamCitySpotUser>& Each : Lost)
-		{
-			OnCarryLost.Broadcast(City, Each.Key, Each.Value);
-		}
-	};
+	// Set in this order -- those it had not put back, then its own by identity -- now or over frames; where pieces changed told,
+	// those carried taken from whoever carries them told and the line said once all is as the snapshot had it.
+	FBlockJob Job;
+	Job.City = &City;
+	Job.bRestore = true;
 	TArray<FDreamCityId> Changed;
 	ChangedOfBlocks(City, Snapshot.bWhole ? nullptr : &Scope, Changed);
 	for (const FDreamCityId& Piece : Changed)
 	{
-		if (!Wanted.Contains(Piece) && PutAsSaved(City, Piece, nullptr, Lost))
+		if (!Wanted.Contains(Piece))
 		{
-			++Report.PutBack;
+			Job.Steps.AddDefaulted_GetRef().Piece = Piece;
 		}
 	}
+	const int32 ToPutBack = Job.Steps.Num();
 	TArray<FDreamCityId> Setting;
 	Wanted.GetKeys(Setting);
 	Setting.Sort();
 	for (const FDreamCityId& Piece : Setting)
 	{
-		PutAsSaved(City, Piece, Wanted[Piece], Lost);
+		FBlockStep& Step = Job.Steps.AddDefaulted_GetRef();
+		Step.Piece = Piece;
+		Step.bSaved = true;
+		Step.Saved = *Wanted[Piece];
 	}
-	const int32 NotFound = Report.NumBlocks(EDreamCityBlockRestored::Default);
-	const FString Line = FString::Printf(TEXT("DCI1025: %s took back a snapshot of %d blocks -- %d by identity, %d found again, %d not found -- its pieces %d set, %d found again, %d lost; %d others put back"),
-		*City.City, Report.Blocks.Num(), Report.NumBlocks(EDreamCityBlockRestored::Direct), Report.NumBlocks(EDreamCityBlockRestored::Followed), NotFound, Report.Direct,
-		Report.Followed, Report.Lost, Report.PutBack);
-	if (Report.Lost > 0 || NotFound > 0)
+	Job.Report = Report;
+	if (BlockSpread.bSpread)
 	{
-		UE_LOG(LogDreamCityInteraction, Warning, TEXT("%s"), *Line);
+		StartBlockJob(MoveTemp(Job));
+		Report.PutBack = ToPutBack;
+		return Report;
 	}
-	else
-	{
-		UE_LOG(LogDreamCityInteraction, Log, TEXT("%s"), *Line);
-	}
-	return Report;
+	FDreamCityBlockRestoreReport Done;
+	StartBlockJob(MoveTemp(Job), &Done, nullptr);
+	return Done;
 }
 
 int32 UDreamCityInteractionSubsystem::ResetBlocks(const UDreamCityData& City, const TConstArrayView<FDreamCityId> Blocks)
 {
 	check(IsInGameThread());
+	FinishBlocks();
 	const TSet<FDreamCityId> Scope(Blocks);
 	TArray<FDreamCityId> Changed;
 	ChangedOfBlocks(City, Blocks.IsEmpty() ? nullptr : &Scope, Changed);
-	TArray<TPair<FDreamCityId, FDreamCitySpotUser>> Lost;
-	int32 Put = 0;
+	FBlockJob Job;
+	Job.City = &City;
 	for (const FDreamCityId& Piece : Changed)
 	{
 		// One kept over rounds left as it is.
 		if (!IsPieceKept(City, Piece))
 		{
-			Put += PutAsSaved(City, Piece, nullptr, Lost) ? 1 : 0;
+			Job.Steps.AddDefaulted_GetRef().Piece = Piece;
 		}
 	}
-	for (const TPair<FDreamCityId, FDreamCitySpotUser>& Each : Lost)
+	const int32 ToPut = Job.Steps.Num();
+	if (BlockSpread.bSpread)
 	{
-		OnCarryLost.Broadcast(City, Each.Key, Each.Value);
+		StartBlockJob(MoveTemp(Job));
+		return ToPut;
 	}
+	int32 Put = 0;
+	StartBlockJob(MoveTemp(Job), nullptr, &Put);
 	return Put;
 }
 
@@ -399,4 +403,122 @@ int32 UDreamCityInteractionSubsystem::NumChangedIn(const UDreamCityData& City, c
 		WithoutGames(Bare);
 		return !Bare.IsAsBaked() || Promoted.Contains(FPieceKey(TObjectKey<UDreamCityData>(&City), Piece)) || Fragments.Contains(FPieceKey(TObjectKey<UDreamCityData>(&City), Piece));
 	}).Num();
+}
+
+void UDreamCityInteractionSubsystem::SetBlockSpread(const FDreamCityBlockSpread& Spread)
+{
+	BlockSpread = Spread;
+	BlockSpread.PiecesPerFrame = FMath::Max(1, BlockSpread.PiecesPerFrame);
+	BlockSpread.MillisecondsPerFrame = FMath::Max(0.0f, BlockSpread.MillisecondsPerFrame);
+	if (!BlockSpread.bSpread)
+	{
+		FinishBlocks();
+	}
+}
+
+void UDreamCityInteractionSubsystem::FinishBlocks()
+{
+	if (BlockJob)
+	{
+		TendBlocks(/*bAll*/ true);
+	}
+}
+
+void UDreamCityInteractionSubsystem::StartBlockJob(FBlockJob&& Job, FDreamCityBlockRestoreReport* OutReport, int32* OutPut)
+{
+	check(IsInGameThread());
+	FinishBlocks();
+	BlockSpreadStats = FDreamCityBlockSpreadStats();
+	// The navigation made again round where its pieces changed once, as all are set.
+	HoldTelling();
+	BlockJob.Emplace(MoveTemp(Job));
+	BlockJob->StartedFrame = GFrameCounter;
+	BlockReportOut = OutReport;
+	BlockPutOut = OutPut;
+	TendBlocks(/*bAll*/ !BlockSpread.bSpread);
+}
+
+void UDreamCityInteractionSubsystem::TendBlocks(const bool bAll)
+{
+	if (!BlockJob)
+	{
+		return;
+	}
+	const double Began = FPlatformTime::Seconds();
+	FBlockJob& Job = *BlockJob;
+	const UDreamCityData* City = Job.City.Get();
+	const int32 Most = bAll ? MAX_int32 : FMath::Max(1, BlockSpread.PiecesPerFrame);
+	const double Within = bAll ? 0.0 : BlockSpread.MillisecondsPerFrame / 1000.0;
+	int32 Done = 0;
+	while (Job.Next < Job.Steps.Num() && Done < Most && (Done == 0 || Within <= 0.0 || FPlatformTime::Seconds() - Began < Within))
+	{
+		const FBlockStep& Step = Job.Steps[Job.Next++];
+		++Done;
+		if (!City)
+		{
+			continue;
+		}
+		const bool bSet = PutAsSaved(*City, Step.Piece, Step.bSaved ? &Step.Saved : nullptr, Job.Lost);
+		if (bSet && !Step.bSaved)
+		{
+			++(Job.bRestore ? Job.Report.PutBack : Job.Put);
+		}
+	}
+	++BlockSpreadStats.Frames;
+	BlockSpreadStats.Pieces += Done;
+	const auto Spent = [this, Began]()
+	{
+		const float Ms = static_cast<float>((FPlatformTime::Seconds() - Began) * 1000.0);
+		BlockSpreadStats.WorstMilliseconds = FMath::Max(BlockSpreadStats.WorstMilliseconds, Ms);
+		BlockSpreadStats.TotalMilliseconds += Ms;
+	};
+	if (Job.Next < Job.Steps.Num())
+	{
+		Spent();
+		return;
+	}
+	// All set: the line said, those carried taken from whoever carries them told, where pieces changed told.
+	FBlockJob Ended = MoveTemp(Job);
+	BlockJob.Reset();
+	if (City && Ended.bRestore)
+	{
+		const FDreamCityBlockRestoreReport& Report = Ended.Report;
+		const int32 NotFound = Report.NumBlocks(EDreamCityBlockRestored::Default);
+		const FString Line = FString::Printf(TEXT("DCI1025: %s took back a snapshot of %d blocks -- %d by identity, %d found again, %d not found -- its pieces %d set, %d found again, %d lost; %d others put back"),
+			*City->City, Report.Blocks.Num(), Report.NumBlocks(EDreamCityBlockRestored::Direct), Report.NumBlocks(EDreamCityBlockRestored::Followed), NotFound, Report.Direct,
+			Report.Followed, Report.Lost, Report.PutBack);
+		if (Report.Lost > 0 || NotFound > 0)
+		{
+			UE_LOG(LogDreamCityInteraction, Warning, TEXT("%s"), *Line);
+		}
+		else
+		{
+			UE_LOG(LogDreamCityInteraction, Log, TEXT("%s"), *Line);
+		}
+	}
+	if (BlockReportOut)
+	{
+		*BlockReportOut = Ended.Report;
+	}
+	if (BlockPutOut)
+	{
+		*BlockPutOut = Ended.Put;
+	}
+	BlockReportOut = nullptr;
+	BlockPutOut = nullptr;
+	const double Telling = FPlatformTime::Seconds();
+	if (City)
+	{
+		for (const TPair<FDreamCityId, FDreamCitySpotUser>& Each : Ended.Lost)
+		{
+			OnCarryLost.Broadcast(*City, Each.Key, Each.Value);
+		}
+	}
+	LetGoTelling();
+	BlockSpreadStats.TellMilliseconds = static_cast<float>((FPlatformTime::Seconds() - Telling) * 1000.0);
+	Spent();
+	if (City)
+	{
+		OnBlocksSet.Broadcast(*City);
+	}
 }

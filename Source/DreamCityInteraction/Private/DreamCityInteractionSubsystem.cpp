@@ -59,6 +59,13 @@ bool UDreamCityInteractionSubsystem::DoesSupportWorldType(const EWorldType::Type
 
 void UDreamCityInteractionSubsystem::Deinitialize()
 {
+	// Blocks being set over frames let go of with the world: what is left of them is never set, nor told.
+	BlockJob.Reset();
+	BlockReportOut = nullptr;
+	BlockPutOut = nullptr;
+	TellingHeld = 0;
+	bBlockersOwed = false;
+	HeldAreas.Reset();
 	DreamCity::Regions::OnChanged().Remove(RegionsHearing);
 	Occupancy.Reset();
 	Cities.Reset();
@@ -109,6 +116,11 @@ void UDreamCityInteractionSubsystem::Tick(const float DeltaTime)
 	TendCarried();
 	TendPromoted(DeltaTime);
 	TendDoors(DeltaTime);
+	// Blocks being set over frames: a share more, but not in the frame they were begun.
+	if (BlockJob && BlockJob->StartedFrame != GFrameCounter)
+	{
+		TendBlocks(/*bAll*/ false);
+	}
 	// What is set out by day alone or night alone, its points off and on as the night falls and lifts: of each city whose points
 	// were last put so by the other. By source, whoever is told one is put out free to bring in another city as they look again.
 	const bool bNight = IsNightNow();
