@@ -103,6 +103,25 @@ namespace DreamCityBlockadeTests
 }
 )DCT");
 
+	/** An avenue north to south, Old's, its street line 15 m out; a lane 40 m long off it at its middle, 50 degrees east of south,
+	 *  to a lane north to south: Old the blocks west of the avenue, New the rest, with no lots. */
+	const TCHAR* const ShortTown = TEXT(R"DCT(city Short(Seed = 7)
+{
+    Boundary = rect(Size = (600m, 300m), Center = (0m, 0m));
+    network {
+        Middle = line((0m, -160m), (0m, 160m), Class = Avenue);
+        Short  = line((0m, 0m), (30.6418m, -25.7115m), Class = Lane);
+        Back   = line((30.6418m, -160m), (30.6418m, 160m), Class = Lane);
+        Left   = line((-100m, -160m), (-100m, 160m), Class = Avenue);
+        class Avenue { Width = 24m; Sidewalk = 3m; Lanes = (2, 2); Crossing = 3m; }
+        class Lane { Width = 4m; Sidewalk = 2m; Lanes = (1, 1); Crossing = 2m; }
+    }
+    district West { Where = block.x < 0m; Fill = none; Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m); Use = Shop; }
+    region Old { Where = block.x < 0m; Opens = 1; }
+    region New { Where = block.area > 0m2; Opens = 2; }
+}
+)DCT");
+
 	/** Two avenues north to south, the middle one bending to the west at its middle, Old's: Old the blocks west of it, with
 	 *  lots; New the one east of it, round the outside of the bend, with none. */
 	const TCHAR* const BentTown = TEXT(R"DCT(city Bent(Seed = 7)
@@ -407,6 +426,60 @@ bool FDreamCitySkewBlockadeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("the middle avenue fenced, south of the junction, up to where its street line meets the one aslant's"), SouthTo, -Wide, 20.0);
 	TestEqual(TEXT("north of it, on to the town's edge"), NorthFenced, 15000.0 - Narrow, 50.0);
 	TestEqual(TEXT("south of it, on to the town's edge"), SouthFenced, 15000.0 - Wide, 50.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityShortBlockadeTest, "DreamCity.Regions.Blockades.ARoadTooShortToStopPastTheCornerIsFencedBackToIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityShortBlockadeTest::RunTest(const FString& Parameters)
+{
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts.Add(TEXT("Cities/Short.dct"), ShortTown);
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Short.dct"), DreamCityTests::SmallSources(Files));
+	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+	{
+		if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+		{
+			AddError(Diagnostic.ToString());
+		}
+	}
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	// Along the lane from the avenue, and its street line on the side of the block south of it, 4 m out.
+	const FVector2D Along(FMath::Sin(FMath::DegreesToRadians(50.0)), -FMath::Cos(FMath::DegreesToRadians(50.0)));
+	const FVector2D South(Along.Y, -Along.X);
+	const double LaneLine = 400.0;
+	const double AvenueLine = 1500.0;
+	// Its blockade, at half its length, 20 m; the corner, where its street line meets the avenue's: (15 m + 4 m cos 50) / sin 50.
+	const double Stop = 2000.0;
+	const double Corner = (AvenueLine + LaneLine * -Along.Y) / Along.X;
+	const FVector2D FromBlockade = Along * Stop + South * LaneLine;
+	const FVector2D ToCorner = Along * Corner + South * LaneLine;
+	int32 Roads = 0;
+	bool bBack = false;
+	for (const FDreamCityBlockade& Blockade : Built.Layout.Blockades)
+	{
+		if (Blockade.Inside != TEXT("Old"))
+		{
+			continue;
+		}
+		if (Blockade.Kind == EDreamCityBlockadeKind::Road)
+		{
+			++Roads;
+			TestTrue(FString::Printf(TEXT("the lane's blockade at half its length (%s)"), *Blockade.Location.ToString()), FVector2D(Blockade.Location).Equals(Along * Stop, 20.0));
+			continue;
+		}
+		const FVector2D Way(-Blockade.Across.Y, Blockade.Across.X);
+		const FVector2D A = FVector2D(Blockade.Location) - Way * (Blockade.Width * 0.5);
+		const FVector2D B = FVector2D(Blockade.Location) + Way * (Blockade.Width * 0.5);
+		bBack |= (A.Equals(FromBlockade, 20.0) && B.Equals(ToCorner, 20.0)) || (B.Equals(FromBlockade, 20.0) && A.Equals(ToCorner, 20.0));
+	}
+	TestEqual(TEXT("one road stopped up from Old"), Roads, 1);
+	TestTrue(FString::Printf(TEXT("a fence along the lane's street line from its blockade's end (%s) back to the corner (%s)"), *FromBlockade.ToString(), *ToCorner.ToString()), bBack);
 	return true;
 }
 

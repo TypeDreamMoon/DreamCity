@@ -263,8 +263,9 @@ region Restricted  { Outline = polygon((400m, 900m), (700m, 900m), (700m, 1200m)
   - `Fence`: along a road of a region opening earlier than the block beside it, at the street line, in each gap of 50 cm or
     more the fronts of the block's lots facing it leave -- from where its street line meets those of the block's sides
     either side, the whole of it where none faces it; where the next side is along a road stopped up at that corner, on
-    round it along that road's street line to its blockade, in the gaps the lots' fronts along it leave; where the next
-    side runs on straight along a road fenced or stopped up there, its street line nearer the block or farther from it,
+    round it along that road's street line to its blockade, in the gaps the lots' fronts along it leave -- or, a road too
+    short to be stopped up past the corner, its blockade at its middle, back from the blockade's end to the corner; where
+    the next side runs on straight along a road fenced or stopped up there, its street line nearer the block or farther from it,
     the step between the two closed -- and across the whole front of a lot of open ground (a park, a plaza, a square);
     and along the whole of a block's side on the ground of no region opening before it, half a metre past the far street
     line, on the ground beyond whatever stands along the edge. Each is straight and at most 20 m long; a longer stretch

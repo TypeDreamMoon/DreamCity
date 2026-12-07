@@ -834,6 +834,13 @@ namespace DreamCity::Regions
 						FenceAlong(Layout.Blockades, Next, bFromEnd ? NextLength - Until : From, bFromEnd ? NextLength - From : Until, NextFacing * NextLine, NextFacing,
 							Road, Block.Region, Which);
 					};
+					// Stopped up short of the corner, a road too short to stop past it: back along its street line from the blockade's
+					// end, out on the earlier road, to the corner.
+					if (*Stop < Corner->NextAlong)
+					{
+						AlongNext(*Stop, Corner->NextAlong);
+						continue;
+					}
 					double Reached = Corner->NextAlong;
 					for (const FStretch& Front : NextFronts)
 					{
