@@ -223,7 +223,7 @@ const TBitArray<>& UDreamCityQuerySubsystem::ShutNow(const UDreamCityData& City)
 		const FDreamCityAgentGraphs Graphs = DreamCity::Agents::GraphsOf(City);
 		if (Zones && Graphs.Walks)
 		{
-			Cache.Shut = DreamCity::Ways::ShutBy(City, *Graphs.Walks, [Zones](const FDreamCityBlockade& Blockade) { return Zones->IsClosed(Blockade); });
+			Cache.Shut = DreamCity::Ways::ShutBy(City, *Graphs.Walks, [Zones, &City](const FDreamCityBlockade& Blockade) { return Zones->IsClosed(City, Blockade); });
 		}
 	}
 	return Cache.Shut;

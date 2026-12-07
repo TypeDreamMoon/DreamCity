@@ -15,7 +15,8 @@ class UDreamCityData;
 /**
  * Which of a world's regions are open to the player now, as a game's rounds open them (Navigation.md, Regions): the world's
  * region state (DreamCity::Regions), which the doors of a region shut and its ways out ask of. Every region open until a game
- * says which are; then those alone, and a block of no region always.
+ * says which are; then those alone, and a block of no region always -- though what stands between a city's ground of no region
+ * and its regions keeps to the round that ground opens in (IsNoneOpen).
  *
  * And which of its cities' blockades are closed (UDreamCityData::Blockades; Navigation.md, Blockades): any not between two
  * regions both open -- shut on the way into a region shut, and between two shut, lest a way round goes through them. Each closed
@@ -64,9 +65,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Dream City|Regions")
 	TArray<FDreamCityBlockade> GetClosedBlockades() const;
 
-	/** Whether Blockade, of a city's, is closed now: not between two regions both open, or shut by its identity. A gate's,
-	 *  between its station's region and none, closed only with its region or shut so. */
-	bool IsClosed(const FDreamCityBlockade& Blockade) const;
+	/** Whether Blockade, of City's, is closed now: not between two regions both open, or shut by its identity -- the ground
+	 *  of no region, on one side, open as IsNoneOpen says. A gate's, between its station's region and none, closed only with
+	 *  its region or shut so. */
+	bool IsClosed(const UDreamCityData& City, const FDreamCityBlockade& Blockade) const;
+
+	/** Whether City's ground of no region is open now: once the rounds have come to the one it opens in (UDreamCityData::
+	 *  NoneOpens, DreamCity::Regions::IsNoneOpen); always while every region is. */
+	bool IsNoneOpen(const UDreamCityData& City) const;
 
 	/** Each of City's blockades closed now. */
 	void ForEachClosedBlockade(const UDreamCityData& City, TFunctionRef<void(const FDreamCityBlockade&)> Visit) const;
@@ -84,7 +90,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Dream City|Regions")
 	double FarthestOpenFrom(FVector Point) const;
 
-	/** Whether Point is on the ground open now -- in a block of a region open -- and, where the world's navigation has worked out
+	/** Whether Point is on the ground open now -- in a block of a region open, or of none once its city's ground of no region
+	 *  is (IsNoneOpen) -- and, where the world's navigation has worked out
 	 *  what reaches what, reaches the anchor named Anchor (City.md, Anchors) as the public walks: false of a place open but cut
 	 *  off from it. A city of no regions is open all over. */
 	UFUNCTION(BlueprintPure, Category = "Dream City|Regions")

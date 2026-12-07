@@ -7,6 +7,7 @@
 #include "DreamCityNavigationRuntime.h"
 #include "DreamCityQuerySubsystem.h"
 #include "DreamCityReachSubsystem.h"
+#include "DreamCityRegions.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 
@@ -90,9 +91,19 @@ TArray<const UDreamCityData*> UDreamCityZonesSubsystem::Cities() const
 	return Out;
 }
 
-bool UDreamCityZonesSubsystem::IsClosed(const FDreamCityBlockade& Blockade) const
+bool UDreamCityZonesSubsystem::IsNoneOpen(const UDreamCityData& City) const
 {
-	return Shut.Contains(Blockade.Id) || !(IsRegionOpen(Blockade.Inside) && IsRegionOpen(Blockade.Outside));
+	return bAllOpen || DreamCity::Regions::IsNoneOpen(City.Regions, City.NoneOpens, [this](const FName Region) { return Open.Contains(Region); });
+}
+
+bool UDreamCityZonesSubsystem::IsClosed(const UDreamCityData& City, const FDreamCityBlockade& Blockade) const
+{
+	// A gate's none is the station's paid side, not the ground: it keeps to its region alone.
+	const auto SideOpen = [this, &City, &Blockade](const FName Region)
+	{
+		return Region.IsNone() ? Blockade.Kind == EDreamCityBlockadeKind::Gate || IsNoneOpen(City) : IsRegionOpen(Region);
+	};
+	return Shut.Contains(Blockade.Id) || !(SideOpen(Blockade.Inside) && SideOpen(Blockade.Outside));
 }
 
 void UDreamCityZonesSubsystem::ForEachClosedBlockade(const UDreamCityData& City, const TFunctionRef<void(const FDreamCityBlockade&)> Visit) const
@@ -103,7 +114,7 @@ void UDreamCityZonesSubsystem::ForEachClosedBlockade(const UDreamCityData& City,
 	}
 	for (const FDreamCityBlockade& Blockade : City.Blockades)
 	{
-		if (IsClosed(Blockade))
+		if (IsClosed(City, Blockade))
 		{
 			Visit(Blockade);
 		}
@@ -130,7 +141,7 @@ bool UDreamCityZonesSubsystem::IsBlockadeClosed(const FDreamCityId& Id) const
 	{
 		if (const FDreamCityBlockade* Blockade = City->Blockades.FindByPredicate([&Id](const FDreamCityBlockade& Each) { return Each.Id == Id; }))
 		{
-			return IsClosed(*Blockade);
+			return IsClosed(*City, *Blockade);
 		}
 	}
 	return false;
@@ -192,7 +203,8 @@ bool UDreamCityZonesSubsystem::IsOpenAt(const FVector Point, const FName Anchor)
 		return false;
 	}
 	const FDreamCityPlaceInfo Where = Query->WhereIs(Point);
-	if (!IsRegionOpen(Where.Region))
+	const UDreamCityData* City = Where.Region.IsNone() && Where.bInCity ? Query->CityAt(Point) : nullptr;
+	if (!IsRegionOpen(Where.Region) || (City && !IsNoneOpen(*City)))
 	{
 		return false;
 	}
