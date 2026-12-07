@@ -253,7 +253,8 @@ region Restricted  { Outline = polygon((400m, 900m), (700m, 900m), (700m, 1200m)
   blockade into a region from it has `Inside` none.
   - `Road`: at a junction on the ground, across each road of a region opening later than the earliest there, a metre past
     the widest street line of the earliest's roads -- where it meets one aslant, past where its own street lines cross
-    theirs -- kerb to kerb and its sidewalks too; and at a junction on the city's edge, across each road of a region
+    theirs -- kerb to kerb and its sidewalks too, short of the street lines at its other end, or at its middle where it is
+    stopped up there too; and at a junction on the city's edge, across each road of a region
     opening later than the ground beyond, a metre in from the edge. A river's or a
     lake's bank, the promenade along its shore, is a way as a road is, of the region of the block beside it (its shore's
     `RoadRegions`): where it runs into a later region -- at a street ending at the water, a bridgehead, the city's edge --
@@ -267,7 +268,7 @@ region Restricted  { Outline = polygon((400m, 900m), (700m, 900m), (700m, 1200m)
     either side, the whole of it where none faces it; along any side of a block on a road stopped up at its corner, the
     block opening later than the region let in up to the blockade, from the corner along the street line to the
     blockade, in the gaps the lots' fronts along it leave -- or, a road too short to be stopped up past the corner, its
-    blockade at its middle, back from the blockade's end to the corner; where the next side runs on straight along a road
+    blockade at its middle, stopped up at both ends, back from the blockade's end to the corner; where the next side runs on straight along a road
     fenced or stopped up there, its street line nearer the block or farther from it, the step between the two closed --
     and across the whole front of a lot of open ground (a park, a plaza, a square);
     and along the whole of a block's side on the ground of no region opening before it, half a metre past the far street

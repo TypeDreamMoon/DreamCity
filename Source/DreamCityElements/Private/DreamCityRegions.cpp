@@ -611,12 +611,14 @@ namespace DreamCity::Regions
 		// ground of no region.
 		struct FStop { double Along; FName Inside; };
 		TMap<TPair<int32, int32>, FStop> Stops;
-		for (int32 NodeIndex = 0; NodeIndex < Network.Nodes.Num(); ++NodeIndex)
+		// At a junction, each of its roads to stop up there, the region let in up to it, and how far the street lines it is
+		// stopped past reach out from the junction's middle.
+		const auto ForEachStopped = [&](const int32 NodeIndex, const TFunctionRef<void(const FDreamCityNodeLink&, FName, double)> Visit)
 		{
 			const FDreamCityNode& Node = Network.Nodes[NodeIndex];
 			if (Node.Layer != 0 || Node.Links.Num() < 2)
 			{
-				continue;
+				return;
 			}
 			FName First = NAME_None;
 			for (const FDreamCityNodeLink& Link : Node.Links)
@@ -654,18 +656,32 @@ namespace DreamCity::Regions
 				const FName Region = RoadOf(Link.SubEdge);
 				const bool bAfterFirst = !Region.IsNone() && Earlier(First, Region);
 				const bool bAfterNone = bOnNone && !IsNoneSide(Link.SubEdge) && AfterNone(Region);
-				if (!bAfterFirst && !bAfterNone)
+				if (bAfterFirst || bAfterNone)
 				{
-					continue;
+					Visit(Link, bAfterFirst ? First : NAME_None, bAfterFirst ? Reach : NoneReach);
 				}
+			}
+		};
+		// Which ends of which roads are stopped up: a road too short to stop up past the street lines at both its ends is stopped
+		// at its middle from each; at one alone, on up to the street lines at its other.
+		TSet<TPair<int32, int32>> StoppedEnds;
+		for (int32 NodeIndex = 0; NodeIndex < Network.Nodes.Num(); ++NodeIndex)
+		{
+			ForEachStopped(NodeIndex, [&StoppedEnds, NodeIndex](const FDreamCityNodeLink& Link, FName, double) { StoppedEnds.Add({ NodeIndex, Link.SubEdge }); });
+		}
+		for (int32 NodeIndex = 0; NodeIndex < Network.Nodes.Num(); ++NodeIndex)
+		{
+			ForEachStopped(NodeIndex, [&](const FDreamCityNodeLink& Link, const FName Inside, const double Reach)
+			{
+				const FName Region = RoadOf(Link.SubEdge);
 				const FDreamCitySubEdge& Road = Network.SubEdges[Link.SubEdge];
 				const double Length = LengthOf(Road.Points);
 				FVector2D Away;
 				if (KindOf(Link.SubEdge) == EDreamCityRoadKind::Water)
 				{
-					// A bank: past the street lines of the roads there -- a bridge, a street ending at the water -- along the
-					// shore and along the water's edge both, and RoadBlockadeIn on, from the shore to the water's edge and half
-					// a blockade's depth past either.
+					// A bank: past the street lines of the roads there -- a bridge, a street ending at the water -- along the shore
+					// and along the water's edge both, and RoadBlockadeIn on, from the shore to the water's edge and half a
+					// blockade's depth past either.
 					const double AtShore = StreetLineAt(NodeIndex, Link.SubEdge);
 					FVector OnShore = PointAlong(Road.Points, FMath::Min(AtShore + RoadBlockadeIn, Length * 0.5), !Link.bLeaves, Away);
 					FVector2D Edge;
@@ -682,24 +698,25 @@ namespace DreamCity::Regions
 					if (Bank < WidestBank && Bank > 0.0)
 					{
 						const FVector2D Middle = FMath::Lerp(FVector2D(OnShore), Edge, 0.5);
-						Add(Layout.Blockades, EDreamCityBlockadeKind::Road, Road.Id, bAfterFirst ? First : NAME_None, Region, Link.bLeaves ? 0 : 1,
-							FVector(Middle, OnShore.Z), Away, Bank + BlockadeDepth);
+						Add(Layout.Blockades, EDreamCityBlockadeKind::Road, Road.Id, Inside, Region, Link.bLeaves ? 0 : 1, FVector(Middle, OnShore.Z), Away, Bank + BlockadeDepth);
 					}
-					continue;
+					return;
 				}
 				// A city's edge is no way in: nothing to stop up across nothing.
 				if (Road.Width + 2.0 * Road.Sidewalk <= 0.0)
 				{
-					continue;
+					return;
 				}
 				// Past the earlier roads' street lines, and where it meets one aslant, past where its own cross theirs: kerb to
-				// kerb all of it beyond the junction.
-				const double Stopped = FMath::Min(FMath::Max(bAfterFirst ? Reach : NoneReach, StreetLineAt(NodeIndex, Link.SubEdge)) + RoadBlockadeIn, Length * 0.5);
-				Stops.Add({ NodeIndex, Link.SubEdge }, { Stopped, bAfterFirst ? First : NAME_None });
+				// kerb all of it beyond the junction -- short of the street lines at its other end, or its middle where it is
+				// stopped up there too.
+				const int32 Far = Link.bLeaves ? Road.EndNode : Road.StartNode;
+				const double Furthest = StoppedEnds.Contains({ Far, Link.SubEdge }) ? Length * 0.5 : FMath::Max(Length - StreetLineAt(Far, Link.SubEdge), Length * 0.5);
+				const double Stopped = FMath::Min(FMath::Max(Reach, StreetLineAt(NodeIndex, Link.SubEdge)) + RoadBlockadeIn, Furthest);
+				Stops.Add({ NodeIndex, Link.SubEdge }, { Stopped, Inside });
 				const FVector Location = PointAlong(Road.Points, Stopped, !Link.bLeaves, Away);
-				Add(Layout.Blockades, EDreamCityBlockadeKind::Road, Road.Id, bAfterFirst ? First : NAME_None, Region, Link.bLeaves ? 0 : 1, Location, Away,
-					Road.Width + 2.0 * Road.Sidewalk);
-			}
+				Add(Layout.Blockades, EDreamCityBlockadeKind::Road, Road.Id, Inside, Region, Link.bLeaves ? 0 : 1, Location, Away, Road.Width + 2.0 * Road.Sidewalk);
+			});
 		}
 
 		// Where a block's street line along a side meets the next side's at one of its ends: how far along the side from that
