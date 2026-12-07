@@ -150,16 +150,18 @@ namespace DreamCity::Regions
 	 * ground of no region -- past the city's edge, a block of none; not past a shore or a wall -- counts as one region,
 	 * opening with the earliest of the regions with a block beside it; a blockade into a region from it has Inside none.
 	 * - Road: at every junction on the ground where a road of a region meets one of a region opening later, across the later
-	 *   one, RoadRegions' widest street line of the earlier ones there and RoadBlockadeIn into it, kerb to kerb and its
-	 *   sidewalks too; and at every junction on the ground of no region, across each road there of a region opening later
-	 *   than it, the edge's street line and RoadBlockadeIn into it; a shore's bank as a road of its RoadRegions' region,
+	 *   one, RoadRegions' widest street line of the earlier ones there -- or, where farther, where its own street lines
+	 *   are clear of those of every other road there -- and RoadBlockadeIn into it, kerb to kerb and its sidewalks too;
+	 *   and at every junction on the ground of no region, across each road there of a region opening later than it, the
+	 *   edge's street line and RoadBlockadeIn into it; a shore's bank as a road of its RoadRegions' region,
 	 *   past the street lines of the roads at the junction and RoadBlockadeIn on, from the shore to the water's edge in
 	 *   Layout.Water; a bridge -- a ground road from a shore to a shore of no RoadRegions' region -- of the earliest
 	 *   of the roads and banks at its two ends, held as if by two;
 	 * - Fence: along a road of a region opening earlier than the block beside it, at the street line, in each gap of
-	 *   LeastGap or more the fronts of the block's lots facing it leave -- from the street lines of the roads at its ends,
-	 *   the whole of it where none faces it -- and across the whole front of a lot of open ground there (a park, a plaza, a
-	 *   square); and along the whole of a block's side on the ground of no region opening before it, half BlockadeDepth
+	 *   LeastGap or more the fronts of the block's lots facing it leave -- from where its street line meets those of the
+	 *   block's sides either side, the whole of it where none faces it; where the next side runs on straight along a road
+	 *   fenced too with its street line nearer the block, the step between the two closed -- and across the whole front of
+	 *   a lot of open ground there (a park, a plaza, a square); and along the whole of a block's side on the ground of no region opening before it, half BlockadeDepth
 	 *   past the far street line; each in pieces of at most FenceStretch;
 	 * - Walkway: where a way on foot off the ground -- of a class on foot, its Layer not 0 -- crosses from a region into one
 	 *   opening later, looked at every WalkwayStep: a point over a road is the road's region, any other the region its

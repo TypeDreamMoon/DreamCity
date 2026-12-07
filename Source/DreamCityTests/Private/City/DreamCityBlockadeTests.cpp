@@ -85,6 +85,23 @@ namespace DreamCityBlockadeTests
 	/** The bank town's shores, 16 m either side of the river's middle, and the middles of its banks, 4 m in from them, cm. */
 	constexpr double NorthBank = -4800.0;
 	constexpr double SouthBank = -7200.0;
+
+	/** Two avenues north to south, the middle one Old's, and a third turning off it at its middle to the north-east, at 45
+	 *  degrees: Old the blocks west of the middle avenue, with lots; New the rest, with none. */
+	const TCHAR* const SkewTown = TEXT(R"DCT(city Skewed(Seed = 7)
+{
+    Boundary = rect(Size = (600m, 300m), Center = (0m, 0m));
+    network {
+        Left   = line((-100m, -160m), (-100m, 160m), Class = Avenue);
+        Middle = line((0m, -160m), (0m, 160m), Class = Avenue);
+        Aslant = line((0m, 0m), (160m, 160m), Class = Avenue);
+        class Avenue { Width = 12m; Sidewalk = 3m; Lanes = (1, 1); Crossing = 3m; }
+    }
+    district West { Where = block.x < 0m; Fill = none; Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m); Use = Shop; }
+    region Old { Where = block.x < 0m; Opens = 1; }
+    region New { Where = block.area > 0m2; Opens = 2; }
+}
+)DCT");
 }
 
 namespace DreamCityBlockadeTests
@@ -290,6 +307,74 @@ bool FDreamCityBankBlockadeTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("the avenue at %.0f, south off its bridge"), X), Has(RoadsFromOld, FVector2D(X, -7600.0 - 1000.0)));
 	}
 	TestTrue(TEXT("New's banks stopped up where they run past the edge"), BanksFromNone > 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySkewBlockadeTest, "DreamCity.Regions.Blockades.FencesMeetWhereStreetLinesDoAndARoadAslantIsStoppedPastItsOwn",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySkewBlockadeTest::RunTest(const FString& Parameters)
+{
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts.Add(TEXT("Cities/Skewed.dct"), SkewTown);
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Skewed.dct"), DreamCityTests::SmallSources(Files));
+	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+	{
+		if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+		{
+			AddError(Diagnostic.ToString());
+		}
+	}
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	// Where the street lines of the middle avenue and the one aslant meet, along the middle avenue from the junction: north
+	// of it, in the narrow corner, (9 m + 9 m cos 45) / sin 45; south of it, in the wide one, (9 m - 9 m cos 45) / sin 45.
+	const double Narrow = (StreetLine + StreetLine * UE_INV_SQRT_2) / UE_INV_SQRT_2;
+	const double Wide = (StreetLine - StreetLine * UE_INV_SQRT_2) / UE_INV_SQRT_2;
+	int32 Roads = 0;
+	double NorthFrom = TNumericLimits<double>::Max();
+	double SouthTo = -TNumericLimits<double>::Max();
+	double NorthFenced = 0.0;
+	double SouthFenced = 0.0;
+	for (const FDreamCityBlockade& Blockade : Built.Layout.Blockades)
+	{
+		if (Blockade.Inside != TEXT("Old"))
+		{
+			continue;
+		}
+		const FString What = FString::Printf(TEXT("the blockade at %s"), *Blockade.Location.ToString());
+		if (Blockade.Kind == EDreamCityBlockadeKind::Road)
+		{
+			// Where its street lines are past the middle avenue's: the narrow corner's, along it, and a metre on.
+			++Roads;
+			const FVector2D Expected = FVector2D(1.0, 1.0) * ((Narrow + DreamCity::Regions::RoadBlockadeIn) * UE_INV_SQRT_2);
+			TestTrue(FString::Printf(TEXT("%s, the road aslant's, is where its street lines are clear of the middle avenue's (%s)"), *What, *Expected.ToString()),
+				FVector2D(Blockade.Location).Equals(Expected, 30.0));
+		}
+		else if (Blockade.Kind == EDreamCityBlockadeKind::Fence && FMath::IsNearlyEqual(Blockade.Location.X, StreetLine, 10.0))
+		{
+			const double From = Blockade.Location.Y - Blockade.Width * 0.5;
+			const double To = Blockade.Location.Y + Blockade.Width * 0.5;
+			if (Blockade.Location.Y > 0.0)
+			{
+				NorthFrom = FMath::Min(NorthFrom, From);
+				NorthFenced += Blockade.Width;
+			}
+			else
+			{
+				SouthTo = FMath::Max(SouthTo, To);
+				SouthFenced += Blockade.Width;
+			}
+		}
+	}
+	TestEqual(TEXT("one road stopped up from Old"), Roads, 1);
+	TestEqual(TEXT("the middle avenue fenced, north of the junction, from where its street line meets the one aslant's"), NorthFrom, Narrow, 20.0);
+	TestEqual(TEXT("the middle avenue fenced, south of the junction, up to where its street line meets the one aslant's"), SouthTo, -Wide, 20.0);
+	TestEqual(TEXT("north of it, on to the town's edge"), NorthFenced, 15000.0 - Narrow, 50.0);
+	TestEqual(TEXT("south of it, on to the town's edge"), SouthFenced, 15000.0 - Wide, 50.0);
 	return true;
 }
 
