@@ -1814,13 +1814,13 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 						Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Long)
 						{
 							const FVector LongAt = LongGraph.PointAt(Long.Place.Track, Long.Place.Distance);
-							if (Long.PullStage != EDreamCityPullStage::None || Long.WaitingSince < 0.0 || Sim->GetTime() - Long.WaitingSince < 120.0
-								|| FVector::Dist2D(LongAt, Camera->GetActorLocation()) >= 4000.0)
+							if (Long.PullStage == EDreamCityPullStage::Standing || Long.WaitingSince < 0.0 || Sim->GetTime() - Long.WaitingSince < 60.0
+								|| FVector::Dist2D(LongAt, Camera->GetActorLocation()) >= 8000.0)
 							{
 								return;
 							}
-							FString Stood = FString::Printf(TEXT(" #%u %d %.0f/%.0f line %.0f next %d waiting %.0f s; out"), Long.Number, Long.Place.Track, Long.Place.Distance,
-								LongGraph.GetTrack(Long.Place.Track).Length, LongGraph.GetTrack(Long.Place.Track).StopAt, Long.NextMovement, Sim->GetTime() - Long.WaitingSince);
+							FString Stood = FString::Printf(TEXT(" #%u %d %.0f/%.0f line %.0f next %d stage %d waiting %.0f s; out"), Long.Number, Long.Place.Track, Long.Place.Distance,
+								LongGraph.GetTrack(Long.Place.Track).Length, LongGraph.GetTrack(Long.Place.Track).StopAt, Long.NextMovement, int32(Long.PullStage), Sim->GetTime() - Long.WaitingSince);
 							for (const int32 LongOut : Long.NextMovement != INDEX_NONE ? LongGraph.NextOf(Long.NextMovement) : TConstArrayView<int32>())
 							{
 								Stood += FString::Printf(TEXT(" %d (%.0f, from"), LongOut, LongGraph.GetTrack(LongOut).Length);
@@ -1832,7 +1832,7 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 							}
 							Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& By)
 							{
-								if (&By != &Long && FVector::Dist2D(LongGraph.PointAt(By.Place.Track, By.Place.Distance), LongAt) < 2500.0)
+								if (&By != &Long && FVector::Dist2D(LongGraph.PointAt(By.Place.Track, By.Place.Distance), LongAt) < 4000.0)
 								{
 									Stood += FString::Printf(TEXT(" [#%u %s %d %.0f/%.0f next %d %.0f km/h stage %d standing %.0f waiting %.0f way %d]"), By.Number,
 										LongGraph.GetTrack(By.Place.Track).IsLane() ? TEXT("lane") : TEXT("mv"), By.Place.Track, By.Place.Distance,
