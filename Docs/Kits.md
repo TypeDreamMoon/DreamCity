@@ -849,6 +849,25 @@ stays connected however often the library's are made again
   pivot at its foot's middle, and on each of its four faces an aluminium frame 2 cm proud of it, 1.08 m wide and 1.65 m high
   from 60 cm up, where a 4-sheet poster (1.016 m by 1.524 m) shows: a profile marks each face `point("ad")`, 58 cm out from
   the middle and 1.425 m up (City.md, Adverts).
+- Its round column of light, `AdCylinder`, for a shop street or a plaza: a dark plinth and cap 1.6 m across, 4 m high, and
+  between them a shaft 1.4 m across wrapped all round in a screen from 35 cm to 3.45 m, `LedWrap`, a satin ring at either
+  end of it. `MI_LedWrap` is of the screens' master (`M_Screen`), its colours full, 1.2 by day and 5 at night, each picture
+  held six seconds.
+- Its hologram: `HoloBase`, the projector on the ground, a dark drum 1.2 m across and 31 cm high with its lens on top, and
+  `Hologram`, the light over it, to stand on the same spot: a beam widening from the lens to 1.8 m across at 1.5 m up, a
+  halo round its top 2.4 m across, and two panes crossed over it, as wide, up to 4 m. It is nothing but light,
+  `MI_Hologram`, of its own master, `M_DreamCityHologram`: unlit, both sides, added over what is behind it, its edge seen
+  side on brightest, fine lines climbing it and a brighter band sweeping up it, a flicker now and then, 0.8 by day and 3 at
+  night; so its mesh is not Nanite, which draws nothing translucent, and nothing collides with it.
+- Its news kiosk for a square, `Kiosk`, 2.4 m wide, 1.6 m deep and 2.6 m high, its counter on its front: a dark body to 1 m
+  with a lit poster across it, a wooden counter, glass sides, a roof with its sign lit along its edge and a name board on
+  it; and `KioskWrecked`, as big, its front stove in, its glass out, its roof fallen askew onto a snapped post and its sign
+  on the ground -- for a round's pieces to show one or the other (`Grammar.md`, Terminals: `Rounds`). Driven into, the
+  kiosk breaks (`react { Knock = Break; }`): `Kiosk_Broken`, its body stove in and its back left, where it stood, and
+  `Kiosk_Piece1` to `Kiosk_Piece6` flung -- its roof, its two glass sides, its counter, its sign and its name board.
+- A leaf of a wide sliding gate, `GateLeaf`, 6 m wide, 4 m high and 20 cm thick, modelled as a wall's piece is: a dark
+  steel frame, a rail along its middle and bars every 30 cm; slid open towards its start, shut only when told, nothing
+  driving through it -- two to a gateway, the right one mirrored, for a gate a story opens (`City.md`, Story pieces).
 - The tower's advertisements: `L00_Posters`, a ground floor's module where there is no shop, as wide and high as its shop
   front `L00_Foundation_02` and with its piers, plinth and sign band, a wall where the glass would be and two posters'
   frames on it side by side, 1.12 m wide and 1.65 m high from 80 cm up, each a 4-sheet's, marked `point("ad")` 63 cm

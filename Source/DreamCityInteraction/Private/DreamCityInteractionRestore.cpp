@@ -220,7 +220,11 @@ void UDreamCityInteractionSubsystem::RestoreAll()
 		{
 			for (const TPair<FDreamCityId, FDreamCityPieceState>& Each : Of.Value.States.GetStates())
 			{
-				All.Emplace(City, Each.Key);
+				// Kept over rounds: left as it is.
+				if (!Each.Value.bKept)
+				{
+					All.Emplace(City, Each.Key);
+				}
 			}
 		}
 	}
@@ -332,7 +336,7 @@ void UDreamCityInteractionSubsystem::TendRestore()
 		for (const FDreamCityId& Piece : Ids)
 		{
 			FDreamCityPieceState* State = Of.Value.States.FindToLearn(Piece);
-			if (State->Restore != EDreamCityPieceRestore::Unseen)
+			if (State->Restore != EDreamCityPieceRestore::Unseen || State->bKept)
 			{
 				continue;
 			}
@@ -460,7 +464,12 @@ void UDreamCityInteractionSubsystem::RestorePieces(const UDreamCityData& City, c
 	{
 		if (!Kept.Contains(Piece))
 		{
+			// Kept over rounds as the save was not: kept no longer.
 			RestorePiece(City, Piece);
+			if (PieceStateOf(City, Piece))
+			{
+				SetPieceStateAs(City, Piece, FDreamCityPieceState(), /*bCarryKept*/ false);
+			}
 		}
 	}
 	TArray<FString> Missing;
@@ -473,7 +482,7 @@ void UDreamCityInteractionSubsystem::RestorePieces(const UDreamCityData& City, c
 			Missing.Add(FString::Printf(TEXT("%s (%s%s)"), *Each.Piece.ToString(), *UEnum::GetValueAsString(Each.State.Where), Each.State.bReplaced ? TEXT(", drawn with another mesh") : TEXT("")));
 			continue;
 		}
-		SetPieceState(City, Each.Piece, Each.State);
+		SetPieceStateAs(City, Each.Piece, Each.State, /*bCarryKept*/ false);
 		if (FCityPieces* Of = Pieces.Find(Key))
 		{
 			if (FDreamCityPieceState* State = Of->States.FindToLearn(Each.Piece))

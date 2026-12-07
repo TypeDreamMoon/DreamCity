@@ -12,6 +12,7 @@
 #include "DreamCityProject.h"
 #include "Engine/StaticMesh.h"
 #include "Grammar/DreamCityGrammarTestUtils.h"
+#include "MaterialShared.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
@@ -124,15 +125,17 @@ bool FDreamCityLibraryKitMeshesTest::RunTest(const FString& Parameters)
 					Box.GetSize().Equals(Slot.Size, 0.01) && Box.Min.Equals(-Slot.Pivot, 0.01));
 			}
 
-			// Drawn with the library's materials, and as Nanite, which keeps the faces of mirrored pieces out -- but a decal, which
-			// Nanite does not draw.
+			// Drawn with the library's materials, and as Nanite, which keeps the faces of mirrored pieces out -- but a decal, and
+			// light alone (a hologram's), which Nanite does not draw.
+			bool bLightOnly = !Mesh->GetStaticMaterials().IsEmpty();
 			for (const FStaticMaterial& Material : Mesh->GetStaticMaterials())
 			{
 				TestTrue(*FString::Printf(TEXT("%s's %s is a library material"), *What, *Material.MaterialSlotName.ToString()),
 					Material.MaterialInterface && Material.MaterialInterface->GetPathName().StartsWith(TEXT("/DreamCity/")));
+				bLightOnly &= Material.MaterialInterface && IsTranslucentBlendMode(Material.MaterialInterface->GetBlendMode());
 			}
 #if WITH_EDITORONLY_DATA
-			TestTrue(*FString::Printf(TEXT("%s is Nanite but for a decal"), *What), Mesh->GetNaniteSettings().bEnabled != Slot.bDecal);
+			TestTrue(*FString::Printf(TEXT("%s is Nanite but for a decal or light alone"), *What), Mesh->GetNaniteSettings().bEnabled != (Slot.bDecal || bLightOnly));
 #endif
 		}
 	}

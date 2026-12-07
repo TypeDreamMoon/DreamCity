@@ -43,6 +43,10 @@ struct DREAMCITYELEMENTS_API FDreamCityInteractionTemplate
 	 *  set out by day are sat on by day alone. */
 	UPROPERTY()
 	EDreamCityShown Shown = EDreamCityShown::Always;
+
+	/** The rounds its pieces are drawn in (FDreamCityInstanceGroup::Rounds): their points are off in the others. */
+	UPROPERTY()
+	uint8 Rounds = 0;
 };
 
 /** What one item is: flags of FDreamCityInteractionItems::Flags. */
@@ -280,5 +284,11 @@ namespace DreamCity::Interaction
 	inline bool IsShown(const EDreamCityShown Shown, const bool bNight)
 	{
 		return Shown == EDreamCityShown::Always || (Shown == EDreamCityShown::Night) == bNight;
+	}
+
+	/** Whether pieces drawn as Shown and Rounds say are drawn now, by night or by day, in Round. */
+	inline bool IsShown(const EDreamCityShown Shown, const uint8 Rounds, const bool bNight, const EDreamCityRound Round)
+	{
+		return IsShown(Shown, bNight) && DreamCity::Rounds::ShownIn(Rounds, Round);
 	}
 }

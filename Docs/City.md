@@ -148,6 +148,7 @@ Each is bound one way:
 | `Landmark = <name>` | a landmark's lot, the anchor at the middle of its footprint; a plot drawn in the level is `Plot-<its PlotId>` |
 | `Lot = <anchor>` | the lot another anchor is bound to, where that one stands in it |
 | `Street = <road>; Near = (x, y)` | the lot fronting the road where it comes nearest the point, the anchor on that lot's front |
+| `Gate = <wall>` | the gatehouse lot of a gate where a road passes through the wall, the anchor where the road crosses its middle; `Near = (x, y)` picks the gate nearest the point, else the wall's first |
 
 | Property | |
 | --- | --- |
@@ -172,7 +173,7 @@ KeepAnchors`, the compile commandlet and the editor alike):
   drift quietly.
 
 An anchor whose statement changed is bound as it says now, not held. One bound to no lot -- `At` with no lot near, a landmark
-the city does not make, a road no lot fronts near `Near` -- is an error (`DCT6103`).
+the city does not make, a road no lot fronts near `Near`, a wall no road passes through -- is an error (`DCT6103`).
 
 Either error stops the bake, and so does a reserve's or a sightline's of an anchor bound to none (`DCT6104`, `DCT6112`):
 nothing is written, the city's asset and its map left as they were (`DreamCity::Project::AnchorsStopTheBake`), the compile
@@ -180,6 +181,22 @@ commandlet exiting 1, the editor's compile saying so. To bake them where they st
 commandlet's `-AcceptAnchorMoves`, or **Accept Anchor Moves** ticked on the city actor (`bAcceptAnchorMoves`) for the one
 compile; each is then a warning (`DreamCity::Project::AcceptAnchorMoves`)
 (`DreamCity.Editor.Anchors.ACompileWhoseAnchorMovedTooFarWritesNothingUnlessTheMoveIsAccepted`).
+
+### Story pieces
+
+What a story changes of a place is one of the pieces on its anchor's lot: a kiosk to keep whole, a shop's window to write on,
+a gate to open. The bake keeps, for each lot an anchor is bound to, every piece grown on it that is tagged -- by its slot's
+`Tags` or by the grammar placing it, `mesh(..., Tags = "story")` -- with its tags in lower case and where it stands
+(`FDreamCityStoryPiece`, `UDreamCityData::StoryPieces`), each lot once however many anchors share it.
+
+A game finds them by the anchor and a tag, the nearest where the anchor stands first: `DreamCity::Story::FindPieces(Data,
+Anchor, Tag)` or `FindPiece`, and from a blueprint `UDreamCityStoryLibrary::FindStoryPiece`. `ReskinStoryPiece` draws the
+nearest as another mesh or in other materials, owned by the story (`DreamCity::Story::Owner`) until it is restored or a
+round begins, as `ReskinPiece` does (Interaction.md); `KeepStoryPiece` keeps it as it is over rounds (`SetPieceKept`): a kiosk
+broken that stays broken; and `SetGateOpen(Gate, bOpen)` opens every door tagged `gate` on the anchor's lot whatever its
+lock, or shuts and locks it, each through the interaction's `SetGateOpen`, its lock the story's
+(`DreamCity.Story.AGatesAnchorIsItsGatehouseAndItsTaggedPiecesAreKept`,
+`DreamCity.Story.AStoryOpensAGateWhateverItsLockAndShutsAndLocksIt`).
 
 ## Reserves
 
@@ -230,6 +247,29 @@ The line runs from where `From` stands to `Down` below where `To` stands, `Width
 two ends and the landmarks' is held `Margin` below it where it runs lowest over the lot -- its height cut, `lot.capped` 1 --
 each time the city is laid out, before the lots' shared walls are found and their buildings grow. What it held is said, an
 info (`DCT6111`): how many lots, and the most any was cut by. One from or to an anchor bound to no lot is an error (`DCT6112`).
+
+## Variants
+
+A lot that shows something else in some of a game's rounds -- a cafe boarded up, then a vacant lot behind a hoarding -- is
+named by a variant: the lot an anchor is bound to, the rounds, and a grammar laid in place of its own in them, an overlay
+laid over what stands there in them, or both. Every round is grown from one bake; the game's round says which pieces are
+drawn (`Runtime.md`, Rounds).
+
+```
+variant CAFE_SHUTTERED { Anchor = CAFE; Rounds = R2; Overlay = XinduShuttered; }
+variant CAFE_EMPTY     { Anchor = CAFE; Rounds = (R3, RF); Grammar = XinduVacant; }
+```
+
+- `Rounds` names rounds of `R1`, `R2`, `R3` and `RF`, the last the final round (`EDreamCityRound`).
+- `Grammar` is grown on the lot as its own is, and what it lays is drawn in `Rounds`; what the lot's own grammar lays is
+  drawn in the rest, each piece within the rounds its own `Rounds` gives it (`Grammar.md`, Terminals) -- one left with none
+  is not laid. `Overlay` is grown on the lot too, and what it lays is drawn over what stands there in `Rounds`.
+- Only pieces are taken from them: the lot's footprint, rooms, ways, points and far mass are its own grammar's. Both are
+  grown with the lot's grammar's kit, and must be of it, under identities of their own, so that no piece of theirs takes
+  the name of one of the lot's (`DreamCity::Grammar::ExpandLot`): a city grown at run time grows them as the bake did.
+- A lot has one variant's `Grammar` and one's `Overlay`: a second of either takes its place.
+- One whose anchor is bound to no lot, or to one nothing grows on -- a reserve's -- is an error (`DCT6113`); so is one that
+  lays a grammar the city has not, or one of another kit than its lot's (`DCT6114`).
 
 ## Regions
 

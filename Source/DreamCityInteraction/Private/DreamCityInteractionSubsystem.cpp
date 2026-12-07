@@ -113,9 +113,10 @@ void UDreamCityInteractionSubsystem::Tick(const float DeltaTime)
 	// were last put so by the other. By source, whoever is told one is put out free to bring in another city as they look again.
 	const bool bNight = IsNightNow();
 	TArray<int32> Sources;
+	const EDreamCityRound Round = RoundNow();
 	for (const TPair<int32, FCitySource>& Each : Cities)
 	{
-		if (!Each.Value.TimedItems.IsEmpty() && Each.Value.bTimedNight != bNight)
+		if (!Each.Value.TimedItems.IsEmpty() && (Each.Value.bTimedNight != bNight || Each.Value.TimedRound != Round))
 		{
 			Sources.Add(Each.Key);
 		}
@@ -242,6 +243,13 @@ bool UDreamCityInteractionSubsystem::IsNightNow() const
 	return Shown && Shown->IsNight();
 }
 
+EDreamCityRound UDreamCityInteractionSubsystem::RoundNow() const
+{
+	const UWorld* World = GetWorld();
+	const UDreamCityShownSubsystem* Shown = World ? World->GetSubsystem<UDreamCityShownSubsystem>() : nullptr;
+	return Shown ? Shown->GetRound() : EDreamCityRound::R1;
+}
+
 void UDreamCityInteractionSubsystem::TendTimed(const int32 Source, FCitySource& City)
 {
 	const UDreamCityData* Data = City.City.Get();
@@ -258,7 +266,8 @@ void UDreamCityInteractionSubsystem::TendTimed(const int32 Source, FCitySource& 
 		bool bAny = false;
 		for (int32 Template = 0; Template < Used.Templates.Num(); ++Template)
 		{
-			if (Used.Templates[Template].Shown != EDreamCityShown::Always && !Used.Templates[Template].Interaction.Points.IsEmpty())
+			if ((Used.Templates[Template].Shown != EDreamCityShown::Always || DreamCity::Rounds::Normal(Used.Templates[Template].Rounds) != DreamCity::Rounds::Every)
+				&& !Used.Templates[Template].Interaction.Points.IsEmpty())
 			{
 				Timed[Template] = true;
 				bAny = true;
@@ -278,11 +287,13 @@ void UDreamCityInteractionSubsystem::TendTimed(const int32 Source, FCitySource& 
 	}
 	const bool bNight = IsNightNow();
 	City.bTimedNight = bNight;
+	const EDreamCityRound Round = RoundNow();
+	City.TimedRound = Round;
 	TArray<int32> Off;
 	TArray<int32> On;
 	for (const int32 Item : City.TimedItems)
 	{
-		(DreamCity::Interaction::IsShown(Used.Templates[Used.Items.Templates[Item]].Shown, bNight) ? On : Off).Add(Item);
+		(DreamCity::Interaction::IsShown(Used.Templates[Used.Items.Templates[Item]].Shown, Used.Templates[Used.Items.Templates[Item]].Rounds, bNight, Round) ? On : Off).Add(Item);
 	}
 	TArray<FDreamCitySpotLost> Lost;
 	Occupancy.SetOff(Source, On, DreamCity::Interaction::PieceOff::Unshown, false, Lost);

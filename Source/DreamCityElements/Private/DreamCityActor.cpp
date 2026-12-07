@@ -251,6 +251,7 @@ namespace DreamCityActorPrivate
 		{
 			Key += DreamCity::ShownKey(Group.Shown);
 		}
+		Key += DreamCity::Rounds::Key(Group.Rounds);
 		if (Group.Collision != EDreamCityCollision::Unsaid)
 		{
 			Key += TEXT("|collision");
@@ -484,7 +485,9 @@ int32 ADreamCityActor::SettleCollision(const int32 Budget)
 		Unsettled.RemoveAt(0, EAllowShrinking::No);
 		if (IsValid(Piece) && Piece->IsRegistered())
 		{
-			Piece->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			// A piece hidden for its time or its round collides once it is shown again.
+			UDreamCityShownSubsystem* Switch = GetWorld() ? GetWorld()->GetSubsystem<UDreamCityShownSubsystem>() : nullptr;
+			Switch ? Switch->SetCollision(*Piece, ECollisionEnabled::QueryAndPhysics) : Piece->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 			Given += Piece->GetInstanceCount();
 		}
 	}
@@ -742,7 +745,7 @@ void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCit
 			DreamCity::Drawn::ApplyMoving(*Piece);
 		}
 		Piece->RegisterComponent();
-		DreamCity::ApplyShown(*Piece, Group.Shown);
+		DreamCity::ApplyShown(*Piece, Group.Shown, Group.Rounds);
 		if (!Group.bDecal)
 		{
 			Unsettled.Add(Piece);

@@ -26,6 +26,10 @@ namespace DreamCity::KitMeshes
 		 *  and with nothing to collide with. */
 		bool bDecal = false;
 
+		/** Light alone, a hologram's: drawn added over what is behind, so not Nanite, which draws nothing translucent, and
+		 *  with nothing to collide with. */
+		bool bLightOnly = false;
+
 		/** /DreamCity/Kits/<Kit>/SM_<Slot> */
 		FString MeshPath() const;
 	};

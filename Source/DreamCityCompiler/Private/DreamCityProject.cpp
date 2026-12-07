@@ -335,7 +335,7 @@ namespace DreamCityProjectPrivate
 	 * grown for an offline render, the only option a build sets. A field added to a lot or to an edge of it has to go in
 	 * here too.
 	 */
-	uint64 LotFingerprint(const FDreamCityLot& Lot, const uint64 Grammar, const bool bOffline)
+	uint64 LotFingerprint(const FDreamCityLot& Lot, const uint64 Grammar, const uint64 Variants, const bool bOffline)
 	{
 		FDreamCityFingerprint Fingerprint;
 		Fingerprint.Put(Lot.Id);
@@ -2060,22 +2060,26 @@ namespace DreamCity::Project
 		Out.LayoutSeconds = FPlatformTime::Seconds() - Started;
 		Started = FPlatformTime::Seconds();
 
+		// What some lots lay in some rounds alone, once nothing more changes what grows on them.
+		StageVariants(City, Out);
+
 		// Every lot whose grammar the city holds, each a pure function of the lot, the grammar and the kit.
 		static const FDreamCityKit NoKit;
 		const TArray<FDreamCityLot>& Lots = Out.Layout.Lots;
 		Out.Buildings.SetNum(Lots.Num());
 		FDreamCityExpandOptions Options;
 		Options.bOffline = bOffline;
+		const auto GrammarOf = [&City](const FName Name) { return City.Grammars.Find(Name); };
 		FDreamCityGrowCache* Grown = Cache ? &Cache->Buildings : nullptr;
 		if (!Grown)
 		{
-			ParallelFor(Lots.Num(), [&City, &Lots, &Out, &Options](const int32 Index)
+			ParallelFor(Lots.Num(), [&City, &Lots, &Out, &Options, &GrammarOf](const int32 Index)
 			{
 				const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Lots[Index].Grammar);
 				if (Grammar)
 				{
 					const FDreamCityKit* Kit = City.Kits.Find(Grammar->Kit);
-					Out.Buildings[Index] = Grammar::Expand(Lots[Index], *Grammar, Kit ? *Kit : NoKit, Options);
+					Out.Buildings[Index] = Grammar::ExpandLot(Lots[Index], *Grammar, Kit ? *Kit : NoKit, GrammarOf, Options);
 				}
 			});
 		}
@@ -2094,6 +2098,13 @@ namespace DreamCity::Project
 				if (City.Grammars.Contains(Lot.Grammar))
 				{
 					Names.AddUnique(Lot.Grammar);
+				}
+				for (const FName Laid : { Lot.VariantGrammar, Lot.OverlayGrammar })
+				{
+					if (!Laid.IsNone() && City.Grammars.Contains(Laid))
+					{
+						Names.AddUnique(Laid);
+					}
 				}
 			}
 			TArray<uint64> NameFingerprints;
@@ -2116,7 +2127,10 @@ namespace DreamCity::Project
 				const uint64* Grammar = GrammarFingerprints.Find(Lots[Index].Grammar);
 				if (Grammar)
 				{
-					Fingerprints[Index] = LotFingerprint(Lots[Index], *Grammar, bOffline);
+					// And what its variant and overlay grow, if it has them.
+					const uint64* Variant = GrammarFingerprints.Find(Lots[Index].VariantGrammar);
+					const uint64* Overlay = GrammarFingerprints.Find(Lots[Index].OverlayGrammar);
+					Fingerprints[Index] = LotFingerprint(Lots[Index], *Grammar, (Variant ? *Variant : 0) * 31 + (Overlay ? *Overlay : 0), bOffline);
 				}
 			});
 
@@ -2124,7 +2138,7 @@ namespace DreamCity::Project
 			Fresh.SetNum(Lots.Num());
 			TArray<uint8> Taken;
 			Taken.Init(0, Lots.Num());
-			ParallelFor(Lots.Num(), [&City, &Lots, &Out, &Options, Grown, &Fingerprints, &Fresh, &Taken](const int32 Index)
+			ParallelFor(Lots.Num(), [&City, &Lots, &Out, &Options, &GrammarOf, Grown, &Fingerprints, &Fresh, &Taken](const int32 Index)
 			{
 				const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Lots[Index].Grammar);
 				if (!Grammar)
@@ -2140,7 +2154,7 @@ namespace DreamCity::Project
 					return;
 				}
 				const FDreamCityKit* Kit = City.Kits.Find(Grammar->Kit);
-				Out.Buildings[Index] = Grammar::Expand(Lots[Index], *Grammar, Kit ? *Kit : NoKit, Options);
+				Out.Buildings[Index] = Grammar::ExpandLot(Lots[Index], *Grammar, Kit ? *Kit : NoKit, GrammarOf, Options);
 				Fresh[Index].Fingerprint = Fingerprint;
 				Fresh[Index].Building = Out.Buildings[Index];
 			});

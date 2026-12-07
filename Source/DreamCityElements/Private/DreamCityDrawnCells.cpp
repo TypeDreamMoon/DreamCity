@@ -80,6 +80,7 @@ namespace DreamCityDrawnCellsPrivate
 		Out.Materials = Group.Materials;
 		Out.bDecal = Group.bDecal;
 		Out.Shown = Group.Shown;
+		Out.Rounds = Group.Rounds;
 		Out.Collision = Group.Collision;
 		Out.CullDistance = Group.CullDistance;
 	}

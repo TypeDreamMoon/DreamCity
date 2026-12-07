@@ -46,6 +46,19 @@ material of the city's is changed.
 The console's `DreamCity.Screens.Max` and `DreamCity.Screens.Reach` (cm), 0 or more, hold every city's to theirs (below 0,
 as each component says): `DreamCity.Screens.Max 0` shows the kit's screens alone.
 
+### Boards
+
+A board (Dream City's `Runtime.md`, A board a game writes on) shows the page `BoardWidgets` gives its anchor, and no other:
+
+```ini
+BoardWidgets=((PLAZA_BOARD, "/Game/UI/WBP_PlazaBoard.WBP_PlazaBoard_C"))
+```
+
+The page draws the board's lines itself: it says `IDreamCityScreenContent` and registers with the world's
+`UDreamCityBoardsSubsystem` as it is constructed (`RegisterContent`), and its `DrawBoard` is given the board's lines and how
+far they have crawled each time they move -- in the page's own type, so a game's line and the board's own look alike. A board
+whose anchor names no page, or which a city has not, is a screen like the rest.
+
 ## What it costs
 
 Each page shown is a world widget component, a canvas and a draw of its own: DreamUI batches within a canvas, never across.
