@@ -142,20 +142,82 @@ namespace DreamCityReachSubsystemPrivate
 
 		explicit FGroundRegions(const UDreamCityData& InCity) : City(InCity), Places(InCity)
 		{
-			for (const FDreamCitySubEdge& Road : City.Network.SubEdges)
+			const FDreamCityNetwork& Network = City.Network;
+			const auto RegionOf = [this, &Network](const int32 SubEdge)
 			{
-				const FName* Region = City.RoadRegions.Find(Road.Id);
-				if (!Region || Region->IsNone() || Road.Points.Num() < 2)
+				const FName* Region = Network.SubEdges.IsValidIndex(SubEdge) ? City.RoadRegions.Find(Network.SubEdges[SubEdge].Id) : nullptr;
+				return Region ? *Region : NAME_None;
+			};
+			// How many sides of blocks of a region each road is, as the regions' blockades are stood by: a spike two, a shore or
+			// a wall's face two. A road of none runs out past the city's edge, the ground of no region, whatever its own; a
+			// road of one is on it.
+			TMap<int32, int32> Held;
+			for (int32 SubEdge = 0; SubEdge < Network.SubEdges.Num(); ++SubEdge)
+			{
+				const int32 Parent = Network.SubEdges[SubEdge].ParentIndex;
+				const EDreamCityRoadKind Kind = Network.ParentEdges.IsValidIndex(Parent) ? Network.ParentEdges[Parent].Kind : EDreamCityRoadKind::Road;
+				if (Kind == EDreamCityRoadKind::Water || Kind == EDreamCityRoadKind::Wall)
+				{
+					Held.Add(SubEdge, 2);
+				}
+			}
+			for (const FDreamCityBlock& Block : City.Blocks)
+			{
+				if (Block.Region.IsNone())
+				{
+					continue;
+				}
+				for (const FDreamCityBlockSide& Side : Block.Sides)
+				{
+					++Held.FindOrAdd(Side.SubEdge);
+				}
+				for (const int32 Spike : Block.Spikes)
+				{
+					Held.FindOrAdd(Spike) += 2;
+				}
+			}
+			// At a node on the ground of no region, a road's way in up to past where its blockade stands -- beyond the street
+			// lines of the roads on it -- is too near the ground of no region to say.
+			const auto FreeAt = [&Network, &Held, &RegionOf](const int32 NodeIndex)
+			{
+				if (!Network.Nodes.IsValidIndex(NodeIndex) || Network.Nodes[NodeIndex].Layer != 0)
+				{
+					return 0.0;
+				}
+				bool bOnNone = false;
+				double Reach = 0.0;
+				for (const FDreamCityNodeLink& Link : Network.Nodes[NodeIndex].Links)
+				{
+					if (Network.SubEdges.IsValidIndex(Link.SubEdge) && (RegionOf(Link.SubEdge).IsNone() || Held.FindRef(Link.SubEdge) < 2))
+					{
+						const FDreamCitySubEdge& Road = Network.SubEdges[Link.SubEdge];
+						bOnNone = true;
+						Reach = RegionOf(Link.SubEdge).IsNone() ? Reach : FMath::Max(Reach, Road.Width * 0.5 + Road.Sidewalk);
+					}
+				}
+				return bOnNone ? Reach + Margin : 0.0;
+			};
+			for (int32 SubEdge = 0; SubEdge < Network.SubEdges.Num(); ++SubEdge)
+			{
+				const FDreamCitySubEdge& Road = Network.SubEdges[SubEdge];
+				const FName Region = RegionOf(SubEdge);
+				if (Region.IsNone() || Road.Points.Num() < 2 || Held.FindRef(SubEdge) == 0)
 				{
 					continue;
 				}
 				FRoad& Of = Roads.AddDefaulted_GetRef();
-				Of.Region = *Region;
+				Of.Region = Region;
 				Of.Half = Road.Width * 0.5 + Road.Sidewalk;
 				for (const FVector& Point : Road.Points)
 				{
 					Of.Points.Add(FVector2D(Point));
 				}
+				for (int32 At = 0; At + 1 < Of.Points.Num(); ++At)
+				{
+					Of.Length += FVector2D::Distance(Of.Points[At], Of.Points[At + 1]);
+				}
+				Of.FreeStart = FreeAt(Road.StartNode);
+				Of.FreeEnd = FreeAt(Road.EndNode);
 				const FBox2D Box = FBox2D(Of.Points).ExpandBy(Of.Half + Margin);
 				for (int32 X = CellOf(Box.Min.X); X <= CellOf(Box.Max.X); ++X)
 				{
@@ -175,7 +237,7 @@ namespace DreamCityReachSubsystemPrivate
 			{
 				return Say(City.Lots[Lot].Region, IsOpen, OutRegion);
 			}
-			bool bNearOpen = false;
+			bool bTooNear = false;
 			FName ShutRoad;
 			if (const TArray<int32>* Near = Cells.Find(FIntPoint(CellOf(Point.X), CellOf(Point.Y))))
 			{
@@ -183,10 +245,18 @@ namespace DreamCityReachSubsystemPrivate
 				{
 					const FRoad& Road = Roads[Index];
 					double Least = TNumericLimits<double>::Max();
+					double Along = 0.0;
+					double Gone = 0.0;
 					for (int32 At = 0; At + 1 < Road.Points.Num(); ++At)
 					{
 						const FVector2D On = FMath::ClosestPointOnSegment2D(FVector2D(Point), Road.Points[At], Road.Points[At + 1]);
-						Least = FMath::Min(Least, FVector2D::Distance(On, FVector2D(Point)));
+						const double Distance = FVector2D::Distance(On, FVector2D(Point));
+						if (Distance < Least)
+						{
+							Least = Distance;
+							Along = Gone + FVector2D::Distance(Road.Points[At], On);
+						}
+						Gone += FVector2D::Distance(Road.Points[At], Road.Points[At + 1]);
 					}
 					if (IsOpen(Road.Region))
 					{
@@ -195,15 +265,23 @@ namespace DreamCityReachSubsystemPrivate
 							OutRegion = Road.Region;
 							return EIs::Open;
 						}
-						bNearOpen |= Least <= Road.Half + Margin;
+						bTooNear |= Least <= Road.Half + Margin;
 					}
-					else if (Least <= Road.Half && ShutRoad.IsNone())
+					else if (Least <= Road.Half)
 					{
-						ShutRoad = Road.Region;
+						// Its way in from the ground of no region, and its end round past it, too near to say.
+						if (Along < Road.FreeStart || Along > Road.Length - Road.FreeEnd)
+						{
+							bTooNear = true;
+						}
+						else if (ShutRoad.IsNone())
+						{
+							ShutRoad = Road.Region;
+						}
 					}
 				}
 			}
-			if (bNearOpen)
+			if (bTooNear)
 			{
 				return EIs::Unsaid;
 			}
@@ -221,6 +299,10 @@ namespace DreamCityReachSubsystemPrivate
 		{
 			TArray<FVector2D> Points;
 			double Half = 0.0;
+			double Length = 0.0;
+			// How far in from each end is too near the ground of no region to say.
+			double FreeStart = 0.0;
+			double FreeEnd = 0.0;
 			FName Region;
 		};
 
