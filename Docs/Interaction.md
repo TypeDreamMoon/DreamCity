@@ -375,7 +375,8 @@ The lock is let go as a new round begins, as every game's is: a story sets it ea
 
 A game finds the pieces by the anchor and a tag a city's .dct and grammars give them (City.md, Story pieces):
 `UDreamCityStoryLibrary` finds the nearest, reskins it or keeps it, and opens or shuts every door tagged `gate` on an
-anchor's lot through `SetGateOpen`, `Owner` `Story`.
+anchor's lot through `SetGateOpen`, `Owner` `Story`, each leaf kept over rounds (`SetPieceKept`) so that the city does not put
+it back as it puts back the oldest of the pieces it changed.
 
 ## Seen and counted
 

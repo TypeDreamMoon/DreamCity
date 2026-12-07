@@ -194,7 +194,8 @@ Anchor, Tag)` or `FindPiece`, and from a blueprint `UDreamCityStoryLibrary::Find
 nearest as another mesh or in other materials, owned by the story (`DreamCity::Story::Owner`) until it is restored or a
 round begins, as `ReskinPiece` does (Interaction.md); `KeepStoryPiece` keeps it as it is over rounds (`SetPieceKept`): a kiosk
 broken that stays broken; and `SetGateOpen(Gate, bOpen)` opens every door tagged `gate` on the anchor's lot whatever its
-lock, or shuts and locks it, each through the interaction's `SetGateOpen`, its lock the story's
+lock, or shuts and locks it, each through the interaction's `SetGateOpen`, its lock the story's, each leaf kept over rounds as
+`KeepStoryPiece` keeps one -- else a busy city, changing as many pieces as it keeps in a minute or so, puts it back shut
 (`DreamCity.Story.AGatesAnchorIsItsGatehouseAndItsTaggedPiecesAreKept`,
 `DreamCity.Story.AStoryOpensAGateWhateverItsLockAndShutsAndLocksIt`).
 

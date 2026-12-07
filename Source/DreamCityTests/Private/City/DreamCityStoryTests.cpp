@@ -247,6 +247,10 @@ bool FDreamCityStoryGateOpenTest::RunTest(const FString& Parameters)
 		Interaction->SetDoorAccess(*Data, Item, EDreamCityDoorAccess::Locked, TEXT("Game"));
 	}
 	TestEqual(TEXT("both leaves opened"), DreamCity::Story::SetGateOpen(*Interaction, *Data, TEXT("EAST_GATE"), true), 2);
+	for (const FDreamCityId& Leaf : Leaves)
+	{
+		TestTrue(TEXT("each leaf the story's, kept: not put back as the city puts back the oldest of the pieces it changed"), Interaction->IsPieceKept(*Data, Leaf));
+	}
 	Tick(1.0);
 	for (const int32 Item : Items)
 	{

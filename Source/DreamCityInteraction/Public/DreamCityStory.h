@@ -31,7 +31,7 @@ namespace DreamCity::Story
 	/**
 	 * Opens every door of City tagged gate on the lot of the anchor named Gate, the story's lock taken off it, or shuts it and
 	 * locks it, the story's (Interaction.md, Doors): each through the interaction's SetGateOpen, Owner Story. How many doors it
-	 * opened or shut, as they were or not.
+	 * opened or shut, as they were or not. Each leaf kept over rounds (SetPieceKept): the story's from then on.
 	 */
 	DREAMCITYINTERACTION_API int32 SetGateOpen(UDreamCityInteractionSubsystem& Interaction, const UDreamCityData& City, FName Gate, bool bOpen);
 }
