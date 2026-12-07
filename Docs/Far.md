@@ -140,7 +140,10 @@ What is seen from all over a city and is more than a box is drawn far away as it
 - **Its landmarks**: the lots of its buildings standing 40 m or more to their tops (`DreamCity::Far::LandmarkHeight`), those
   its anchors of kind Landmark are bound to and its stations' halls (`DreamCity::Far::LandmarkLotsOf`). They have no boxes;
   their own pieces are drawn instead -- their meshes and materials, tints, grime and lights as near, Nanite choosing their
-  detail -- a group's in each cell as the cells split them.
+  detail -- a group's in each cell as the cells split them; and their own faces, a grammar's `poly(...)`, which have no
+  pieces -- the triangles of the city's building surfaces within a box of a landmark's lot or 6 m past it, its eaves
+  (`LandmarkSlack`) -- a mesh a cell with the raised lines'. A tower framed in polygons is drawn whole, not as its clock faces
+  alone.
 - **Its raised lines**: the triangles of their decks, the piers under them, their beds and rails, and the platforms on them
   (`DreamCity::Far::FRaisedLines`: within reach of a line's middle -- its deck's or its platforms' outer edge and a metre --
   a viaduct's, a bed's or a rail's no higher than its trains, a pavement's no lower than its deck's underside), a mesh a
