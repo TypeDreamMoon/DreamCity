@@ -980,6 +980,7 @@ TArray<FDreamCityObstacle> UDreamCityCrowdComponent::GatherObstacles() const
 	{
 		return Obstacles;
 	}
+	const FDreamCityWalkGraph& Walks = Sim->GetWalks();
 	// People off the walkways -- knocked down, running, walking back -- in a lane: the traffic stops for them.
 	for (const FNear& Person : Near)
 	{
@@ -989,6 +990,17 @@ TArray<FDreamCityObstacle> UDreamCityCrowdComponent::GatherObstacles() const
 			continue;
 		}
 		const FVector Where = Person.State == ENearState::Reacting ? AsCrowd->GetCrowdFeet().GetLocation() : Person.At;
+		// Back on a walkway beside the road -- a corner a turn sweeps close by, say -- not in a lane, however near one: stopped
+		// for there, by one that sees them stand there as long as it stands, neither would ever go.
+		if (const FDreamCityWalkPoint On = Walks.FindNearest(Where, InALane); On.IsValid())
+		{
+			const FDreamCityWalkEdge& Edge = Walks.GetEdges()[On.Edge];
+			const bool bBeside = Edge.Kind != EDreamCityWalkwayKind::Crossing && Edge.Kind != EDreamCityWalkwayKind::Jaywalk;
+			if (bBeside && FVector::Dist2D(On.Location, Where) <= Edge.Width * 0.5)
+			{
+				continue;
+			}
+		}
 		const FDreamCityTrackPoint Found = Lanes->FindNearest(Where, InALane, /*bLanesOnly*/ false);
 		if (Found.IsValid())
 		{
