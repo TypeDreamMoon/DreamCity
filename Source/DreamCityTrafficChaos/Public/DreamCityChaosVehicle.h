@@ -93,6 +93,7 @@ public:
 	UChaosWheeledVehicleMovementComponent* GetWheeledMovement() const;
 
 	virtual void PostInitializeComponents() override;
+	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(EEndPlayReason::Type Reason) override;
 

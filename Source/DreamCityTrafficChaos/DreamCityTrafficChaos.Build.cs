@@ -20,7 +20,8 @@ public class DreamCityTrafficChaos : ModuleRules
 			"DreamCityTraffic",
 		});
 
-		// Whether its world's physics step is running, as it is asked to make its physics again, and DreamCity's log to say so.
-		PrivateDependencyModuleNames.AddRange(new string[] { "PhysicsCore", "DreamCityCore" });
+		// Whether its world's physics step is running, as it is asked to make its physics again, and DreamCity's log to say so;
+		// and its suspension told, on the physics thread, that what it stood on is gone.
+		PrivateDependencyModuleNames.AddRange(new string[] { "PhysicsCore", "Chaos", "DreamCityCore" });
 	}
 }
