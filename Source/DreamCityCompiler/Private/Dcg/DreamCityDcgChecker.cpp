@@ -2172,7 +2172,7 @@ namespace DreamCity::Dcg
 
 				Terminal.Kind = EDreamCityTerminalKind::Mesh;
 				static const TCHAR* const MeshArgs[] = { TEXT("Ref"), TEXT("Fit"), TEXT("Mirror"), TEXT("Material"), TEXT("Tint"), TEXT("Place"), TEXT("Offset"),
-					TEXT("Tags"), TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Scale"), TEXT("Grime"), TEXT("Rank"), TEXT("Shown"), TEXT("Takes") };
+					TEXT("Tags"), TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Scale"), TEXT("Grime"), TEXT("Rank"), TEXT("Shown"), TEXT("Takes"), TEXT("Rounds") };
 				if (!Bind(Call, MeshArgs, Bound))
 				{
 					return;
@@ -2245,6 +2245,50 @@ namespace DreamCity::Dcg
 					const int32 Shown = ReadWord(Bound[15], { TEXT("Always"), TEXT("Day"), TEXT("Night"), TEXT("Closed"), TEXT("Open") }, TEXT("when it is shown"));
 					Terminal.Shown = Shown == INDEX_NONE ? EDreamCityShown::Always : static_cast<EDreamCityShown>(Shown);
 				}
+				if (const FAstArg* Rounds = Bound[SlotOf(MeshArgs, TEXT("Rounds"))])
+				{
+					Terminal.Rounds = ReadRounds(*Rounds);
+				}
+			}
+
+			/** Rounds = R2 or Rounds = (R1, R2): the rounds a piece is shown in (DreamCity::Rounds), a bit each. */
+			uint8 ReadRounds(const FAstArg& Arg)
+			{
+				static const TCHAR* const Usage = TEXT("Rounds names the rounds a piece is shown in, of R1, R2, R3 and RF, as in Rounds = R2 or Rounds = (R1, R2)");
+				const FAstExpr* Value = !Arg.bBraced && File.Exprs.IsValidIndex(Arg.Expr) ? &ExprAt(Arg.Expr) : nullptr;
+				TArray<const FAstExpr*> Names;
+				if (Value && Value->Kind == EAstExpr::Tuple)
+				{
+					for (const int32 Child : Value->Children)
+					{
+						Names.Add(&ExprAt(Child));
+					}
+				}
+				else if (Value)
+				{
+					Names.Add(Value);
+				}
+				uint8 Mask = 0;
+				for (const FAstExpr* Each : Names)
+				{
+					static const TCHAR* const Words[] = { TEXT("R1"), TEXT("R2"), TEXT("R3"), TEXT("RF") };
+					int32 Round = INDEX_NONE;
+					for (int32 Index = 0; Each->Kind == EAstExpr::Name && Index < UE_ARRAY_COUNT(Words); ++Index)
+					{
+						Round = Each->Text.Equals(Words[Index], ESearchCase::CaseSensitive) ? Index : Round;
+					}
+					if (Round == INDEX_NONE)
+					{
+						Error(Codes::WrongArgument, Each->Pos, Usage);
+						return DreamCity::Rounds::Every;
+					}
+					Mask |= DreamCity::Rounds::Bit(static_cast<EDreamCityRound>(Round));
+				}
+				if (Names.IsEmpty())
+				{
+					Error(Codes::WrongArgument, Arg.Pos, Usage);
+				}
+				return DreamCity::Rounds::Normal(Mask);
 			}
 
 			/** Tint = Rust, palette(Rust, Slate) or { Rust: 3, Slate }: the kit's colours each piece draws one of. */

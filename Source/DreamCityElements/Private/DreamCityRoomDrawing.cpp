@@ -88,7 +88,7 @@ void UDreamCityRoomDrawing::Draw(const FDreamCityFurnishing& Furnished, const FD
 		// A room's pieces collide each with a body of its own: there is no lot's body of the room's to merge them into.
 		DreamCity::Collision::ApplyMode(*Component, Group.Collision == EDreamCityCollision::None ? EDreamCityCollision::None : EDreamCityCollision::Own);
 		Component->RegisterComponent();
-		DreamCity::ApplyShown(*Component, Group.Shown);
+		DreamCity::ApplyShown(*Component, Group.Shown, Group.Rounds);
 		Pieces.Add(Component);
 		Pending += Group.Transforms.Num();
 		FPendingGroup& Queued = Queue.AddDefaulted_GetRef();

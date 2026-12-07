@@ -231,7 +231,7 @@ namespace DreamCityBakePrivate
 					const FDreamCityKitSlot& Slot = Piece->Kit->Slots[Piece->Slot];
 					const bool bBox = Group.Mesh.IsEmpty();
 					// Of one slot, a template each for the tags its pieces were placed with and when they are drawn.
-					const FString Key = FString::Printf(TEXT("%s|%s|%d|%d|%s"), *Piece->Kit->Name, *Slot.Name.ToString(), bBox ? 1 : 0, static_cast<int32>(Group.Shown),
+					const FString Key = FString::Printf(TEXT("%s|%s|%d|%d|%d|%s"), *Piece->Kit->Name, *Slot.Name.ToString(), bBox ? 1 : 0, static_cast<int32>(Group.Shown), static_cast<int32>(Group.Rounds),
 						*FString::Join(Piece->Tags, TEXT(",")));
 					int32* Template = TemplateAt.Find(Key);
 					if (!Template)
@@ -239,6 +239,7 @@ namespace DreamCityBakePrivate
 						FDreamCityInteractionTemplate Made = DreamCity::Interaction::TemplateOf(*Piece->Kit, Slot, bBox);
 						Made.Tags = Piece->Tags;
 						Made.Shown = Group.Shown;
+						Made.Rounds = Group.Rounds;
 						for (FDreamCityKitPoint& Point : Made.Interaction.Points)
 						{
 							for (const FString& Tag : Made.Tags)
@@ -507,6 +508,7 @@ namespace DreamCityBakePrivate
 			Fingerprint.Put(Instance.Materials);
 			Fingerprint.Put(Instance.bTinted);
 			Fingerprint.Put(static_cast<uint8>(Instance.Shown));
+			Fingerprint.Put(Instance.Rounds);
 			Fingerprint.Put(Instance.Tint);
 			Fingerprint.Put(Instance.Grime);
 			Fingerprint.Put(Instance.Rise);

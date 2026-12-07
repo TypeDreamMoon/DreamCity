@@ -131,6 +131,7 @@ namespace DreamCity::Dct
 			TMap<FString, FSourcePos> LandmarkNames;
 			TMap<FString, FSourcePos> AnchorNames;
 			TMap<FString, FSourcePos> ReserveNames;
+			TMap<FString, FSourcePos> VariantNames;
 			TMap<FString, FSourcePos> SightlineNames;
 			TMap<FString, FSourcePos> RegionNames;
 			TMap<FString, FSourcePos> DeckNames;
@@ -741,6 +742,10 @@ namespace DreamCity::Dct
 					{
 						DeclareName(SightlineNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("sightline"));
 					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("variant"))
+					{
+						DeclareName(VariantNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("variant"));
+					}
 					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("region"))
 					{
 						DeclareName(RegionNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("region"));
@@ -1179,6 +1184,10 @@ namespace DreamCity::Dct
 						{
 							CompileSightline(Statement);
 						}
+						else if (Statement.Keyword == TEXT("variant"))
+						{
+							CompileVariant(Statement);
+						}
 						else if (Statement.Keyword == TEXT("region"))
 						{
 							CompileRegion(Statement);
@@ -1247,7 +1256,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks, anchors, reserves, sightlines, regions, decks, megastructures, skybridges, its surfaces, its rules of play, its edits and its streets, not %s"), *Describe(Statement)));
+							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks, anchors, reserves, sightlines, variants, regions, decks, megastructures, skybridges, its surfaces, its rules of play, its edits and its streets, not %s"), *Describe(Statement)));
 						}
 						break;
 
@@ -5832,6 +5841,105 @@ namespace DreamCity::Dct
 					}
 				}
 				City->Reserves.Add(MoveTemp(Reserve));
+			}
+
+			/** variant Name { Anchor = A; Rounds = R3 | (R3, RF); Grammar = G; Overlay = O; } */
+			void CompileVariant(const FDctStatement& Block)
+			{
+				if (Block.Name.IsEmpty())
+				{
+					return;
+				}
+				FDreamCityVariantDefinition Variant;
+				Variant.Id = FName(Block.Name);
+				Variant.Position = PositionOf(Block.Pos);
+				const TCHAR* const Usage = TEXT("a variant names its Anchor and its Rounds, and a Grammar laid in place of its lot's, an Overlay laid over it, or both");
+				if (Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("variant %s takes its values in braces"), *Block.Name));
+				}
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("%s, not %s"), Usage, *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Anchor"))
+					{
+						Variant.Anchor = FName(AnchorOf(Statement, TEXT("a variant")));
+					}
+					else if (Name == TEXT("Rounds"))
+					{
+						Variant.Rounds = RoundsOf(Statement);
+					}
+					else if (Name == TEXT("Grammar") || Name == TEXT("Overlay"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("a variant's %s is a grammar's name, as in %s = XinduVacant"), *Name, *Name));
+							continue;
+						}
+						(Name == TEXT("Grammar") ? Variant.Grammar : Variant.Overlay) = FName(Word);
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a variant has no %s: %s"), *Name, Usage));
+					}
+				}
+				if (!Given.Contains(TEXT("Anchor")) || !Given.Contains(TEXT("Rounds")) || (!Given.Contains(TEXT("Grammar")) && !Given.Contains(TEXT("Overlay"))))
+				{
+					Error(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("variant %s: %s"), *Block.Name, Usage));
+				}
+				City->Variants.Add(MoveTemp(Variant));
+			}
+
+			/** Rounds = R2 or Rounds = (R3, RF): a bit for each round named, of R1, R2, R3 and RF; none where it says none. */
+			uint8 RoundsOf(const FDctStatement& Statement)
+			{
+				static const TCHAR* const Usage = TEXT("Rounds names rounds of R1, R2, R3 and RF, as in Rounds = R3 or Rounds = (R3, RF)");
+				const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+				TArray<const FAstExpr*> Names;
+				if (Value && Value->Kind == EAstExpr::Tuple)
+				{
+					for (const int32 Child : Value->Children)
+					{
+						Names.Add(&ExprAt(Child));
+					}
+				}
+				else if (Value)
+				{
+					Names.Add(Value);
+				}
+				uint8 Mask = 0;
+				for (const FAstExpr* Each : Names)
+				{
+					static const TCHAR* const Words[] = { TEXT("R1"), TEXT("R2"), TEXT("R3"), TEXT("RF") };
+					int32 Round = INDEX_NONE;
+					for (int32 Index = 0; Each->Kind == EAstExpr::Name && Index < UE_ARRAY_COUNT(Words); ++Index)
+					{
+						Round = Each->Text.Equals(Words[Index], ESearchCase::CaseSensitive) ? Index : Round;
+					}
+					if (Round == INDEX_NONE)
+					{
+						Error(Codes::WrongArgument, Each->Pos, Usage);
+						return 0;
+					}
+					Mask |= DreamCity::Rounds::Bit(static_cast<EDreamCityRound>(Round));
+				}
+				if (Names.IsEmpty())
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, Usage);
+				}
+				return Mask;
 			}
 
 			/** region Name { Where = <block expression> | Outline = polygon(...); Opens = <round>; } */

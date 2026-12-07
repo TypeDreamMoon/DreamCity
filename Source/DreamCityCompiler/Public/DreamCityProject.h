@@ -416,6 +416,13 @@ namespace DreamCity::Project
 	DREAMCITYCOMPILER_API void StageReserves(const FDreamCityCompiledCity& City, FDreamCityBuiltCity& Built, const TMap<FName, FDreamCityId>& Drawn = TMap<FName, FDreamCityId>());
 
 	/**
+	 * Gives the lots of the anchors City's variants name what they lay in their rounds (City.md, Variants): a Grammar in place of
+	 * the lot's own (VariantGrammar), an Overlay over it (OverlayGrammar). One whose anchor is bound to no lot, or to one nothing
+	 * grows on, is said (DCT6113); so is one that lays a grammar the city has not, or one of another kit than its lot's (DCT6114).
+	 */
+	DREAMCITYCOMPILER_API void StageVariants(const FDreamCityCompiledCity& City, FDreamCityBuiltCity& Built);
+
+	/**
 	 * Holds every lot City's sightlines cross below them, Margin under the line where it comes nearest the line's start
 	 * (City.md, Sightlines): its height cut, the lot marked capped, and how many and by how much said (DCT6111).
 	 */

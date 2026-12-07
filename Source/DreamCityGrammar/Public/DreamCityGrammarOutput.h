@@ -82,6 +82,10 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarInstance
 	UPROPERTY()
 	EDreamCityShown Shown = EDreamCityShown::Always;
 
+	/** The rounds it is shown in, a bit each (mesh's Rounds; DreamCity::Rounds): none, every round. */
+	UPROPERTY()
+	uint8 Rounds = 0;
+
 	UPROPERTY()
 	FLinearColor Tint = FLinearColor::White;
 

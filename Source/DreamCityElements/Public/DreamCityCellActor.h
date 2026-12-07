@@ -73,6 +73,10 @@ struct DREAMCITYELEMENTS_API FDreamCityCellPieces
 	UPROPERTY()
 	EDreamCityShown Shown = EDreamCityShown::Always;
 
+	/** The rounds its pieces are drawn in (FDreamCityInstanceGroup::Rounds). */
+	UPROPERTY()
+	uint8 Rounds = 0;
+
 	/** Its pieces are ones that move -- that react, are carried or are doors -- drawn apart from the rest, movable and no part of
 	 *  the navigation (DreamCity::Drawn::ApplyMoving). A cell baked before they were drawn apart has none. */
 	UPROPERTY()

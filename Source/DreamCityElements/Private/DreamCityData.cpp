@@ -1870,8 +1870,11 @@ namespace DreamCityDataVersion
 		/** Its named anchors, its regions and their blockades (UDreamCityData::Anchors, Regions, Blockades; City.md, Anchors and
 		 *  Regions). The number is a placeholder until the asset's versions are ordered as the branches merge. */
 		Anchors = 64,
+		/** What an instance group shows in some rounds alone (FDreamCityInstanceGroup::Rounds; Runtime.md, Rounds). The number is a
+		 *  placeholder until the asset's versions are ordered as the branches merge. */
+		Rounds = 65,
 
-		Latest = Anchors,
+		Latest = Rounds,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -2282,6 +2285,10 @@ bool FDreamCityInstanceGroup::Serialize(FArchive& Ar)
 	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::Raised)
 	{
 		Ar << CullDistance;
+	}
+	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::Rounds)
+	{
+		Ar << Rounds;
 	}
 	return true;
 }
@@ -2890,6 +2897,7 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 			Added.Materials = Group.Materials;
 			Added.bDecal = Group.bDecal;
 			Added.Shown = Group.Shown;
+			Added.Rounds = Group.Rounds;
 			Added.Collision = Group.Collision;
 			Added.CullDistance = Group.CullDistance;
 			for (const int32 Index : *Here)
@@ -3072,18 +3080,23 @@ namespace DreamCity
 		Component.bEnableAutoLODGeneration = false;
 	}
 
-	void ApplyShown(UPrimitiveComponent& Component, const EDreamCityShown Shown)
+	void ApplyShown(UPrimitiveComponent& Component, const EDreamCityShown Shown, const uint8 Rounds)
 	{
-		// A piece shown by its shop's hours is its material's to show (Life.md, Shutters).
-		if (!DreamCity::IsShownByDay(Shown))
+		// A piece shown by its shop's hours is its material's to show (Life.md, Shutters); in every round, every round.
+		if (!DreamCity::IsShownByDay(Shown) && DreamCity::Rounds::Normal(Rounds) == DreamCity::Rounds::Every)
 		{
 			return;
 		}
 		Component.bEnableAutoLODGeneration = false;
+		// What some rounds alone show is no part of the navigation baked: a round marks it as it shows it (Runtime.md, Rounds).
+		if (DreamCity::Rounds::Normal(Rounds) != DreamCity::Rounds::Every)
+		{
+			Component.SetCanEverAffectNavigation(false);
+		}
 		UWorld* World = Component.GetWorld();
 		if (UDreamCityShownSubsystem* Switch = World ? World->GetSubsystem<UDreamCityShownSubsystem>() : nullptr)
 		{
-			Switch->Add(Component, Shown);
+			Switch->Add(Component, Shown, Rounds);
 		}
 	}
 

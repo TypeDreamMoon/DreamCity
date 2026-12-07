@@ -859,6 +859,10 @@ stays connected however often the library's are made again
   `MI_Hologram`, of its own master, `M_DreamCityHologram`: unlit, both sides, added over what is behind it, its edge seen
   side on brightest, fine lines climbing it and a brighter band sweeping up it, a flicker now and then, 0.8 by day and 3 at
   night; so its mesh is not Nanite, which draws nothing translucent, and nothing collides with it.
+- Its news kiosk for a square, `Kiosk`, 2.4 m wide, 1.6 m deep and 2.6 m high, its counter on its front: a dark body to 1 m
+  with a lit poster across it, a wooden counter, glass sides, a roof with its sign lit along its edge and a name board on
+  it; and `KioskWrecked`, as big, its front stove in, its glass out, its roof fallen askew onto a snapped post and its sign
+  on the ground -- for a round's pieces to show one or the other (`Grammar.md`, Terminals: `Rounds`).
 - The tower's advertisements: `L00_Posters`, a ground floor's module where there is no shop, as wide and high as its shop
   front `L00_Foundation_02` and with its piers, plinth and sign band, a wall where the glass would be and two posters'
   frames on it side by side, 1.12 m wide and 1.65 m high from 80 cm up, each a 4-sheet's, marked `point("ad")` 63 cm

@@ -336,7 +336,7 @@ namespace DreamCity::Interaction
 			{
 				continue;
 			}
-			if (Each.Tags.IsEmpty() && Each.Shown == EDreamCityShown::Always)
+			if (Each.Tags.IsEmpty() && Each.Shown == EDreamCityShown::Always && DreamCity::Rounds::Normal(Each.Rounds) == DreamCity::Rounds::Every)
 			{
 				return &Each;
 			}

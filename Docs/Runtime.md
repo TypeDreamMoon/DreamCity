@@ -468,6 +468,30 @@ in, and takes them back as it goes; a cell a city grown at run time drops is hid
 (`DreamCity.Life.Night.ByNightWhatIsPackedAwayShowsAndByDayAsItWas`). The points someone uses of such a piece go off and
 on with it (`Interaction.md`, A city's).
 
+## Rounds
+
+A game played over rounds in one city -- the same streets, worse each time -- draws what a city shows in some rounds alone
+as its round says: a piece laid with `Rounds` (`Grammar.md`, Terminals), and what a lot's variant lays in its own (`City.md`,
+Variants). Its instance group is its own (`FDreamCityInstanceGroup::Rounds`, data version 65) and goes to the world's
+`UDreamCityShownSubsystem` as a piece shown by day or night does (`DreamCity::ApplyShown`): shown while the round is one of
+its own and its time of day is, hidden and colliding with nothing while not; the first round till a game says another.
+
+A game says it with `UDreamCityRoundSubsystem::SetRound` (`DreamCityRounds.h`, DreamCityInteraction), which switches the
+pieces, sets the round's look and tells `OnRoundChanged`:
+
+- **What is shown.** Such a group is no part of the navigation the city bakes -- it may be gone -- and the subsystem marks
+  where each shown one that collides stands as an obstacle to the runtime navigation (`SetShutMarks`), again whenever what
+  is shown changes.
+- **The look.** Each round has a look, `FDreamCityRoundLook` -- `Peel`, `Cracks`, `Glitch` and `Damage`, 0 to 1 -- from a
+  `UDreamCityRoundSet` the game gives (`SetRoundSet`), else the defaults (`DreamCity::RoundLook::Default`: nothing in the
+  first round, more each round after). They are set on `MPC_DreamCity`'s `RoundPeel`, `RoundCracks`, `RoundGlitch` and
+  `RoundDamage`, which the kit's surface master reads: its skin peeled to `BareColour` in patches fixed over the world that
+  spread as `Peel` grows, dark cracks, and greyed and dimmed by `Damage`; a material's `RoundWear`, 1, says how much of it
+  it takes -- 0 for what no round wears. `Glitch` is for screens and the far view.
+- **The far view** reads the same round (`GetRound`, `OnRoundChanged`); what it draws of each round is its own (`Far.md`).
+
+(`DreamCity.Rounds.ByRoundWhatIsShownInItShowsAndCollides`, `DreamCity.Rounds.AVariantsLotGrowsItInItsRoundsAndItsOwnInTheRest`)
+
 ## The interaction
 
 The world's interaction, `UDreamCityInteractionSubsystem`, is made with every world and asks nothing of a game to work: the

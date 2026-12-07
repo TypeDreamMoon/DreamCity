@@ -1048,9 +1048,9 @@ const UPointLightComponent* UDreamCityNightComponent::LampLightAtShopLight(const
 	return At && Pool.IsValidIndex(*At) ? Pool[*At].Get() : nullptr;
 }
 
-void UDreamCityShownSubsystem::Add(UPrimitiveComponent& Component, const EDreamCityShown Shown)
+void UDreamCityShownSubsystem::Add(UPrimitiveComponent& Component, const EDreamCityShown Shown, const uint8 Rounds)
 {
-	if (!DreamCity::IsShownByDay(Shown))
+	if (!DreamCity::IsShownByDay(Shown) && DreamCity::Rounds::Normal(Rounds) == DreamCity::Rounds::Every)
 	{
 		return;
 	}
@@ -1061,12 +1061,37 @@ void UDreamCityShownSubsystem::Add(UPrimitiveComponent& Component, const EDreamC
 		Entry->Component = &Component;
 	}
 	Entry->Shown = Shown;
+	Entry->Rounds = DreamCity::Rounds::Normal(Rounds);
 	Show(*Entry);
+	if (Entry->Rounds != DreamCity::Rounds::Every)
+	{
+		++Revision;
+	}
 }
 
 void UDreamCityShownSubsystem::Remove(const UPrimitiveComponent* Component)
 {
-	Components.RemoveAll([Component](const FShownComponent& Each) { return !Each.Component.IsValid() || Each.Component.Get() == Component; });
+	const int32 Before = Components.Num();
+	bool bInRounds = false;
+	Components.RemoveAll([Component, &bInRounds](const FShownComponent& Each)
+	{
+		const bool bGone = !Each.Component.IsValid() || Each.Component.Get() == Component;
+		bInRounds |= bGone && Each.Rounds != DreamCity::Rounds::Every;
+		return bGone;
+	});
+	Revision += Components.Num() != Before && bInRounds ? 1 : 0;
+}
+
+void UDreamCityShownSubsystem::SetCollision(UPrimitiveComponent& Component, const ECollisionEnabled::Type Collision)
+{
+	FShownComponent* Entry = Components.FindByPredicate([&Component](const FShownComponent& Each) { return Each.Component.Get() == &Component; });
+	if (Entry && Entry->bHidden)
+	{
+		Entry->Collision = Collision;
+		return;
+	}
+	Component.SetCollisionEnabled(Collision);
+	Revision += Entry && Entry->Rounds != DreamCity::Rounds::Every ? 1 : 0;
 }
 
 void UDreamCityShownSubsystem::SetNight(const double Night)
@@ -1080,21 +1105,49 @@ void UDreamCityShownSubsystem::SetNight(const double Night)
 	Components.RemoveAll([](const FShownComponent& Each) { return !Each.Component.IsValid(); });
 	for (FShownComponent& Entry : Components)
 	{
-		Show(Entry);
+		Revision += Show(Entry) && Entry.Rounds != DreamCity::Rounds::Every ? 1 : 0;
 	}
 }
 
-void UDreamCityShownSubsystem::Show(FShownComponent& Entry) const
+void UDreamCityShownSubsystem::SetRound(const EDreamCityRound InRound)
+{
+	Switched = 0;
+	if (Round == InRound)
+	{
+		return;
+	}
+	Round = InRound;
+	++Revision;
+	Components.RemoveAll([](const FShownComponent& Each) { return !Each.Component.IsValid(); });
+	for (FShownComponent& Entry : Components)
+	{
+		Switched += Entry.Rounds != DreamCity::Rounds::Every && Show(Entry) ? 1 : 0;
+	}
+}
+
+void UDreamCityShownSubsystem::ForEachInRounds(const TFunctionRef<void(UPrimitiveComponent& Component, uint8 Rounds, bool bShown)> Visit) const
+{
+	for (const FShownComponent& Entry : Components)
+	{
+		if (UPrimitiveComponent* Component = Entry.Rounds != DreamCity::Rounds::Every ? Entry.Component.Get() : nullptr)
+		{
+			Visit(*Component, Entry.Rounds, !Entry.bHidden);
+		}
+	}
+}
+
+bool UDreamCityShownSubsystem::Show(FShownComponent& Entry) const
 {
 	UPrimitiveComponent* Component = Entry.Component.Get();
 	if (!Component)
 	{
-		return;
+		return false;
 	}
-	const bool bShown = (Entry.Shown == EDreamCityShown::Night) == bNight;
+	const bool bTime = !DreamCity::IsShownByDay(Entry.Shown) || (Entry.Shown == EDreamCityShown::Night) == bNight;
+	const bool bShown = bTime && DreamCity::Rounds::ShownIn(Entry.Rounds, Round);
 	if (bShown == !Entry.bHidden)
 	{
-		return;
+		return false;
 	}
 	if (bShown)
 	{
@@ -1107,4 +1160,5 @@ void UDreamCityShownSubsystem::Show(FShownComponent& Entry) const
 	}
 	Component->SetVisibility(bShown);
 	Entry.bHidden = !bShown;
+	return true;
 }

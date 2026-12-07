@@ -491,7 +491,7 @@ UInstancedStaticMeshComponent* UDreamCityRuntimeComponent::NewPieces(const FDrea
 	}
 	DreamCity::Collision::ApplyMode(*Component, Mode);
 	Component->RegisterComponent();
-	DreamCity::ApplyShown(*Component, Group.Shown);
+	DreamCity::ApplyShown(*Component, Group.Shown, Group.Rounds);
 	return Component;
 }
 
@@ -663,6 +663,7 @@ bool UDreamCityRuntimeComponent::DrawStreets(FDreamCityRuntimeCell& Cell)
 		Pieces.Materials = Group.Materials;
 		Pieces.bDecal = Group.bDecal;
 		Pieces.Shown = Group.Shown;
+		Pieces.Rounds = Group.Rounds;
 		Pieces.bMoves = bMoves;
 		Pieces.Collision = ModeOf(Group, bMoves);
 		Pieces.CullDistance = Group.CullDistance;
@@ -771,7 +772,7 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 			const EDreamCityCollision Mode = ModeOf(Group, bMoves);
 			FDreamCityCellPieces* Pieces = Cell.Pieces.FindByPredicate([&Group, bMoves, Mode](const FDreamCityCellPieces& Each)
 			{
-				return Each.Mesh == Group.Mesh && Each.Materials == Group.Materials && Each.bDecal == Group.bDecal && Each.Shown == Group.Shown && Each.bMoves == bMoves
+				return Each.Mesh == Group.Mesh && Each.Materials == Group.Materials && Each.bDecal == Group.bDecal && Each.Shown == Group.Shown && Each.Rounds == Group.Rounds && Each.bMoves == bMoves
 					&& Each.CullDistance == Group.CullDistance
 					&& Each.Collision == Mode;
 			});
@@ -782,6 +783,7 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 				Pieces->Materials = Group.Materials;
 				Pieces->bDecal = Group.bDecal;
 				Pieces->Shown = Group.Shown;
+				Pieces->Rounds = Group.Rounds;
 				Pieces->bMoves = bMoves;
 				Pieces->Collision = Mode;
 				Pieces->CullDistance = Group.CullDistance;
