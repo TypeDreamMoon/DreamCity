@@ -149,21 +149,23 @@ void UDreamCityInteractionSubsystem::SetPieceStateAs(const UDreamCityData& City,
 		TellAreaChanged(City, Before, After);
 	}
 	TellDoorChanged(City, Piece, bWas ? Was : FDreamCityPieceState(), Kept);
-	// Too many changed: the one changed longest ago and seen by nobody lately put back, none its owner's nor kept over rounds.
-	if (Of.States.Num() > FDreamCityPieceStates::Capacity)
+	// Too many changed that may be put back: the one changed longest ago and seen by nobody lately put back. Those held to --
+	// its owner's, kept over rounds, in someone's hands -- neither put back nor counted, so many of them leaving the others
+	// their room all the same.
+	if (Of.States.NumMayGo() > FDreamCityPieceStates::Capacity)
 	{
 		const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 		const FDreamCityId Oldest = Of.States.Oldest([Now](const FDreamCityId&, const FDreamCityPieceState& Each)
 		{
-			return Each.Restore != EDreamCityPieceRestore::Owner && !Each.bKept && Each.Where != EDreamCityPieceWhere::Held && Now - Each.SeenAt > 5.0;
+			return !FDreamCityPieceStates::IsHeldTo(Each) && Now - Each.SeenAt > 5.0;
 		});
 		if (Oldest.IsValid())
 		{
 			if (Now - SaidFull >= 10.0)
 			{
 				SaidFull = Now;
-				UE_LOG(LogDreamCityInteraction, Display, TEXT("DCI1009: %s has %d pieces changed, as many as are kept: the oldest put back as they were"), *City.City,
-					FDreamCityPieceStates::Capacity);
+				UE_LOG(LogDreamCityInteraction, Display, TEXT("DCI1009: %s has %d pieces changed that may be put back, more than the %d kept (and %d held to): the oldest put back as they were"),
+					*City.City, Of.States.NumMayGo(), FDreamCityPieceStates::Capacity, Of.States.NumHeldTo());
 			}
 			RestorePiece(City, Oldest);
 		}

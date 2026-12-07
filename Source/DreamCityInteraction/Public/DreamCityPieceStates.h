@@ -186,12 +186,30 @@ struct DREAMCITYINTERACTION_API FDreamCityPieceStateSaved
 
 /**
  * The pieces of one city that stand other than as they were baked, by identity, each change numbered: at most Capacity of
- * them. Pure: what is drawn of them is the world's interaction's. Game thread.
+ * them that may be put back, besides those that may not (IsHeldTo) -- as many as their owners keep. Pure: what is drawn of
+ * them is the world's interaction's. Game thread.
  */
 class DREAMCITYINTERACTION_API FDreamCityPieceStates
 {
 public:
 	static constexpr int32 Capacity = 4096;
+
+	/** Whether a state is held to, never put back to make room: its owner's to put back, kept over rounds, or in someone's hands. */
+	static bool IsHeldTo(const FDreamCityPieceState& State)
+	{
+		return State.Restore == EDreamCityPieceRestore::Owner || State.bKept || State.Where == EDreamCityPieceWhere::Held;
+	}
+
+	/** How many of them are held to (IsHeldTo), and how many may be put back. */
+	int32 NumHeldTo() const
+	{
+		return HeldTo;
+	}
+
+	int32 NumMayGo() const
+	{
+		return States.Num() - HeldTo;
+	}
 
 	/** The piece's state; null where it stands as it was baked. */
 	const FDreamCityPieceState* Find(const FDreamCityId& Piece) const
@@ -242,4 +260,5 @@ private:
 	/** Put back, by when: the serial of the change that put each back, for ChangedSince. */
 	TMap<FDreamCityId, uint64> Removed;
 	uint64 Serial = 0;
+	int32 HeldTo = 0;
 };

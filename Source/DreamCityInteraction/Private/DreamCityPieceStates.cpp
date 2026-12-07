@@ -4,6 +4,11 @@
 
 FDreamCityPieceState& FDreamCityPieceStates::Set(const FDreamCityId& Piece, const FDreamCityPieceState& State)
 {
+	if (const FDreamCityPieceState* Was = States.Find(Piece))
+	{
+		HeldTo -= IsHeldTo(*Was) ? 1 : 0;
+	}
+	HeldTo += IsHeldTo(State) ? 1 : 0;
 	FDreamCityPieceState& Made = States.FindOrAdd(Piece);
 	Made = State;
 	Made.Serial = ++Serial;
@@ -18,6 +23,7 @@ bool FDreamCityPieceStates::Remove(const FDreamCityId& Piece, FDreamCityPieceSta
 	{
 		return false;
 	}
+	HeldTo -= IsHeldTo(Was) ? 1 : 0;
 	if (OutWas)
 	{
 		*OutWas = MoveTemp(Was);
@@ -72,4 +78,5 @@ void FDreamCityPieceStates::Reset()
 {
 	States.Reset();
 	Removed.Reset();
+	HeldTo = 0;
 }
