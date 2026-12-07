@@ -356,7 +356,7 @@ namespace DreamCityRegionsNavTest
 
 		// What leaks still: each said.
 		const TArray<FDreamCityNavLeak> Leaks = DreamCity::Navigation::FindLeaks(*Mesh, City, IsOld, 64);
-		AddInfo(FString::Printf(TEXT("Old alone: %d leaks"), Leaks.Num()));
+		TestEqual(TEXT("Old alone, the ground running on past the city: no leak"), Leaks.Num(), 0);
 		for (const FDreamCityNavLeak& Leak : Leaks)
 		{
 			AddInfo(FString::Printf(TEXT("leak %s -> %s: from %s, through %s, to %s, a way of %d points"), *Leak.FromRegion.ToString(), *Leak.ToRegion.ToString(),
