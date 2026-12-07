@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "DreamCityData.h"
 #include "DreamCityId.h"
+#include "DreamCityKit.h"
 
 struct FDreamCityRail;
 
@@ -85,7 +86,7 @@ namespace DreamCity::Far
 	 *  are bound to and its stations' halls. */
 	DREAMCITYELEMENTS_API TArray<FDreamCityId> LandmarkLotsOf(const UDreamCityData& City, double Height = LandmarkHeight);
 
-	/** What of a city its far view draws as it is, by cells CellSize across: its landmarks' pieces and its raised lines'
-	 *  surfaces. Done on any thread. */
-	DREAMCITYELEMENTS_API FResident ResidentOf(const UDreamCityData& City, double CellSize, double Height = LandmarkHeight);
+	/** What of a city its far view draws as it is, by cells CellSize across: its landmarks' pieces -- those shown in Round
+	 *  (FDreamCityInstanceGroup::Rounds) -- and its raised lines' surfaces. Done on any thread. */
+	DREAMCITYELEMENTS_API FResident ResidentOf(const UDreamCityData& City, double CellSize, double Height = LandmarkHeight, EDreamCityRound Round = EDreamCityRound::R1);
 }

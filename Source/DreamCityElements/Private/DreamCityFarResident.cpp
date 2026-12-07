@@ -125,17 +125,21 @@ namespace DreamCity::Far
 		return Out;
 	}
 
-	FResident ResidentOf(const UDreamCityData& City, const double CellSize, const double Height)
+	FResident ResidentOf(const UDreamCityData& City, const double CellSize, const double Height, const EDreamCityRound Round)
 	{
 		FResident Out;
 		Out.Lots = LandmarkLotsOf(City, Height);
 		const TSet<FDreamCityId> Lots(Out.Lots);
 		const auto ByCell = [](const FIntPoint& A, const FIntPoint& B) { return A.Y != B.Y ? A.Y < B.Y : A.X < B.X; };
 
-		// The landmarks' pieces, a group's in each cell their origins lie in.
+		// The landmarks' pieces, a group's in each cell their origins lie in, of the groups shown in the round.
 		for (int32 GroupIndex = 0; GroupIndex < City.Instances.Num() && !Lots.IsEmpty(); ++GroupIndex)
 		{
 			const FDreamCityInstanceGroup& Group = City.Instances[GroupIndex];
+			if (!DreamCity::Rounds::ShownIn(Group.Rounds, Round))
+			{
+				continue;
+			}
 			TMap<FIntPoint, TArray<int32>> Cells;
 			for (int32 Index = 0; Index < Group.Transforms.Num() && Index < Group.Lots.Num(); ++Index)
 			{
