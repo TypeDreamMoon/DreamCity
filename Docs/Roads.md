@@ -236,7 +236,8 @@ A road's centreline from its start node to its end node, its profile, and the tw
   Together with the parking they leave each lane 2 m, each narrower in proportion where the road is too narrow for all of
   them. Nothing drives on either. A class that says `NoParking = Solid` paints a yellow line along each kerb with no parking
   beside it, its middle 20 cm in from the kerb (`EDreamCityRoadMarking::NoParking`, baked in `MarkingYellow`) from crossing
-  to crossing, where the rest of the paint runs -- over a shoulder or a bicycle lane there: nobody stops by it at all;
+  to crossing, where the rest of the paint runs -- over a shoulder or a bicycle lane there: nobody stops by it at all, and
+  the traffic pulls over by it only where it is sent and must (`Traffic.md`, Pulling over);
   `NoParking = Dashed` breaks it into dashes a metre long a metre apart: nobody stays long. A class that says `Diamonds = true` paints each lane coming to a crossing -- at its end, or
   between its junctions -- with a diamond 38 m and 58 m before the crossing's near side, behind the turn arrows: an outline 3 m
   long and 1.5 m across (no wider than 60% of a narrow lane) in the lane's middle, each side a marking of its own

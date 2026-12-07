@@ -181,15 +181,20 @@ in a game. Each step:
 - **Pulling over.** A vehicle told to (`FDreamCityVehicleOrders::PullOver`: a lane, how far along it, how far over, how long)
   drives up to its place as to a stop line, easing over towards the kerb over its last 30 m, signalling to the kerb, and stands
   there `Dwell` seconds; then it signals away from the kerb, waits for room behind it -- whoever comes there need brake no
-  harder than is safe; one standing or creeping close behind it, waiting on it, it goes ahead of -- and eases back into its lane. It changes lanes of its own choosing no more until it is back. It goes
+  harder than is safe; one standing or creeping close behind it, waiting on it, it goes ahead of -- and eases back into its lane. It changes lanes of its own choosing no more until it is back -- but one
+  more than 50 m short of its place, with as much road left on its lane, that comes up behind one standing or creeping there
+  goes round it in the lane beside, as any vehicle moves over, and back into its own once it is past it and that lane has
+  room (`FDreamCityVehicle::bPassing`; not written, as a vehicle that passed nothing yet would go on as one). It goes
   as far over as its lane leaves room: half the lane's width less half its own, and 40 cm into the gutter -- beside a row of
   parking, no nearer the cars parked in it than 15 cm, so that a body in the physics scene never touches them. One told to keep
   over (`Side`, cm towards the kerb) keeps there as it drives. One coming up behind a vehicle so far over that there is 30 cm
   between them passes it beside it at 15 km/h at most; else it follows it, or moves over. Where it may pull over the traffic
   says (`FDreamCityVehicleSim::FindStoppingPlace`): on a lane, not in its last 10 m before its stop line, not within 3 m of a
-  crossing, and not in the box of a line's stop -- its `StopBox`, or a bus's length back from where its front stands. One sent
+  crossing, not in the box of a line's stop -- its `StopBox`, or a bus's length back from where its front stands -- and not
+  along a kerb its road's class gives an unbroken yellow line (`NoParking` Solid, `Roads.md`; baked into the city's data from
+  version 66, a city baked before has none and says so). A broken line is only no parking: a stop there is not parking. One sent
   somewhere (Duties) that finds no such place near it -- a short stretch of road between a crossing and a junction has none --
-  stands where it must: off the crossings and short of the line, without the room the others leave before them, its back 60
+  stands where it must -- by an unbroken yellow line as anywhere --: off the crossings and short of the line, without the room the others leave before them, its back 60
   cm clear of what is behind it -- as far short of its place as it may stand. Driving up to its place it goes by the same
   distances: it stops there, not short of the crossing past it, nor first for the line it is to stand short of, red light or
   not.
@@ -231,7 +236,10 @@ further one, the nearest first within each budget).
   it there: pure pursuit of its way a look-ahead off, a speed controller on throttle and brake (`DreamCityDriving.h`). Its
   way lies as far across its lane as the traffic draws it -- over towards the kerb, making way, moving over from another
   lane -- so the body goes over too (`FDreamCityVehicleSim::WayAhead`; a point of a lane's middle is no longer what it
-  gives). The body tells the traffic where it got to, and the vehicles behind keep their distance from it. Pulling over, it
+  gives). The body tells the traffic where it got to, and the vehicles behind keep their distance from it. It moves over to
+  another lane as any vehicle does -- of its own choosing, because its way says, to make way -- once its body is within 60
+  cm across of where the traffic draws it, and the traffic eases it over no faster than the body follows: while the body is
+  more than 80 cm behind across, the lane change waits for it. Pulling over, it
   stands once its body is within 30 cm of the side it goes for, or has stood still 3 s there, as a body standing still goes
   over no further; one pulling into a parking spot slides in from where its body is. Going by one ahead, it goes by where
   the bodies are, of either that has one: 30 cm between them to begin, any room at all once beside it; else it keeps behind
