@@ -236,9 +236,15 @@ further one, the nearest first within each budget).
   it there: pure pursuit of its way a look-ahead off, a speed controller on throttle and brake (`DreamCityDriving.h`). Its
   way lies as far across its lane as the traffic draws it -- over towards the kerb, making way, moving over from another
   lane -- so the body goes over too (`FDreamCityVehicleSim::WayAhead`; a point of a lane's middle is no longer what it
-  gives). Pulling in to its place, its lane's edge is a kerb's face to a body, not a gutter: it goes over no further than
+  gives). Pulling in to its place, or aside for one with the way, its lane's edge is a kerb's face to a body, not a gutter: it goes over no further than
   10 cm short of the edge, and towards the kerb no steeper than 8 degrees for how fast it goes (as at 1 m/s at least), else its front corner meets
-  the kerb, cannot be steered off it and, pressed there, is let go of. The body tells the traffic where it got to, and the vehicles behind keep their distance from it. It moves over to
+  the kerb, cannot be steered off it and, pressed there, is let go of. The one with the way going by a body pulled aside on
+  the far side takes the room it does not give over the centre line instead -- as far again as the body is kept from its
+  gutter, 90 cm over the line at most -- so the room beside is as it was. Not while something comes the other way there,
+  heading against it ahead of it as near as 30 m and as far again as both go in 4 s, beside the centre where it would go:
+  then it goes no further over than its gutter, as a vehicle does, and where the room beside is too little for that the one
+  ahead goes on, slowly, and is followed till the other is by (`FDreamCityVehicleSim::IsOncomingBeside`). Beside it already,
+  it keeps the room it took; the one coming the other way is not told to make way for it. The body tells the traffic where it got to, and the vehicles behind keep their distance from it. It moves over to
   another lane as any vehicle does -- of its own choosing, because its way says, to make way -- once its body is within 60
   cm across of where the traffic draws it, and the traffic eases it over no faster than the body follows: while the body is
   more than 80 cm behind across, the lane change waits for it. Pulling over, it
@@ -248,7 +254,8 @@ further one, the nearest first within each budget).
   it, its throttle off as it comes up close, and never pushes it along. Told to stop for one with the way, it keeps going
   aside, slowly -- unless it would stop on a crossing so, where it goes on aside instead -- until its body is within 15 cm of the side it goes for -- half the room to go by it, the other half the one
   with the way's, and no more than half the room there is beyond the 30 cm -- or has stood still 3 s, and stops then: a
-  body goes over only as it drives on. Where the bodies would leave less than 5 cm over the 30 cm, it does not pull aside
+  body goes over only as it drives on. Nor does it stop before the body of the one with the way behind it, going by on the
+  far side, is as near the side it goes for: stopped first, that one would stand behind it where it is. Where the bodies would leave less than 5 cm over the 30 cm, it does not pull aside
   but goes on slowly ahead of it, as where there is no room at all.
   Into a bend tighter than its wheels turn at its speed it slows first, braking at 3 m/s² to the speed it can turn it at
   (no less than 1.5 m/s for one tighter than they turn at all), and stays that slow until all of it is round

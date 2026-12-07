@@ -371,6 +371,10 @@ struct FDreamCityVehicle
 	EDreamCityYield Yield = EDreamCityYield::None;
 	int32 YieldOnto = INDEX_NONE;
 	bool bByCentre = false;
+
+	/** Of one with the way going by on the far side, how much further over the centre than a vehicle's gutter it goes, cm: the
+	 *  room a body pulled aside before it cannot take by its kerb (MaxSide). As this step has it. */
+	double ByCentreFar = 0.0;
 };
 
 namespace DreamCity::Traffic
@@ -707,8 +711,18 @@ private:
 	FAhead Ahead(int32 Slot) const;
 
 	/** How far over towards the kerb a vehicle can be in the lane it is on, cm: as the lane's width and its own leave room -- a
-	 *  body pulling in to its place short of the lane's edge, a kerb there and not a gutter. */
+	 *  body short of the lane's edge, a kerb there and not a gutter, whether it pulls in to its place or aside for one with the
+	 *  way. */
 	double MaxSide(const FDreamCityVehicle& Vehicle) const;
+
+	/** How far over towards the centre a vehicle can be in the lane it is on, cm: as far as towards a gutter, and one with the way
+	 *  going by a body pulled aside as far again as the body is kept from its gutter (ByCentreFar). */
+	double MaxCentreSide(const FDreamCityVehicle& Vehicle) const;
+
+	/** Whether something comes the other way, beside the centre of the lane the one with the way in Slot is on and ahead of it,
+	 *  near enough that going over the centre further than its gutter would bring the two side by side too close. As this step
+	 *  has them. */
+	bool IsOncomingBeside(int32 Slot) const;
 
 	/** Whether Passing has room to go by Ahead, in the same lane, beside it. Of the two, one whose body has told where it is goes
 	 *  by where its body is (SideNow): room enough to begin going by, PassRoom; already beside it, any at all. */
