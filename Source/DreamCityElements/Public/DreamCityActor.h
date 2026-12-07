@@ -10,6 +10,7 @@
 #include "UObject/ObjectKey.h"
 #include "DreamCityActor.generated.h"
 
+class UDreamCityBlockadeComponent;
 class UDreamCityData;
 class UDreamCityFarComponent;
 class UDreamCityLeavesComponent;
@@ -117,6 +118,10 @@ public:
 	 *  (DreamCityFarComponent.h, Far.md). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
 	TObjectPtr<UDreamCityFarComponent> Far;
+
+	/** Keeps the player out of the city's blockades closed in a game, a box at each (DreamCityBlockadeCollision.h). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
+	TObjectPtr<UDreamCityBlockadeComponent> Blockades;
 
 	/** Draws the city from its asset; turned off when the city is baked into cells. */
 	UPROPERTY(EditAnywhere, Category = "Dream City")

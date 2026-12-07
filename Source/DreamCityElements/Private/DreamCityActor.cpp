@@ -5,6 +5,7 @@
 #include "Async/ParallelFor.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "DreamCityBlockadeCollision.h"
 #include "DreamCityData.h"
 #include "DreamCityDrawing.h"
 #include "DreamCityDrawnCells.h"
@@ -29,6 +30,8 @@ ADreamCityActor::ADreamCityActor()
 	Leaves = CreateDefaultSubobject<UDreamCityLeavesComponent>(TEXT("Leaves"));
 	Leaves->SetupAttachment(RootComponent);
 	Far = CreateDefaultSubobject<UDreamCityFarComponent>(TEXT("Far"));
+	Blockades = CreateDefaultSubobject<UDreamCityBlockadeComponent>(TEXT("Blockades"));
+	Blockades->SetupAttachment(RootComponent);
 #if WITH_EDITORONLY_DATA
 	// The city as a whole, not a place in it: always loaded in a partitioned world.
 	bIsSpatiallyLoaded = false;
