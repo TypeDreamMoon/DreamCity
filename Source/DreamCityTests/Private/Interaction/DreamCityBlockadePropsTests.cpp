@@ -1,8 +1,9 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // A city's blockades' props shown while their blockade is closed and hidden while it is open (City.md, Regions;
-// DreamCityBlockadeProps.h): as the world's region state says and tells; a station's flaps left alone; a piece another has
-// hidden left to it; hidden again after a new round puts every piece back.
+// DreamCityBlockadeProps.h): as the world's region state says and tells, withheld from being drawn and hit, not changed -- no
+// state of theirs kept or counted; a station's flaps left alone; a piece another has hidden left to it; one moved put back as
+// it is withheld; withheld through a new round.
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityActor.h"
@@ -57,11 +58,10 @@ namespace DreamCityBlockadePropsTests
 		return Interaction.FindDrawn(City, Piece, Component, Instance) && Component->GetInstanceTransform(Instance, Drawn, true) && Drawn.GetScale3D().IsNearlyZero();
 	}
 
-	/** Whether Piece is hidden by the blockades' props. */
+	/** Whether Piece is withheld by the blockades' props: no state of its own for it, none of the city's counted. */
 	bool HiddenByProps(const UDreamCityInteractionSubsystem& Interaction, const UDreamCityData& City, const FDreamCityId& Piece)
 	{
-		const FDreamCityPieceState* State = Interaction.PieceStateOf(City, Piece);
-		return State && State->Where == EDreamCityPieceWhere::Hidden && State->Owner == UDreamCityBlockadePropsSubsystem::Owner;
+		return Interaction.IsPieceWithheld(City, Piece) && !Interaction.PieceStateOf(City, Piece);
 	}
 }
 
@@ -119,6 +119,18 @@ bool FDreamCityBlockadePropsTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	// What each piece's share of its lot's collision was last told.
+	TMap<FDreamCityId, bool> Colliding;
+	DreamCity::Drawn::SetPieceCollisionHook([&Colliding](const UDreamCityData&, const FDreamCityId& Piece, const bool bOn)
+	{
+		Colliding.Add(Piece, bOn);
+		return true;
+	});
+	ON_SCOPE_EXIT
+	{
+		DreamCity::Drawn::SetPieceCollisionHook(nullptr);
+	};
+	const auto Collides = [&Colliding](const FDreamCityId& Piece) { return !Colliding.Contains(Piece) || Colliding[Piece]; };
 	ADreamCityActor* CityActor = World.Get().SpawnActor<ADreamCityActor>();
 	CityActor->City = Data.Get();
 	CityActor->Redraw();
@@ -142,8 +154,18 @@ bool FDreamCityBlockadePropsTest::RunTest(const FString& Parameters)
 	Shut.Closed = { Road.Id };
 	DreamCity::Regions::TellChanged(World.Get());
 	TestTrue(TEXT("open, the board hidden"), HiddenByProps(*Interaction, *Data, Board) && IsHidden(*Interaction, *Data, Board));
+	TestFalse(TEXT("open, the board to hit no more"), Collides(Board));
+	const FDreamCityPieceStates* States = Interaction->PieceStatesOf(*Data);
+	TestTrue(TEXT("open, no piece changed for it"), !States || States->Num() == 0);
+	TestEqual(TEXT("open, one withheld"), Interaction->NumWithheld(*Data), 1);
 	TestNull(TEXT("the flap left alone"), Interaction->PieceStateOf(*Data, Flap));
 	TestFalse(TEXT("the barrier shown still"), IsHidden(*Interaction, *Data, Barrier));
+
+	// Its cell drawn again: hidden again in it.
+	CityActor->Redraw();
+	World.Tick(0.02f);
+	TestTrue(TEXT("drawn again, the board hidden still"), HiddenByProps(*Interaction, *Data, Board) && IsHidden(*Interaction, *Data, Board));
+	TestFalse(TEXT("drawn again, the board to hit no more still"), Collides(Board));
 
 	// The barrier hidden by another while its road is closed; the road open and closed again: left to it, hidden still.
 	static const FName Room(TEXT("Room.1"));
@@ -154,20 +176,61 @@ bool FDreamCityBlockadePropsTest::RunTest(const FString& Parameters)
 	DreamCity::Regions::TellChanged(World.Get());
 	const FDreamCityPieceState* Kept = Interaction->PieceStateOf(*Data, Barrier);
 	TestTrue(TEXT("another's hidden piece left to it"), Kept && Kept->Where == EDreamCityPieceWhere::Hidden && Kept->Owner == Room);
+	TestTrue(TEXT("hidden by it still"), IsHidden(*Interaction, *Data, Barrier));
 	Interaction->RestoreOwned(Room);
 	TestFalse(TEXT("put back by its owner, shown"), IsHidden(*Interaction, *Data, Barrier));
+	TestTrue(TEXT("put back by its owner, there to hit"), Collides(Barrier));
 
-	// A new round puts every piece back: the board hidden again the frame after.
+	// Hidden by another, the road opened, put back by its owner while the road is open: withheld still, hidden; shown as the
+	// road closes, where it was baked.
+	UInstancedStaticMeshComponent* Component = nullptr;
+	int32 Instance = INDEX_NONE;
+	FTransform Baked;
+	TestTrue(TEXT("the barrier drawn"), Interaction->FindDrawn(*Data, Barrier, Component, Instance) && Component->GetInstanceTransform(Instance, Baked, true));
+	TestTrue(TEXT("hidden by another again"), Interaction->HidePiece(*Data, Barrier, Room));
+	Shut.Closed.Reset();
+	DreamCity::Regions::TellChanged(World.Get());
+	Interaction->RestoreOwned(Room);
+	TestTrue(TEXT("put back by its owner as the road is open, withheld still"), HiddenByProps(*Interaction, *Data, Barrier) && IsHidden(*Interaction, *Data, Barrier));
+	TestFalse(TEXT("withheld still, to hit no more"), Collides(Barrier));
+	Shut.Closed = { Road.Id };
+	DreamCity::Regions::TellChanged(World.Get());
+	FTransform Shown;
+	TestTrue(TEXT("the road closed, shown where it was baked"), Interaction->FindDrawn(*Data, Barrier, Component, Instance)
+		&& Component->GetInstanceTransform(Instance, Shown, true) && Shown.Equals(Baked, 0.01));
+	TestTrue(TEXT("the road closed, there to hit"), Collides(Barrier));
+
+	// Moved by somebody while its road is closed, the road opened: put back as it was baked as it goes, nothing of it kept.
+	FDreamCityPieceState Pushed;
+	Pushed.Where = EDreamCityPieceWhere::Moved;
+	Pushed.Transform = Baked * FTransform(FVector(80.0, 0.0, 0.0));
+	Interaction->SetPieceState(*Data, Barrier, Pushed);
+	TestTrue(TEXT("moved"), IsHidden(*Interaction, *Data, Barrier));
+	Shut.Closed.Reset();
+	DreamCity::Regions::TellChanged(World.Get());
+	TestTrue(TEXT("the road opened, the moved barrier withheld, nothing of it kept"), HiddenByProps(*Interaction, *Data, Barrier) && IsHidden(*Interaction, *Data, Barrier));
+	Shut.Closed = { Road.Id };
+	DreamCity::Regions::TellChanged(World.Get());
+	TestTrue(TEXT("the road closed, shown where it was baked"), Interaction->FindDrawn(*Data, Barrier, Component, Instance)
+		&& Component->GetInstanceTransform(Instance, Shown, true) && Shown.Equals(Baked, 0.01));
+
+	// A new round puts every piece back: the board withheld through it.
 	Agents->ResetRound();
 	World.Tick(0.02f);
-	World.Tick(0.02f);
-	TestTrue(TEXT("hidden again after a new round"), HiddenByProps(*Interaction, *Data, Board) && IsHidden(*Interaction, *Data, Board));
+	TestTrue(TEXT("hidden through a new round"), HiddenByProps(*Interaction, *Data, Board) && IsHidden(*Interaction, *Data, Board));
+
+	// Hidden as a state of its own by what hid props before, as a save from then may have it: let go of, withheld.
+	TestTrue(TEXT("hidden as it once was"), Interaction->HidePiece(*Data, Board, UDreamCityBlockadePropsSubsystem::Owner));
+	Props->Refresh();
+	TestTrue(TEXT("let go of, withheld"), HiddenByProps(*Interaction, *Data, Board) && IsHidden(*Interaction, *Data, Board));
 
 	// Closed again: shown. No state at all, every blockade open: every prop hidden.
 	Shut.Closed = { Road.Id, Gates.Id };
 	DreamCity::Regions::TellChanged(World.Get());
 	TestFalse(TEXT("closed again, the board shown"), IsHidden(*Interaction, *Data, Board));
+	TestTrue(TEXT("closed again, the board there to hit"), Collides(Board));
 	TestNull(TEXT("as it was baked, nothing of it kept"), Interaction->PieceStateOf(*Data, Board));
+	TestFalse(TEXT("closed again, withheld no more"), Interaction->IsPieceWithheld(*Data, Board));
 	DreamCity::Regions::SetState(World.Get(), nullptr);
 	TestTrue(TEXT("no state, the barrier hidden"), HiddenByProps(*Interaction, *Data, Barrier));
 	TestTrue(TEXT("no state, the board hidden"), HiddenByProps(*Interaction, *Data, Board));

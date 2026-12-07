@@ -207,7 +207,8 @@ drawn after has its own looked at as its first cell is. All of it on the game th
 ## Pieces changed
 
 How a city's pieces stand where they differ from how they were baked is kept in the world's interaction by their
-identities, a table a city (`FDreamCityPieceStates`), at most 4096 of them, each change numbered: there still but drawn with
+identities, a table a city (`FDreamCityPieceStates`), at most 4096 of them that may be put back besides those held to (an
+owner's, kept over rounds, carried: `IsHeldTo`, however many), each change numbered: there still but drawn with
 another mesh, moved, hidden, carried by someone or put away (`FDreamCityPieceState`). A piece so changed has its original instance scaled to nothing where
 its cell is drawn -- nothing drawn, nothing to hit -- and again as its cell is drawn again or first drawn, a baked cell, a cell
 grown as the game runs and a preview's square alike (`DreamCity::Drawn`, told by each as it draws a cell and as it goes); what
@@ -217,12 +218,18 @@ light -- and a hit there tells which piece it is, as a hit on a city's own insta
 
 Any piece -- not only one that is used -- is hidden, or drawn with another mesh in its place, by whoever owns the change, and
 put back by itself or with all its owner changed (`HidePiece`, `ReskinPiece`, `RestorePiece`, `RestoreOwned`, an owner a
-name, kept over a save): a shop's room hiding its window, say. A piece the city draws no instance of -- drawn as the triangles
+name, kept over a save): a shop's room hiding its window, say. Pieces a rule keeps out of sight rather than a change -- a
+blockade's props while it is open -- are withheld instead (`SetPiecesWithheld`, `IsPieceWithheld`): drawn as nothing and
+colliding with nothing in every cell drawn of them, now or later, as one hidden is, but no state of theirs is kept, saved or
+counted, a new round or a load leaves them so, and the cells drawn now are gone through once for each batch. A state of a
+piece's own goes on over it -- one hidden by its owner stays hidden as it is shown again; one changed by nobody who holds to
+it (knocked over, moved) is put back as baked as it is withheld; one let go of while withheld stays out of sight until it is
+shown. A piece the city draws no instance of -- drawn as the triangles
 of a bend or a cut -- is none to change (`DCI1011`). Each change is told as the box the piece stood in and the box it stands in
 now, either empty where it stood or stands nowhere (`OnAreaChanged`): what the navigation is made again round -- but for a
 door's, whose opening and lock are told as its access (`OnDoorAccessChanged`). What of the pieces that move stands in the
 way within a box now -- those that react or may be carried, no door: where they were baked, as baked or bent there, and
-those moved where they are now; none carried, going, put away or hidden -- is listed by `ForEachObstacle`, each piece once
+those moved where they are now; none carried, going, put away, hidden or withheld -- is listed by `ForEachObstacle`, each piece once
 with the box it stands in: what the navigation's obstacles are made of round what `OnAreaChanged` says. Who keeps something
 of each cell drawn -- the navigation does (`Navigation.md`, What moves) -- hears of it as the interaction takes it in, with
 the box its pieces are drawn in, and as it goes (`OnCellDrawn`, `OnCellGone`).
@@ -323,8 +330,10 @@ put down, thrown, put away or placed as asked is said (`DCI1015`), and nothing i
 A piece changed is put back as its state's `Restore` says: knocked, bent or broken, by default once nobody has seen it for ten
 minutes -- its react's `Restore = Unseen(...)` its own time, `Never` and `Round` as they say -- looked at every second: no
 player sees where it is or where it was, and all are 60 m off or more. An owner's change is put back by its owner alone. As a
-new round begins every piece is put back, its owner's too; and, too many changed, the one changed longest ago and seen by
-nobody lately, none carried (`DCI1009`). One kept over rounds is left as it is by all of these (A story's pieces).
+new round begins every piece is put back, its owner's too; and, more than 4096 changed that may be put back, the one changed
+longest ago and seen by nobody lately (`DCI1009`, with how many there are and how many are held to) -- none held to: no
+owner's, none kept over rounds, none carried, nor counted among them, so that a story's gates and a room's hidden pieces by
+the thousand leave the rest their room. One kept over rounds is left as it is by all of these (A story's pieces).
 A piece carried, put away, put down, thrown, or fallen as what it stood on was taken,
 is kept until a new round. Put back, a piece's points are on again as its state no longer puts them off; and taken back from a
 save, off again as the state the save kept says.
@@ -438,7 +447,7 @@ gives it back at once, a save and a load. What the doors, the points used and th
 | `DCI1006` | warning | a point component has a key another has already: what is held of it is not kept |
 | `DCI1007` | display | a crowd's people of a type have no pose for a kind of point near the players: they stand by it, holding it |
 | `DCI1008` | warning | a save taken back changed a piece the city draws no instance of now -- baked again since: let go, each said and how many |
-| `DCI1009` | display | a city has as many pieces changed as are kept: the oldest seen by nobody lately put back |
+| `DCI1009` | display | a city has more pieces changed that may be put back than are kept (how many, and how many held to): the oldest seen by nobody lately put back |
 | `DCI1010` | display | as many pieces have a body of their own as may: one more is not given one now |
 | `DCI1011` | warning | a piece to hide, draw with another mesh or set going is none the city draws as an instance |
 | `DCI1012` | warning | a point's `Event` names no registered gameplay tag: used is told without it, said once each |

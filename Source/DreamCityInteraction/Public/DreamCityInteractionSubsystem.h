@@ -311,6 +311,18 @@ public:
 	bool ReskinPiece(const UDreamCityData& City, const FDreamCityId& Piece, UStaticMesh* Mesh, TConstArrayView<UMaterialInterface*> Materials, FName Owner);
 
 	/**
+	 * Withholds pieces of City from being drawn, by their instances' identities, or draws them again: each drawn as nothing
+	 * where its cell is drawn, now or later, nothing of it to hit -- as a rule says, not as the piece changed: a blockade's props
+	 * while it is open (UDreamCityBlockadePropsSubsystem). Nothing of it kept, saved or counted among the pieces changed; a new
+	 * round, a load, its blocks put back leave it withheld. A piece hidden by a state of its own stays so as that is let go of
+	 * while it is withheld; one changed otherwise -- knocked over, drawn with another mesh -- by none who holds to it
+	 * (FDreamCityPieceStates::IsHeldTo) is put back as it was baked as it is withheld.
+	 */
+	void SetPiecesWithheld(const UDreamCityData& City, TConstArrayView<FDreamCityId> Pieces, bool bWithheld);
+	bool IsPieceWithheld(const UDreamCityData& City, const FDreamCityId& Piece) const;
+	int32 NumWithheld(const UDreamCityData& City) const;
+
+	/**
 	 * A game's own flags of a piece of City -- a switch on or off, a machine sold out -- those of Mask set as Flags says, the rest
 	 * kept: kept with how the piece stands and saved with it, put back as a new round begins where nothing else of it says
 	 * otherwise. They mean nothing to the city. False for an invalid identity.
@@ -785,8 +797,21 @@ private:
 	{
 		TWeakObjectPtr<const UDreamCityData> City;
 		FDreamCityPieceStates States;
+		/** Withheld from being drawn (SetPiecesWithheld): each with its instance as it was drawn before, once hidden. */
+		TMap<FDreamCityId, FTransform> Withheld;
 	};
 	TMap<TObjectKey<UDreamCityData>, FCityPieces> Pieces;
+
+	/** Whether a piece of a city is withheld from being drawn. */
+	bool IsWithheld(const FCityPieces* Of, const FDreamCityId& Piece) const
+	{
+		return Of && !Of->Withheld.IsEmpty() && Of->Withheld.Contains(Piece);
+	}
+
+	/** Of Which's pieces a drawn cell draws -- those of Only, where given -- each hidden or drawn again where Which says it was
+	 *  drawn, its share of its lot's collision with it; none a state of its own hides. Hidden, what it was drawn as learnt into
+	 *  Which; told gone from the ground or come back as telling is held. */
+	void DrawWithheld(FDrawnCell& Cell, TMap<FDreamCityId, FTransform>& Which, const TSet<FDreamCityId>* Only, bool bHide);
 
 	/** A piece's state shown where it is drawn now: its original instance hidden or put back, what it was baked as and drawn
 	 *  with learnt from it once. State null, put back. */

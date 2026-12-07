@@ -3,8 +3,6 @@
 #include "DreamCityBlockadeProps.h"
 
 #include "DreamCityActor.h"
-#include "DreamCityAgentEvents.h"
-#include "DreamCityAgentsSubsystem.h"
 #include "DreamCityData.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityPieceStates.h"
@@ -12,7 +10,6 @@
 #include "DreamCityRegionState.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
-#include "TimerManager.h"
 
 const FName UDreamCityBlockadePropsSubsystem::Owner(TEXT("DreamCity.Blockades"));
 
@@ -38,30 +35,12 @@ void UDreamCityBlockadePropsSubsystem::Initialize(FSubsystemCollectionBase& Coll
 			Refresh();
 		}
 	});
-	// A new round puts every piece back, these too -- after this is told of it, the world's interaction is told it later -- so
-	// they are hidden again the frame after.
-	if (UDreamCityAgentsSubsystem* Agents = Collection.InitializeDependency<UDreamCityAgentsSubsystem>())
-	{
-		AgentsHearing = Agents->OnAgentEvent.AddWeakLambda(this, [this](const FDreamCityAgentEvent& Event)
-		{
-			UWorld* World = GetWorld();
-			if (Event.Tag == DreamCity::Tags::RoundReset && World)
-			{
-				World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]() { Refresh(); }));
-			}
-		});
-	}
 }
 
 void UDreamCityBlockadePropsSubsystem::Deinitialize()
 {
 	DreamCity::Regions::OnChanged().Remove(RegionsHearing);
 	RegionsHearing.Reset();
-	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
-	{
-		Agents->OnAgentEvent.Remove(AgentsHearing);
-	}
-	AgentsHearing.Reset();
 	Props.Reset();
 	Super::Deinitialize();
 }
@@ -120,23 +99,29 @@ void UDreamCityBlockadePropsSubsystem::Refresh()
 	}
 	for (const UDreamCityData* City : Cities)
 	{
-		const TMap<FDreamCityId, TArray<FDreamCityId>>& Of = PropsOf(*City);
-		for (const TPair<FDreamCityId, TArray<FDreamCityId>>& Each : Of)
+		TArray<FDreamCityId> Shown;
+		TArray<FDreamCityId> Withheld;
+		for (const TPair<FDreamCityId, TArray<FDreamCityId>>& Each : PropsOf(*City))
 		{
-			const bool bShown = DreamCity::Regions::IsBlockadeClosed(*World, Each.Key);
-			for (const FDreamCityId& Piece : Each.Value)
+			(DreamCity::Regions::IsBlockadeClosed(*World, Each.Key) ? Shown : Withheld).Append(Each.Value);
+		}
+		// Each as one: the cells drawn now gone through once for all of them.
+		Interaction->SetPiecesWithheld(*City, Shown, false);
+		Interaction->SetPiecesWithheld(*City, Withheld, true);
+		// What it once hid as a state of the piece's own, as a save from then may have it, let go of.
+		if (const FDreamCityPieceStates* States = Interaction->PieceStatesOf(*City); States && States->NumHeldTo() > 0)
+		{
+			TArray<FDreamCityId> Hid;
+			for (const TPair<FDreamCityId, FDreamCityPieceState>& Each : States->GetStates())
 			{
-				// What it hid put back; what another hid left to it.
-				const FDreamCityPieceState* State = Interaction->PieceStateOf(*City, Piece);
-				const bool bHidden = State && State->Where == EDreamCityPieceWhere::Hidden;
-				if (bShown && bHidden && State->Owner == Owner)
+				if (Each.Value.Owner == Owner && Each.Value.Restore == EDreamCityPieceRestore::Owner)
 				{
-					Interaction->RestorePiece(*City, Piece);
+					Hid.Add(Each.Key);
 				}
-				else if (!bShown && !bHidden)
-				{
-					Interaction->HidePiece(*City, Piece, Owner);
-				}
+			}
+			for (const FDreamCityId& Piece : Hid)
+			{
+				Interaction->RestorePiece(*City, Piece);
 			}
 		}
 	}

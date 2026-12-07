@@ -351,11 +351,11 @@ region Restricted  { Outline = polygon((400m, 900m), (700m, 900m), (700m, 1200m)
   ```
 
 - In a game, a blockade's props -- the street pieces its profile dressed it with, not a station's flaps -- are shown while it
-  is closed and hidden while it is open (`UDreamCityBlockadePropsSubsystem`): as the world's region state says and tells, as
-  the world begins, and again the frame after a new round puts every piece back. They are hidden as the world's interaction
-  hides a piece (`HidePiece`, owner `DreamCity.Blockades`), in every cell drawn of them; what it hid alone is put back, as it
-  was baked, and a piece another has hidden is left to it. So a barrier knocked over, then hidden as its blockade opens,
-  stands again where it was baked as the blockade closes.
+  is closed and hidden while it is open (`UDreamCityBlockadePropsSubsystem`): as the world's region state says and tells, and
+  as the world begins. They are withheld from being drawn (`SetPiecesWithheld`), in every cell drawn of them, not changed: no
+  state of theirs is kept, saved or counted among the pieces changed, and a new round leaves them so -- a city's open
+  blockades may own tens of thousands of props. A piece another has hidden is left to it; a barrier knocked over, then
+  withheld as its blockade opens, stands again where it was baked as the blockade closes.
 - A blockade's pieces collide with nothing. In a game, the city actor's `Blockades` (`UDreamCityBlockadeComponent`) keeps a
   box at each blockade the world's region state keeps closed (`DreamCity::Regions::IsBlockadeClosed`), made again as the
   regions open and shut: 1 m along its way, as wide as it, from its `MinZ` to its `MaxZ` (`DreamCity::Blockades::BoxOf`);
