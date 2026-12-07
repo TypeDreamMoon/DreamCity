@@ -268,6 +268,9 @@ struct FDreamCityVehicle
 	/** Which vehicle this is, counted from the first the traffic made. */
 	uint32 Number = 0;
 
+	/** How many steps it drives once in, where it is (FDreamCityActiveArea): 1 in an active area or with none set. */
+	int32 Every = 1;
+
 	/** Its place is told from outside, where its body is in the physics scene: the traffic moves it no further itself, but
 	 *  works out the speed it should go, as for any other, and others keep their distance from it. */
 	bool bExternal = false;
@@ -546,6 +549,17 @@ public:
 
 	/** Whether a vehicle comes on Track, and stays on it where none sees it, as the viewers stood when last gathered. */
 	bool MayBeOn(int32 Track) const;
+
+	/** Where vehicles drive every step (Agents.md, Active areas): out of all of them, each driving once every OutsideEvery
+	 *  steps, by turns by its number, as far as those steps take it and never into what is ahead, changing lanes no more; one
+	 *  whose body is told from outside, every step. None, all every step. Not written with the traffic. */
+	void SetActiveAreas(TArray<FDreamCityActiveArea> InAreas);
+
+	/** How many steps the traffic has taken. */
+	uint32 GetSteps() const
+	{
+		return Steps;
+	}
 
 	/** None spawned whose middle Where says so of -- where a game fades the city from sight (Life.md, Profiles); unset, anywhere. */
 	void SetNoneSpawnAt(TFunction<bool(const FVector&)> Where)
@@ -838,6 +852,10 @@ private:
 	TDreamCityAgentPool<FDreamCityVehicle> Vehicles;
 	uint32 Made = 0;
 	double Time = 0.0;
+
+	/** The active areas (SetActiveAreas), and the steps taken: whose turn it is out of them. */
+	TArray<FDreamCityActiveArea> Areas;
+	uint32 Steps = 0;
 
 	/** The movements that give way, merging onto a freeway, by track. */
 	TArray<bool> Yields;

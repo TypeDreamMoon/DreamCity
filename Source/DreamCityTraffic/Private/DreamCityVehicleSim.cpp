@@ -1947,11 +1947,26 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 	Sort();
 	TendYield();
 
+	// Out of every active area, a vehicle drives once in a few steps, by turns, as far as those steps take it.
+	if (!Areas.IsEmpty())
+	{
+		Vehicles.ForEach([&](const int32, FDreamCityVehicle& Vehicle)
+		{
+			Vehicle.Every = Vehicle.bExternal ? 1 : DreamCity::Agents::StepEveryAt(Areas, Graph->PointAt(Vehicle.Place.Track, Vehicle.Place.Distance));
+		});
+	}
+
 	// Every vehicle's speed from where everything was at the step's start, then every one moved: none sees another half-moved.
 	TArray<TPair<int32, double>> Accelerations;
 	TArray<double> Clearances;
 	Accelerations.Reserve(Order.Num());
-	Vehicles.ForEach([&](const int32 Slot, const FDreamCityVehicle&) { Accelerations.Emplace(Slot, 0.0); });
+	Vehicles.ForEach([&](const int32 Slot, const FDreamCityVehicle& Vehicle)
+	{
+		if (DreamCity::Agents::StepsOn(Steps, Vehicle.Number, Vehicle.Every))
+		{
+			Accelerations.Emplace(Slot, 0.0);
+		}
+	});
 	Clearances.SetNumUninitialized(Accelerations.Num());
 	// Each reads only where everything was, and writes its own: the same on any number of threads.
 	ParallelFor(Accelerations.Num(), [&](const int32 Index)
@@ -1979,6 +1994,11 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 	for (int32 Index = 0; Index < Accelerations.Num(); ++Index)
 	{
 		const int32 Slot = Accelerations[Index].Key;
+		// Out of the active areas, it keeps its lane.
+		if (Vehicles[Slot].Every > 1)
+		{
+			continue;
+		}
 		double There = 0.0;
 		const int32 Onto = ChooseLane(Slot, BySlot, There);
 		FDreamCityVehicle& Vehicle = Vehicles[Slot];
@@ -2026,16 +2046,18 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 	{
 		const int32 Slot = Accelerations[Index].Key;
 		FDreamCityVehicle& Vehicle = Vehicles[Slot];
-		const double NewSpeed = FMath::Max(Vehicle.Speed + Accelerations[Index].Value * DeltaSeconds, 0.0);
+		// The steps since it last drove, out of the active areas; one in them.
+		const double Over = DeltaSeconds * Vehicle.Every;
+		const double NewSpeed = FMath::Max(Vehicle.Speed + Accelerations[Index].Value * Over, 0.0);
 		// Easing over into the lane it moved to.
 		Vehicle.PreviousOffset = Vehicle.Offset;
 		if (Vehicle.SinceChange < TNumericLimits<double>::Max())
 		{
-			Vehicle.SinceChange += DeltaSeconds;
+			Vehicle.SinceChange += Over;
 		}
 		if (Vehicle.ChangeLeft > 0.0)
 		{
-			Vehicle.ChangeLeft = FMath::Max(Vehicle.ChangeLeft - DeltaSeconds, 0.0);
+			Vehicle.ChangeLeft = FMath::Max(Vehicle.ChangeLeft - Over, 0.0);
 			const double Share = Vehicle.ChangeLeft / FMath::Max(Settings.LaneChangeTime, UE_DOUBLE_SMALL_NUMBER);
 			Vehicle.Offset = Vehicle.ChangeWidth * Share * Share * (3.0 - 2.0 * Share);
 			if (Vehicle.ChangeLeft <= 0.0)
@@ -2053,37 +2075,38 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 			Vehicle.Command = Clearances[Index] <= Contact ? 0.0 : FMath::Max(Vehicle.Speed + Accelerations[Index].Value * CommandAhead, 0.0);
 			Vehicle.Acceleration = Accelerations[Index].Value;
 			Vehicle.Previous = Vehicle.Place;
-			Vehicle.Standing = Vehicle.Speed < StandingSpeed ? Vehicle.Standing + DeltaSeconds : 0.0;
+			Vehicle.Standing = Vehicle.Speed < StandingSpeed ? Vehicle.Standing + Over : 0.0;
 			NoteStop(Vehicle);
 			// Pulling over, standing, going back into its lane, and how far over it is, the traffic's to say as for any.
-			TendSide(Slot, DeltaSeconds);
+			TendSide(Slot, Over);
 			continue;
 		}
-		double Travel = (Vehicle.Speed + NewSpeed) * 0.5 * DeltaSeconds;
+		double Travel = (Vehicle.Speed + NewSpeed) * 0.5 * Over;
 		double Speed = NewSpeed;
 		// Never into what is ahead, however the step fell: held short, it goes no faster than it got.
 		if (Clearances[Index] < TNumericLimits<double>::Max() && Travel > Clearances[Index] - Contact)
 		{
 			Travel = FMath::Max(Clearances[Index] - Contact, 0.0);
-			Speed = FMath::Min(Speed, Travel / DeltaSeconds);
+			Speed = FMath::Min(Speed, Travel / Over);
 		}
 		Vehicle.Previous = Vehicle.Place;
-		Vehicle.Acceleration = (Speed - Vehicle.Speed) / DeltaSeconds;
+		Vehicle.Acceleration = (Speed - Vehicle.Speed) / Over;
 		Vehicle.Speed = Speed;
-		Vehicle.Standing = Vehicle.Speed < StandingSpeed ? Vehicle.Standing + DeltaSeconds : 0.0;
+		Vehicle.Standing = Vehicle.Speed < StandingSpeed ? Vehicle.Standing + Over : 0.0;
 		NoteStop(Vehicle);
 		if (!MoveOn(Vehicle, Travel))
 		{
 			Gone.Add(Vehicles.HandleOf(Slot));
 			continue;
 		}
-		TendSide(Slot, DeltaSeconds);
+		TendSide(Slot, Over);
 	}
 	for (const FDreamCityAgentHandle& Handle : Gone)
 	{
 		Vehicles.Remove(Handle);
 	}
 	Time += DeltaSeconds;
+	++Steps;
 	Vehicles.ForEach([this](const int32, FDreamCityVehicle& Vehicle) { LightLamps(Vehicle); });
 
 	Despawn(Viewers);
@@ -2101,6 +2124,19 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 	else
 	{
 		Spawn(Viewers, Settings.SpawnsPerStep, false);
+	}
+}
+
+void FDreamCityVehicleSim::SetActiveAreas(TArray<FDreamCityActiveArea> InAreas)
+{
+	if (DreamCity::Agents::SameAreas(InAreas, Areas))
+	{
+		return;
+	}
+	Areas = MoveTemp(InAreas);
+	if (Areas.IsEmpty())
+	{
+		Vehicles.ForEach([](const int32, FDreamCityVehicle& Vehicle) { Vehicle.Every = 1; });
 	}
 }
 
@@ -2183,14 +2219,16 @@ FTransform FDreamCityVehicleSim::TransformOf(const int32 Slot, const double Alph
 		return FTransform(Heading, Drawn + Right * Offset);
 	};
 	const FTransform Now = Stand(Vehicle.Place, AcrossOf(Vehicle));
-	if (Alpha >= 1.0 || !Graph->GetTracks().IsValidIndex(Vehicle.Previous.Track))
+	// Out of the active areas, drawn from where it was over the steps till it drives again.
+	const double Drawn = DreamCity::Agents::AlphaOf(Steps, Vehicle.Number, Vehicle.Every, Alpha);
+	if (Drawn >= 1.0 || !Graph->GetTracks().IsValidIndex(Vehicle.Previous.Track))
 	{
 		return Now;
 	}
 	const double Kerb = Settings.bKeepRight ? 1.0 : -1.0;
 	const FTransform Then = Stand(Vehicle.Previous, Vehicle.PreviousOffset + Kerb * Vehicle.PreviousSide);
 	FTransform Between;
-	Between.Blend(Then, Now, float(FMath::Clamp(Alpha, 0.0, 1.0)));
+	Between.Blend(Then, Now, float(FMath::Clamp(Drawn, 0.0, 1.0)));
 	return Between;
 }
 
