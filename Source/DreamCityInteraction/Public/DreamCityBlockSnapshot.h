@@ -41,7 +41,7 @@ struct DREAMCITYINTERACTION_API FDreamCityBlockPieceSaved
  * print. Not what an owner hid or drew another in place of, nor a door's lock: those are a game's to set as it goes (Interaction.md,
  * Snapshots). Kept in memory by a game; every field a save's, should a game write it.
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct DREAMCITYINTERACTION_API FDreamCityBlockSnapshot
 {
 	GENERATED_BODY()
@@ -107,7 +107,7 @@ struct DREAMCITYINTERACTION_API FDreamCityBlockRestored
 };
 
 /** What taking back a snapshot did, block by block (Interaction.md, Snapshots). */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct DREAMCITYINTERACTION_API FDreamCityBlockRestoreReport
 {
 	GENERATED_BODY()
@@ -116,18 +116,25 @@ struct DREAMCITYINTERACTION_API FDreamCityBlockRestoreReport
 	TArray<FDreamCityBlockRestored> Blocks;
 
 	/** Of the snapshot's pieces, all its blocks': set by identity, found again, and lost. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City|Blocks")
 	int32 Direct = 0;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City|Blocks")
 	int32 Followed = 0;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City|Blocks")
 	int32 Lost = 0;
 
 	/** Pieces of its blocks that stood other than baked and the snapshot had not: put back. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City|Blocks")
 	int32 PutBack = 0;
+
+	/** Of its blocks: those found again by their prints, and those not found, whose pieces stand as the city has them. */
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City|Blocks")
+	int32 BlocksFollowed = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City|Blocks")
+	int32 BlocksNotFound = 0;
 
 	int32 NumBlocks(const EDreamCityBlockRestored How) const
 	{

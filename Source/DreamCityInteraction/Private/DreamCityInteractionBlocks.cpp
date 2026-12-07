@@ -349,6 +349,8 @@ FDreamCityBlockRestoreReport UDreamCityInteractionSubsystem::RestoreBlocks(const
 		PutAsSaved(City, Piece, Wanted[Piece], Lost);
 	}
 	const int32 NotFound = Report.NumBlocks(EDreamCityBlockRestored::Default);
+	Report.BlocksFollowed = Report.NumBlocks(EDreamCityBlockRestored::Followed);
+	Report.BlocksNotFound = NotFound;
 	const FString Line = FString::Printf(TEXT("DCI1025: %s took back a snapshot of %d blocks -- %d by identity, %d found again, %d not found -- its pieces %d set, %d found again, %d lost; %d others put back"),
 		*City.City, Report.Blocks.Num(), Report.NumBlocks(EDreamCityBlockRestored::Direct), Report.NumBlocks(EDreamCityBlockRestored::Followed), NotFound, Report.Direct,
 		Report.Followed, Report.Lost, Report.PutBack);

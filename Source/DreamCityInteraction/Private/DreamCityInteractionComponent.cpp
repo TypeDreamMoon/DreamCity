@@ -4,6 +4,7 @@
 
 #include "DreamCityActor.h"
 #include "DreamCityAgentsSubsystem.h"
+#include "DreamCityBlockQuery.h"
 #include "DreamCityData.h"
 #include "DreamCityInteraction.h"
 #include "DreamCityInteractionSubsystem.h"
@@ -163,4 +164,71 @@ void UDreamCityInteractionComponent::RestoreAgents(const FInstancedStruct& State
 		UE_LOG(LogDreamCityInteraction, Warning, TEXT("DCI1003: %s could not take back %d of the %d points held at its pieces as it was saved -- no such piece or point now, or taken (baked again since?): %s"),
 			*Data->City, Missing.Num(), Saved->Held.Num(), *FString::Join(Missing, TEXT("; ")));
 	}
+}
+
+namespace DreamCityInteractionComponentPrivate
+{
+	/** The blocks Names name, by identity as text; those that are no block's of City said and left out. */
+	TArray<FDreamCityId> BlocksNamed(const UDreamCityData& City, const TArray<FString>& Names)
+	{
+		TArray<FDreamCityId> Out;
+		for (const FString& Name : Names)
+		{
+			FDreamCityId Block;
+			if (FDreamCityId::Parse(Name, Block) && DreamCity::Blocks::FindBlock(City, Block))
+			{
+				Out.AddUnique(Block);
+			}
+			else
+			{
+				UE_LOG(LogDreamCityInteraction, Warning, TEXT("DCI1026: %s has no block %s"), *City.City, *Name);
+			}
+		}
+		return Out;
+	}
+}
+
+FDreamCityBlockSnapshot UDreamCityInteractionComponent::CaptureBlocks(const TArray<FString>& Blocks) const
+{
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	const UDreamCityData* Data = SourceCity();
+	if (!Interaction || !Data)
+	{
+		return FDreamCityBlockSnapshot();
+	}
+	const TArray<FDreamCityId> Named = DreamCityInteractionComponentPrivate::BlocksNamed(*Data, Blocks);
+	if (Named.IsEmpty() && !Blocks.IsEmpty())
+	{
+		FDreamCityBlockSnapshot None;
+		None.City = TSoftObjectPtr<UDreamCityData>(FSoftObjectPath(Data));
+		return None;
+	}
+	return Interaction->CaptureBlocks(*Data, Named);
+}
+
+FDreamCityBlockRestoreReport UDreamCityInteractionComponent::RestoreBlocks(const FDreamCityBlockSnapshot& Snapshot)
+{
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	const UDreamCityData* Data = SourceCity();
+	return Interaction && Data ? Interaction->RestoreBlocks(*Data, Snapshot) : FDreamCityBlockRestoreReport();
+}
+
+int32 UDreamCityInteractionComponent::ResetBlocks(const TArray<FString>& Blocks)
+{
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	const UDreamCityData* Data = SourceCity();
+	if (!Interaction || !Data)
+	{
+		return 0;
+	}
+	const TArray<FDreamCityId> Named = DreamCityInteractionComponentPrivate::BlocksNamed(*Data, Blocks);
+	return Named.IsEmpty() && !Blocks.IsEmpty() ? 0 : Interaction->ResetBlocks(*Data, Named);
+}
+
+int32 UDreamCityInteractionComponent::NumChangedIn(const FString& Block) const
+{
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	const UDreamCityData* Data = SourceCity();
+	FDreamCityId Id;
+	return Interaction && Data && FDreamCityId::Parse(Block, Id) ? Interaction->NumChangedIn(*Data, Id) : 0;
 }

@@ -11,10 +11,12 @@
 #include "DreamCityBlockQuery.h"
 #include "DreamCityBlockSnapshot.h"
 #include "DreamCityBlocks.h"
+#include "DreamCityBlocksLibrary.h"
 #include "DreamCityData.h"
 #include "DreamCityDoorFixture.h"
 #include "DreamCityDrawnCells.h"
 #include "DreamCityInteraction.h"
+#include "DreamCityInteractionComponent.h"
 #include "DreamCityInteractionFixture.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityRoadNetwork.h"
@@ -54,19 +56,26 @@ namespace DreamCityInteractionBlocksTests
 		return Block;
 	}
 
-	/** A town drawn by a preview, its pieces as boxes, at noon by its clock, with its interaction component. */
+	/** A town drawn by a preview, its pieces as boxes, at noon by its clock. */
 	struct FTown
 	{
 		DreamCityTests::FPhysicsWorld World;
 		UDreamCityInteractionSubsystem* Interaction = nullptr;
 		UDreamCityAgentsSubsystem* Agents = nullptr;
+		UDreamCityInteractionComponent* Keeper = nullptr;
 
-		explicit FTown(UDreamCityData& Data)
+		/** With bKeeper, the city's actor with its interaction component. */
+		explicit FTown(UDreamCityData& Data, const bool bKeeper = false)
 		{
 			Interaction = UDreamCityInteractionSubsystem::Get(&World.Get());
 			Agents = UDreamCityAgentsSubsystem::Get(&World.Get());
 			ADreamCityActor* CityActor = World.Get().SpawnActor<ADreamCityActor>();
 			CityActor->City = &Data;
+			if (bKeeper)
+			{
+				Keeper = NewObject<UDreamCityInteractionComponent>(CityActor, TEXT("Interaction"));
+				Keeper->RegisterComponent();
+			}
 			CityActor->Redraw();
 			if (Agents)
 			{
@@ -211,6 +220,22 @@ bool FDreamCityBlocksQueryTest::RunTest(const FString& Parameters)
 	Data->Blocks[1].Id = FDreamCityId(EDreamCityIdKind::Face, 0xB10C3);
 	TestEqual(TEXT("asked again, the block as it is now"), DreamCity::Blocks::BlockAt(*Data, FVector2D(500, 500)), Data->Blocks[1].Id);
 
+	// Asked by a blueprint, identities as text.
+	FString Named;
+	TestTrue(TEXT("a blueprint's point in the L"), UDreamCityBlocksLibrary::BlockAt(Data.Get(), FVector2D(500, 500), Named) && Named == Data->Blocks[1].Id.ToString());
+	TestFalse(TEXT("its point in none"), UDreamCityBlocksLibrary::BlockAt(Data.Get(), FVector2D(9000, 9000), Named) || !Named.IsEmpty());
+	TestFalse(TEXT("of no city, none"), UDreamCityBlocksLibrary::BlockAt(nullptr, FVector2D(500, 500), Named));
+	const TArray<FString> Near = UDreamCityBlocksLibrary::BlocksWithin(Data.Get(), FVector2D(1600, 1600), 700.0);
+	TestTrue(TEXT("its circle, both, as text"), Near.Num() == 2 && Near.Contains(Data->Blocks[1].Id.ToString()) && Near.Contains(Square.ToString()));
+	const TArray<FString> Over = UDreamCityBlocksLibrary::BlocksIn(Data.Get(), TArray<FVector2D>(Across, UE_ARRAY_COUNT(Across)));
+	TestEqual(TEXT("its polygon, both"), Over.Num(), 2);
+	FVector2D Centroid;
+	double Area = 0.0;
+	FName Region;
+	TestTrue(TEXT("its block found"), UDreamCityBlocksLibrary::FindBlock(Data.Get(), Square.ToString(), Centroid, Area, Region)
+		&& Centroid.Equals(FVector2D(3000, 1000), 0.1) && FMath::IsNearlyEqual(Area, 4000000.0) && Region == Inner);
+	TestFalse(TEXT("a block of no such identity, none"), UDreamCityBlocksLibrary::FindBlock(Data.Get(), TEXT("no block"), Centroid, Area, Region));
+	TestEqual(TEXT("its block's region"), UDreamCityBlocksLibrary::RegionOfBlock(Data.Get(), Square.ToString()), Inner);
 	return true;
 }
 
@@ -527,6 +552,61 @@ bool FDreamCityBlocksFollowTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the piece found again knocked over"), Followed && Followed->Where == EDreamCityPieceWhere::Moved);
 	TestNotNull(TEXT("the others by identity knocked over"), Town.Interaction->PieceStateOf(*Again, InA[0]));
 	TestNull(TEXT("B's as baked"), Town.Interaction->PieceStateOf(*Again, InB[0]));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBlocksBlueprintTest, "DreamCity.Interact.Blocks.ABlueprintTakesAndPutsBackBlocksByTheirNames",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBlocksBlueprintTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this, /*bBoxes*/ true));
+	if (!Data)
+	{
+		return false;
+	}
+	FTown Town(*Data, /*bKeeper*/ true);
+	if (!TestNotNull(TEXT("the world's interaction"), Town.Interaction) || !TestNotNull(TEXT("the city's interaction component"), Town.Keeper))
+	{
+		return false;
+	}
+	UDreamCityInteractionSubsystem& Interaction = *Town.Interaction;
+	UDreamCityInteractionComponent& Keeper = *Town.Keeper;
+	const TMap<FDreamCityId, TArray<int32>> By = Town.ItemsByBlock(*Data, TEXT("Bench"));
+	FDreamCityId A;
+	FDreamCityId B;
+	if (!TestTrue(TEXT("two blocks of the town with benches"), TwoBlocks(By, 2, A, B)))
+	{
+		return false;
+	}
+	const FDreamCityInteractionItems& Items = Data->Interaction.Items;
+	const int32 ItemA = By[A][0];
+	const int32 ItemB = By[B][0];
+	const FDreamCityId PieceA = Items.Pieces[ItemA];
+	const FDreamCityId PieceB = Items.Pieces[ItemB];
+	Interaction.SetPieceState(*Data, PieceA, Knocked(*Data, ItemA));
+	Interaction.SetPieceState(*Data, PieceB, Knocked(*Data, ItemB));
+	TestEqual(TEXT("A's one changed, asked by name"), Keeper.NumChangedIn(A.ToString()), 1);
+	TestEqual(TEXT("a name of no block, none"), Keeper.NumChangedIn(TEXT("no block")), 0);
+
+	// Taken of A by name, a name of no block among them said and left out.
+	AddExpectedMessage(TEXT("DCI1026"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2, false);
+	const FDreamCityBlockSnapshot Snapshot = Keeper.CaptureBlocks({ A.ToString(), TEXT("no block") });
+	TestTrue(TEXT("of A alone"), Snapshot.Prints.Num() == 1 && Snapshot.Prints[0].Id == A && Snapshot.Pieces.Num() == 1 && !Snapshot.bWhole);
+	const FDreamCityBlockSnapshot Nothing = Keeper.CaptureBlocks({ TEXT("no block") });
+	TestTrue(TEXT("of names of no block, nothing -- not the whole city"), Nothing.Prints.IsEmpty() && Nothing.Pieces.IsEmpty() && !Nothing.bWhole);
+
+	// Both put back as baked; A taken back.
+	TestEqual(TEXT("A and B put back by name"), Keeper.ResetBlocks({ A.ToString(), B.ToString() }), 2);
+	const FDreamCityBlockRestoreReport Report = Keeper.RestoreBlocks(Snapshot);
+	TestTrue(TEXT("its one set, by identity"), Report.Direct == 1 && Report.Lost == 0 && Report.BlocksFollowed == 0 && Report.BlocksNotFound == 0);
+	TestNotNull(TEXT("A's knocked over again"), Interaction.PieceStateOf(*Data, PieceA));
+	TestNull(TEXT("B's as baked"), Interaction.PieceStateOf(*Data, PieceB));
+
+	// None named, the whole city.
+	const FDreamCityBlockSnapshot Whole = Keeper.CaptureBlocks({});
+	TestTrue(TEXT("none named, the whole city"), Whole.bWhole && Whole.Prints.Num() == Data->Blocks.Num());
+	TestEqual(TEXT("none named, the whole city put back"), Keeper.ResetBlocks({}), 1);
 	return true;
 }
 }

@@ -361,6 +361,12 @@ left as the city has it, its pieces lost. `RestoreBlocks` gives back what it did
 not their bounds: the block a point is in (`BlockAt`, none on a centreline or outside the city), those a circle or a polygon
 meets (`BlocksWithin`, `BlocksIn`, by identity), a block's region (`RegionOf`).
 
+A blueprint asks the same of a city (`UDreamCityBlocksLibrary`: `BlockAt`, `BlocksWithin`, `BlocksIn`, `FindBlock`,
+`RegionOfBlock`) and takes, puts back and resets blocks through the city's interaction component (`CaptureBlocks`,
+`RestoreBlocks`, `ResetBlocks`, `NumChangedIn`), each block named by its identity as text. A name that is no block's is said
+(`DCI1026`) and left out; of names none of which is a block's, nothing is taken or reset -- not the whole city, as none named
+is.
+
 ## A story's pieces
 
 A piece a story changes for good -- a kiosk broken that stays broken -- is kept as it is over rounds, `SetPieceKept(City,
@@ -430,6 +436,7 @@ gives it back at once, a save and a load. What the doors, the points used and th
 | `DCI1023` | warning | a slot claimed or taken into use through the Smart Objects that Dream City will not have them hold: put out of it |
 | `DCI1024` | warning | no Smart Object definitions named, or none of a kind of point: those points not made Smart Objects, said once each |
 | `DCI1025` | log, warning | a snapshot of blocks taken back: how many of its blocks and pieces by identity, found again and not found; a warning where any was not, or a block to take is none |
+| `DCI1026` | warning | a blueprint named a block of a city's that is none, to take, reset or count: left out |
 | `DCG5082` | warning | a piece of a slot that moves is bent onto a curve (`Fit = Deform`): drawn as triangles, it does not move and is no item |
 
 ## Not yet
