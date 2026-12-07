@@ -1868,7 +1868,9 @@ void FDreamCityVehicleSim::TendSide(const int32 Slot, const double DeltaSeconds)
 	const double Wanted = SideHeldBy(Slot, FMath::Clamp(Asked, -CentreMost, Most));
 	// A body pulling in, or aside, eases over towards the kerb no steeper than BodySideSlope for how fast it goes: driven after
 	// the side, its front would meet the kerb at an angle it cannot be steered off.
-	const double Rate = Vehicle.bExternal && (bToKerb || bAside) && Wanted > Vehicle.Side ? FMath::Min(SideRate, FMath::Max(Vehicle.Speed, BodySideLeastSpeed) * BodySideSlope) : SideRate;
+	// Standing, it goes over no further: drawn on over, the body would be taken as knocked off its way, where it only waits.
+	const double BodySpeed = Vehicle.Speed < StandingSpeed ? 0.0 : FMath::Max(Vehicle.Speed, BodySideLeastSpeed);
+	const double Rate = Vehicle.bExternal && (bToKerb || bAside) && Wanted > Vehicle.Side ? FMath::Min(SideRate, BodySpeed * BodySideSlope) : SideRate;
 	Vehicle.PreviousSide = Vehicle.Side;
 	Vehicle.Side = Vehicle.Side + FMath::Clamp(Wanted - Vehicle.Side, -Rate * DeltaSeconds, Rate * DeltaSeconds);
 	// Back in its lane: the pull over done.

@@ -251,6 +251,61 @@ bool FDreamCityPullOverBodyTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPullOverBodyHeldTest, "DreamCity.Life.Traffic.OneWhoseBodyIsDrivenHeldShortOfItsPlaceIsNotDrawnOverWhileItStands",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPullOverBodyHeldTest::RunTest(const FString& Parameters)
+{
+	// A body pulling in to its place, held short of it -- a level crossing shut across its lane -- standing there: a body standing
+	// still goes over no further -- held just as it began to ease over, 30 m short --, so where the traffic draws it stays where
+	// it stands, not drifting on towards the kerb until the body is so far off it that it is let go of as knocked off its way.
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentAvenue(*this);
+	FDreamCityVehicleSim Sim(MakeShared<const FDreamCityLaneGraph>(Layout.Traffic), {}, {}, Settings(), 5);
+	const int32 Kerb = KerbLane(Sim.GetGraph());
+	if (!TestTrue(TEXT("the avenue has a lane by the kerb"), Kerb != INDEX_NONE))
+	{
+		return true;
+	}
+	const FDreamCityAgentHandle Handle = Sim.Add(Kerb, 1500.0, 800.0, 0);
+	FDreamCityVehicleOrders Pull;
+	Pull.PullOver.Track = Kerb;
+	Pull.PullOver.Distance = 6000.0;
+	Pull.PullOver.Dwell = 5.0;
+	Sim.SetOrders(Handle, Pull);
+	Sim.SetExternal(Handle, true);
+	FDreamCityObstacle Shut;
+	Shut.Track = Kerb;
+	Shut.Distance = 3230.0;
+	Shut.Length = 10.0;
+	Sim.SetObstacles({ Shut });
+	const FDreamCityViewer Viewer = [] { FDreamCityViewer V; V.Location = FVector(0.0, 0.0, 1000.0); V.Forward = FVector::ForwardVector; return V; }();
+	double Speed = 800.0;
+	double StoodSide = -1.0;
+	double StoodFor = 0.0;
+	double SideThen = 0.0;
+	for (int32 Round = 0; Round < 30 * 40 && StoodFor < 10.0; ++Round)
+	{
+		Sim.Step(Step, { Viewer });
+		const FDreamCityVehicle* Vehicle = Sim.GetVehicles().Find(Handle);
+		if (!Vehicle)
+		{
+			break;
+		}
+		Speed = FMath::Clamp(Vehicle->Command, Speed - 200.0 * Step, Speed + 200.0 * Step);
+		Sim.Advance(Handle, Speed * Step, Speed);
+		if (Vehicle->Speed < 1.0 && Vehicle->PullStage == EDreamCityPullStage::Pulling)
+		{
+			StoodSide = StoodSide < 0.0 ? Vehicle->Side : StoodSide;
+			StoodFor += Step;
+			SideThen = Vehicle->Side;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("stood %.1f s short of its place: drawn %.0f cm over as it stopped, %.0f cm after"), StoodFor, StoodSide, SideThen));
+	TestTrue(TEXT("held short of its place, standing"), StoodFor >= 10.0);
+	TestTrue(FString::Printf(TEXT("drawn no further over while it stands: %.0f cm to %.0f cm"), StoodSide, SideThen), FMath::Abs(SideThen - StoodSide) < 5.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityKerbRoomTest, "DreamCity.Life.Traffic.BesideARowOfParkingOnePulledOverKeepsClearOfTheParkedCars",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
