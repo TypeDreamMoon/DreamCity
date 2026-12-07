@@ -1,0 +1,172 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// One on duty, told to pull over at a place far on, coming up behind another standing at its own delivery in the lane by the
+// kerb, the lane beside free: it goes by in the lane beside, back into the lane by the kerb, and stands at its own place long
+// before the other is done -- siren or none, on a wide avenue and a narrow one.
+
+#include "DreamCityCity.h"
+#include "DreamCityCrossings.h"
+#include "DreamCityLaneGraph.h"
+#include "DreamCityProject.h"
+#include "DreamCityTraffic.h"
+#include "DreamCityVehicleSim.h"
+#include "Fixtures/DreamCityProjectFixture.h"
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityBehindDeliveryTests
+{
+	constexpr double Step = 1.0 / 30.0;
+	constexpr double Dwell = 165.0;
+
+	const TCHAR* const Town = TEXT(R"DCT(city Behind(Seed = 13)
+{
+    Boundary = rect(Size = (400m, 200m));
+
+    network {
+        Main = line((-210m, 0m), (210m, 0m), Class = Avenue);
+        West = line((-130m, -110m), (-130m, 110m), Class = Street);
+        East = line((130m, -110m), (130m, 110m), Class = Street);
+        class Avenue { Width = WIDEm; Sidewalk = 6.5m; Lanes = (2, 2); Corner = 5m; Crossing = 4m; }
+        class Street { Width = 7m; Sidewalk = 2m; Lanes = (1, 1); Corner = 2.5m; Crossing = 2.5m; }
+    }
+
+    district Town {
+        Fill = none;
+        Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m);
+    }
+}
+)DCT");
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBehindDeliveryTest, "DreamCity.Life.Traffic.Duties.OneOnDutyGoesByAnotherStandingAtItsDeliveryToItsOwnPlaceFarOn",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBehindDeliveryTest::RunTest(const FString& Parameters)
+{
+	for (const int32 Wide : { 18, 14 })
+	{
+		DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+		Files.Texts.Add(TEXT("Cities/Behind.dct"), FString(Town).Replace(TEXT("WIDE"), *FString::FromInt(Wide)));
+		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Behind.dct"), DreamCityTests::SmallSources(Files));
+		const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+		const TSharedRef<const FDreamCityLaneGraph> Graph = MakeShared<const FDreamCityLaneGraph>(Layout.Traffic);
+		const FDreamCityWalkGraph Walks(Layout.Traffic);
+		const TArray<FDreamCityTrackSpan> Crossings = FDreamCityCrossings(Layout.Traffic, *Graph, Walks).KeepClear(Walks);
+		// The avenue's eastbound lane by the kerb between the two streets; the avenue going on through them.
+		int32 Lane = INDEX_NONE;
+		TArray<FDreamCityLaneRule> Rules;
+		Rules.SetNum(Graph->NumLanes());
+		for (int32 Track = 0; Track < Graph->NumLanes(); ++Track)
+		{
+			const FDreamCityTrack& Of = Graph->GetTrack(Track);
+			FVector Along;
+			const FVector Middle = Graph->PointAt(Track, Of.Length * 0.5, &Along);
+			Lane = Along.X > 0.9 && Of.Left != INDEX_NONE && Of.Right == INDEX_NONE && FMath::Abs(Middle.X) < 500.0 ? Track : Lane;
+			const bool bAvenue = FMath::Abs(Along.X) > 0.7;
+			Rules[Track].Rank = bAvenue ? 3 : 1;
+			Rules[Track].Control = bAvenue ? EDreamCityControl::Auto : EDreamCityControl::Stop;
+		}
+		if (!TestTrue(TEXT("the avenue's lane by the kerb"), Lane != INDEX_NONE))
+		{
+			return true;
+		}
+		FDreamCityVehicleKind Van;
+		Van.Length = 500.0;
+		Van.Width = 185.0;
+		for (const bool bSiren : { false, true })
+		{
+			FDreamCityTrafficSettings Settings;
+			Settings.MaxVehicles = 10;
+			Settings.Density = 0.0;
+			Settings.SpawnRadius = 15000.0;
+			Settings.MinSpawnDistance = 3000.0;
+			Settings.DespawnRadius = 60000.0;
+			Settings.ViewDistance = 60000.0;
+			FDreamCityVehicleSim Sim(Graph, TArray<double>(), TArray<FDreamCityVehicleKind>{ Van }, Settings, 5, TArray<bool>(), Rules);
+			Sim.SetKeepClear(Crossings);
+			FDreamCityViewer Viewer;
+			Viewer.Location = FVector(0.0, 0.0, 1000.0);
+			Viewer.Forward = FVector::ForwardVector;
+			// The one ahead at its delivery; the other, once it stands, 60 m behind it, its own place 140 m past where it would
+			// stop behind it.
+			const double First = 7500.0;
+			const double Queued = First - Van.Length - Settings.MinGap;
+			double At = 0.0;
+			if (!TestTrue(TEXT("a place 140 m on"), Sim.FindStoppingPlace(Lane, Queued + 14000.0, Van.Length, 100.0, At)))
+			{
+				return true;
+			}
+			const FDreamCityAgentHandle A = Sim.Add(Lane, First - 800.0, 300.0, 0);
+			FDreamCityVehicleOrders Orders;
+			Orders.PullOver.Track = Lane;
+			Orders.PullOver.Distance = First;
+			Orders.PullOver.Side = 1000.0;
+			Orders.PullOver.Dwell = Dwell;
+			Orders.PullOver.bHazards = true;
+			Sim.SetOrders(A, Orders);
+			Sim.SetGoal(A, Lane, First);
+			FDreamCityAgentHandle B;
+			double Began = -1.0;
+			double Passed = -1.0;
+			double Arrived = -1.0;
+			bool bOver = false;
+			bool bAheadGone = false;
+			for (int32 Round = 0; Round < 30 * 300 && Arrived < 0.0; ++Round)
+			{
+				Sim.Step(Step, { Viewer });
+				const double Now = Sim.GetTime();
+				const FDreamCityVehicle* Ahead = Sim.GetVehicles().Find(A);
+				const bool bStanding = Ahead && Ahead->PullStage == EDreamCityPullStage::Standing;
+				if (bStanding && Began < 0.0)
+				{
+					Began = Now;
+					B = Sim.Add(Lane, Queued - 6000.0 + 200.0, 800.0, 0);
+					FDreamCityVehicleOrders Its = Orders;
+					Its.bPriority = bSiren;
+					Its.PullOver.Distance = At;
+					Its.PullOver.Dwell = 1000.0;
+					Sim.SetOrders(B, Its);
+					Sim.SetGoal(B, Lane, At);
+					continue;
+				}
+				const FDreamCityVehicle* Behind = Began >= 0.0 ? Sim.GetVehicles().Find(B) : nullptr;
+				if (!Behind)
+				{
+					continue;
+				}
+				bAheadGone |= !bStanding;
+				bOver |= Behind->Place.Track != Lane;
+				if (Behind->PullStage == EDreamCityPullStage::Standing)
+				{
+					Arrived = Now - Began;
+					TestTrue(FString::Printf(TEXT("%d m, siren %d: it stands at its own place in its lane, %.0f of %.0f"), Wide, bSiren, Behind->Place.Distance, At),
+						Behind->Place.Track == Lane && FMath::Abs(Behind->Place.Distance - At) < 100.0);
+				}
+				else if (bStanding && Behind->Place.Distance > Ahead->Place.Distance && Passed < 0.0 && Behind->Place.Track == Lane)
+				{
+					Passed = Now - Began;
+				}
+				else if (bStanding && Passed < 0.0 && Behind->Place.Track != Lane)
+				{
+					// Beside it, east along the straight avenue: by where the fronts are.
+					const double Its = Graph->PointAt(Behind->Place.Track, Behind->Place.Distance).X;
+					Passed = Its > Graph->PointAt(Lane, Ahead->Place.Distance).X ? Now - Began : Passed;
+				}
+			}
+			AddInfo(FString::Printf(TEXT("%d m, siren %d: went by at %.1f s, in the lane beside %d, stood at its place at %.1f s; the one ahead stood %.0f s"),
+				Wide, bSiren, Passed, bOver, Arrived, Dwell));
+			if (!TestTrue(FString::Printf(TEXT("%d m, siren %d: the one ahead stands at its delivery"), Wide, bSiren), Began >= 0.0))
+			{
+				continue;
+			}
+			TestTrue(FString::Printf(TEXT("%d m, siren %d: it goes by the one standing at its delivery"), Wide, bSiren), Passed >= 0.0);
+			TestTrue(FString::Printf(TEXT("%d m, siren %d: it stands at its own place long before the other is done: %.1f s"), Wide, bSiren, Arrived),
+				Arrived >= 0.0 && Arrived < 60.0 && !bAheadGone);
+		}
+	}
+	return true;
+}
+}
+
+#endif

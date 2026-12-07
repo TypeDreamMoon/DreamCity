@@ -18,6 +18,7 @@
 #include "DreamCityCrossings.h"
 #include "DreamCityLaneGraph.h"
 #include "DreamCityNight.h"
+#include "DreamCityRoadSurface.h"
 #include "DreamCityRandom.h"
 #include "DreamCityRegionState.h"
 #include "DreamCityTrafficTrails.h"
@@ -717,6 +718,19 @@ bool UDreamCityTrafficComponent::Prepare()
 			}
 		}
 		Sim->SetNoStopping(NoStop);
+		// And by an unbroken yellow line along the kerb, the whole of each lane of a road whose class paints one: by a broken one
+		// people stop, if not for long.
+		TArray<FDreamCityTrackSpan> Lines;
+		for (int32 Track = 0; Track < Graphs.Lanes->NumLanes(); ++Track)
+		{
+			const int32 SubEdge = Data->Network.FindSubEdge(Data->Traffic.Lanes[Track].SubEdge);
+			const FDreamCityBakedRoadClass* Class = SubEdge == INDEX_NONE ? nullptr : Data->FindRoadClass(Data->Network.SubEdges[SubEdge].Class);
+			if (Class && Class->NoParking == uint8(EDreamCityNoParking::Solid))
+			{
+				Lines.Add({ Track, 0.0, Graphs.Lanes->GetTrack(Track).Length });
+			}
+		}
+		Sim->SetNoStoppingLines(Lines);
 	}
 	// The lines' buses and trams, there before any car is.
 	PlaceLines(*Data, LineKinds);

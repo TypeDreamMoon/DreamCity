@@ -1012,6 +1012,8 @@ namespace DreamCity::Project
 			Kept.bControlled = Class.Street.bControlled;
 			Kept.Speed = Class.Street.Speed;
 			Kept.Control = Class.Street.Control;
+			// Painted as the roads are: only by a kerb with no strip to park in, and never on a way for people on foot.
+			Kept.NoParking = Class.Street.bFoot || Class.Street.Parking > 0.0 ? uint8(EDreamCityNoParking::None) : uint8(Class.Street.NoParking);
 		}
 		Out.JunctionControls = Layout.JunctionControls;
 		Out.bKeepRight = City.Definition.bKeepRight;

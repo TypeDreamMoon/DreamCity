@@ -362,6 +362,10 @@ struct FDreamCityVehicle
 	bool bMayMerge = false;
 	bool bPullDone = false;
 
+	/** Pulling over, gone into the lane beside to go by what held it up: its way goes back over into the lane it left, once
+	 *  nothing stands between it and its place there. Not saved: one loaded goes back over as soon as there is room. */
+	bool bPassing = false;
+
 	/** Making way for one with the way, as this step has it: how, and into which lane moving over. And of one with the way,
 	 *  whether those ahead of it pulled aside in their lane leave it to go by on the far side. */
 	EDreamCityYield Yield = EDreamCityYield::None;
@@ -514,6 +518,10 @@ public:
 
 	/** The stretches of lane nobody stops on besides (Traffic.md, Pulling over): a stop's box, the lines' buses and trams'. */
 	void SetNoStopping(TConstArrayView<FDreamCityTrackSpan> Spans);
+
+	/** The stretches of lane by a kerb with an unbroken yellow line along it (FDreamCityBakedRoadClass::NoParking): nobody pulls
+	 *  over there, but one that has to stand there (FindStoppingPlace, bWhereItMust) -- sent to it, an ambulance. */
+	void SetNoStoppingLines(TConstArrayView<FDreamCityTrackSpan> Spans);
 
 	/** How far over towards its kerb there is room on a lane beside a row of parking, cm from its middle to the row's near edge,
 	 *  until told again: one pulling over there keeps clear of the cars parked in the row. */
@@ -926,6 +934,7 @@ private:
 	/** The places to keep clear, by track, nearest its start first: from and to, cm along it. */
 	TMap<int32, TArray<TPair<double, double>>> KeepClear;
 	TMap<int32, TArray<TPair<double, double>>> NoStopping;
+	TMap<int32, TArray<TPair<double, double>>> NoStoppingLines;
 	TMap<int32, double> KerbRooms;
 	TMap<int32, TArray<TPair<double, double>>> Slow;
 	double SlowSpeed = 0.0;
