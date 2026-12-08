@@ -271,7 +271,15 @@ namespace DreamCityCityPrivate
 		bool DirectionOf(const FName Name, const FVector2D& Point, FVector2D& OutDirection) const
 		{
 			double Best = TNumericLimits<double>::Max();
-			const auto Look = [&Point, &Best, &OutDirection](const TArray<FVector2D>& Line, const bool bClosed)
+			// Of two segments of different lines as near -- two roads' ends at one junction, nearest it --, the one whose ends,
+			// each pair taken in one order, come first: never the one the roads happen to be visited in first. Of one line's
+			// own, the first along it, as its points give.
+			int32 BestLine = INDEX_NONE;
+			FVector2D BestLow = FVector2D::ZeroVector;
+			FVector2D BestHigh = FVector2D::ZeroVector;
+			const auto Before = [](const FVector2D& P, const FVector2D& Q) { return P.X != Q.X ? P.X < Q.X : P.Y < Q.Y; };
+			const auto Look = [&Point, &Best, &OutDirection, &BestLine, &BestLow, &BestHigh, &Before](const TArray<FVector2D>& Line, const bool bClosed,
+				const int32 LineIndex)
 			{
 				const int32 Segments = bClosed ? Line.Num() : Line.Num() - 1;
 				for (int32 Index = 0; Index < Segments; ++Index)
@@ -286,23 +294,30 @@ namespace DreamCityCityPrivate
 					}
 					const double T = FMath::Clamp(FVector2D::DotProduct(Point - A, Along) / Length2, 0.0, 1.0);
 					const double Distance = FVector2D::DistSquared(Point, A + Along * T);
-					if (Distance < Best)
+					const FVector2D Low = Before(A, B) ? A : B;
+					const FVector2D High = Before(A, B) ? B : A;
+					const bool bTieWon = Distance == Best && LineIndex != BestLine
+						&& (Before(Low, BestLow) || (Low == BestLow && Before(High, BestHigh)));
+					if (Distance < Best || bTieWon)
 					{
 						Best = Distance;
 						OutDirection = Along.GetSafeNormal();
+						BestLine = LineIndex;
+						BestLow = Low;
+						BestHigh = High;
 					}
 				}
 			};
 			if (const TArray<FVector2D>* Area = Areas ? Areas->Find(Name) : nullptr)
 			{
-				Look(*Area, true);
+				Look(*Area, true, -2);
 			}
 			const TArray<TArray<FVector2D>>* Named = Lines ? Lines->Find(Name) : nullptr;
 			if (const TArray<TArray<FVector2D>>* Roads = Named ? Named : RoadsByClass.Find(Name))
 			{
-				for (const TArray<FVector2D>& Line : *Roads)
+				for (int32 LineIndex = 0; LineIndex < Roads->Num(); ++LineIndex)
 				{
-					Look(Line, false);
+					Look((*Roads)[LineIndex], false, LineIndex);
 				}
 			}
 			return Best < TNumericLimits<double>::Max();
