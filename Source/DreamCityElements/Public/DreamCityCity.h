@@ -293,6 +293,12 @@ struct FDreamCityLandmark
 	/** Open ground kept round the footprint: road surfaces and other lots stay this far away, cm. */
 	double Setback = 0;
 
+	/** Which way its front faces (Facing): toward the nearest point of these lines -- the road the .dct names, its centrelines --
+	 *  or, with none, along FacingDirection, a unit vector; with neither its front is the one its lot finds facing the streets
+	 *  round it (DreamCity's LandmarkLot). */
+	TArray<TArray<FVector2D>> FacingLines;
+	FVector2D FacingDirection = FVector2D::ZeroVector;
+
 	/** Over the streets on the ground it stands on, how high it stands from them, cm, the streets passing under it
 	 *  (DreamCity::CutLandmark); 0 for one that stands on no street. */
 	double Arch = 0;

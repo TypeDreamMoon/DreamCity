@@ -182,6 +182,15 @@ namespace DreamCity::Dct
 			TOptional<FNamedField> PendingField;
 			TArray<FNamedField> NamedFields;
 
+			/** A landmark's Facing that names a road, read once the whole city is, against the landmark's index into City->Landmarks. */
+			struct FNamedFacing
+			{
+				int32 Landmark = INDEX_NONE;
+				FString Name;
+				FSourcePos Pos;
+			};
+			TArray<FNamedFacing> NamedFacings;
+
 			/** inside() and outside() asked of a road, water or wall, checked once every one is read: it must close on
 			 *  itself. */
 			TArray<TPair<FString, FSourcePos>> InsideLines;
@@ -1346,6 +1355,7 @@ namespace DreamCity::Dct
 					CompileMegastructure(StatementAt(Megastructure));
 				}
 				ResolveFields();
+				ResolveFacings();
 				for (const TPair<FString, TArray<TArray<FVector2D>>>& Named : RoadLines)
 				{
 					City->Lines.Add(FName(Named.Key), Named.Value);
@@ -6094,7 +6104,7 @@ namespace DreamCity::Dct
 					const FDctStatement& Statement = StatementAt(Child);
 					if (Statement.Kind != EDctStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a landmark holds Footprint, Grammar, Yard, Height, Setback, Arch, Use and Title, not %s"), *Describe(Statement)));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a landmark holds Footprint, Grammar, Yard, Height, Setback, Arch, Use, Title and Facing, not %s"), *Describe(Statement)));
 						continue;
 					}
 					if (!Once(Given, Statement))
@@ -6170,9 +6180,21 @@ namespace DreamCity::Dct
 					{
 						ReadTitle(Statement, TEXT("a landmark"), Landmark.Title);
 					}
+					else if (Name == TEXT("Facing"))
+					{
+						const FString Word = Statement.bSet ? FString() : WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("a landmark's Facing is the road its front faces, by name, or N, E, S or W, as in Facing = NorthAve"));
+						}
+						else
+						{
+							NamedFacings.Add({ City->Landmarks.Num(), Word, Statement.ValuePos });
+						}
+					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a landmark has no %s; it takes Footprint, Grammar, Yard, Height, Setback, Arch, Use and Title"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a landmark has no %s; it takes Footprint, Grammar, Yard, Height, Setback, Arch, Use, Title and Facing"), *Name));
 					}
 				}
 				if (!Given.Contains(TEXT("Footprint")))
@@ -6707,6 +6729,30 @@ namespace DreamCity::Dct
 						}
 						Fill.Tensor.Field = { LineOf(Boundary->Points, Boundary->bClosed) };
 					}
+				}
+			}
+
+			/** A landmark faces the road its Facing names, the lines the network draws it with; or, no road of that name, the way a
+			 *  compass word says, N up the world's Y and E along its X. */
+			void ResolveFacings()
+			{
+				for (const FNamedFacing& Named : NamedFacings)
+				{
+					const TArray<TArray<FVector2D>>* Lines = RoadLines.Find(Named.Name);
+					if (!Lines || Lines->IsEmpty())
+					{
+						static const TPair<const TCHAR*, FVector2D> Compass[] = {
+							{ TEXT("N"), FVector2D(0, 1) }, { TEXT("E"), FVector2D(1, 0) }, { TEXT("S"), FVector2D(0, -1) }, { TEXT("W"), FVector2D(-1, 0) } };
+						const TPair<const TCHAR*, FVector2D>* Way = Algo::FindByPredicate(Compass, [&Named](const TPair<const TCHAR*, FVector2D>& Word) { return Named.Name == Word.Key; });
+						if (Way)
+						{
+							City->Landmarks[Named.Landmark].FacingDirection = Way->Value;
+							continue;
+						}
+						Error(Codes::UnknownName, Named.Pos, FString::Printf(TEXT("Facing = %s: the network draws no road of that name; a landmark faces a road the network names, or N, E, S or W"), *Named.Name));
+						continue;
+					}
+					City->Landmarks[Named.Landmark].FacingLines = *Lines;
 				}
 			}
 
