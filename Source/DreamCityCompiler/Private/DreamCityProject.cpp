@@ -335,7 +335,7 @@ namespace DreamCityProjectPrivate
 	 * grown for an offline render, the only option a build sets. A field added to a lot or to an edge of it has to go in
 	 * here too.
 	 */
-	uint64 LotFingerprint(const FDreamCityLot& Lot, const uint64 Grammar, const bool bOffline)
+	uint64 LotFingerprint(const FDreamCityLot& Lot, const uint64 Grammar, const uint64 Variants, const bool bOffline)
 	{
 		FDreamCityFingerprint Fingerprint;
 		Fingerprint.Put(Lot.Id);
@@ -368,7 +368,8 @@ namespace DreamCityProjectPrivate
 		Fingerprint.Put(Lot.Use);
 		Fingerprint.Put(Lot.Story);
 		// Not its Address: a lot is numbered once its building's doors meet their streets, after it has grown, and no grammar
-		// reads it.
+		// reads it. Nor its Region or FacesRegions: what keeps its doors locked while its region is shut, and no grammar reads
+		// them -- a region drawn anew grows nothing again. A grammar that comes to read them puts them here.
 		Fingerprint.Put(Grammar);
 		Fingerprint.Put(bOffline);
 		return Fingerprint.Finish();
@@ -1747,6 +1748,12 @@ namespace DreamCity::Project
 		{
 			BridgeProfile(Line.Stop, Line.StopPosition, FString::Printf(TEXT("the stops of line %s"), *Line.Name.ToString()));
 		}
+		// And the blockades of each kind theirs.
+		for (int32 Kind = 0; Kind < UE_ARRAY_COUNT(Out.Definition.BlockadeProfiles); ++Kind)
+		{
+			static const TCHAR* const Kinds[] = { TEXT("road"), TEXT("walkway"), TEXT("fence"), TEXT("gate") };
+			BridgeProfile(Out.Definition.BlockadeProfiles[Kind], Out.Definition.BlockadeProfilePositions[Kind], FString::Printf(TEXT("the %s blockades"), Kinds[Kind]));
+		}
 
 		// The zones the level lays over it.
 		if (Sources.Zones)
@@ -1947,7 +1954,18 @@ namespace DreamCity::Project
 			}
 		}
 
-		// What the lots plots claimed are for, and are in a story: the plots'.
+		// The places the .dct names, each bound to a lot and held to where the bake before put it (City.md, Anchors); the lots
+		// it reserves for levels made by hand on them, and the lots its sightlines hold down -- before the lots' heights are
+		// shared between their walls and their buildings grow. A reserve drawn anew has its lot reshaped first.
+		const TMap<FName, FDreamCityId> ReservesDrawn = ShapeReserves(City, Out.Layout, Out.Diagnostics);
+		Out.Anchors = BindAnchors(City, Out.Layout, Out.Diagnostics);
+		if (!City.Definition.AnchorsBefore.IsEmpty())
+		{
+			KeepAnchors(City, City.Definition.AnchorsBefore, Out);
+		}
+		StageReserves(City, Out, ReservesDrawn);
+		HoldSightlines(City, Out);
+
 		if (!City.Definition.ClaimedPlaces.IsEmpty())
 		{
 			for (FDreamCityLot& Lot : Out.Layout.Lots)
@@ -2042,22 +2060,26 @@ namespace DreamCity::Project
 		Out.LayoutSeconds = FPlatformTime::Seconds() - Started;
 		Started = FPlatformTime::Seconds();
 
+		// What some lots lay in some rounds alone, once nothing more changes what grows on them.
+		StageVariants(City, Out);
+
 		// Every lot whose grammar the city holds, each a pure function of the lot, the grammar and the kit.
 		static const FDreamCityKit NoKit;
 		const TArray<FDreamCityLot>& Lots = Out.Layout.Lots;
 		Out.Buildings.SetNum(Lots.Num());
 		FDreamCityExpandOptions Options;
 		Options.bOffline = bOffline;
+		const auto GrammarOf = [&City](const FName Name) { return City.Grammars.Find(Name); };
 		FDreamCityGrowCache* Grown = Cache ? &Cache->Buildings : nullptr;
 		if (!Grown)
 		{
-			ParallelFor(Lots.Num(), [&City, &Lots, &Out, &Options](const int32 Index)
+			ParallelFor(Lots.Num(), [&City, &Lots, &Out, &Options, &GrammarOf](const int32 Index)
 			{
 				const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Lots[Index].Grammar);
 				if (Grammar)
 				{
 					const FDreamCityKit* Kit = City.Kits.Find(Grammar->Kit);
-					Out.Buildings[Index] = Grammar::Expand(Lots[Index], *Grammar, Kit ? *Kit : NoKit, Options);
+					Out.Buildings[Index] = Grammar::ExpandLot(Lots[Index], *Grammar, Kit ? *Kit : NoKit, GrammarOf, Options);
 				}
 			});
 		}
@@ -2076,6 +2098,13 @@ namespace DreamCity::Project
 				if (City.Grammars.Contains(Lot.Grammar))
 				{
 					Names.AddUnique(Lot.Grammar);
+				}
+				for (const FName Laid : { Lot.VariantGrammar, Lot.OverlayGrammar })
+				{
+					if (!Laid.IsNone() && City.Grammars.Contains(Laid))
+					{
+						Names.AddUnique(Laid);
+					}
 				}
 			}
 			TArray<uint64> NameFingerprints;
@@ -2098,7 +2127,10 @@ namespace DreamCity::Project
 				const uint64* Grammar = GrammarFingerprints.Find(Lots[Index].Grammar);
 				if (Grammar)
 				{
-					Fingerprints[Index] = LotFingerprint(Lots[Index], *Grammar, bOffline);
+					// And what its variant and overlay grow, if it has them.
+					const uint64* Variant = GrammarFingerprints.Find(Lots[Index].VariantGrammar);
+					const uint64* Overlay = GrammarFingerprints.Find(Lots[Index].OverlayGrammar);
+					Fingerprints[Index] = LotFingerprint(Lots[Index], *Grammar, (Variant ? *Variant : 0) * 31 + (Overlay ? *Overlay : 0), bOffline);
 				}
 			});
 
@@ -2106,7 +2138,7 @@ namespace DreamCity::Project
 			Fresh.SetNum(Lots.Num());
 			TArray<uint8> Taken;
 			Taken.Init(0, Lots.Num());
-			ParallelFor(Lots.Num(), [&City, &Lots, &Out, &Options, Grown, &Fingerprints, &Fresh, &Taken](const int32 Index)
+			ParallelFor(Lots.Num(), [&City, &Lots, &Out, &Options, &GrammarOf, Grown, &Fingerprints, &Fresh, &Taken](const int32 Index)
 			{
 				const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Lots[Index].Grammar);
 				if (!Grammar)
@@ -2122,7 +2154,7 @@ namespace DreamCity::Project
 					return;
 				}
 				const FDreamCityKit* Kit = City.Kits.Find(Grammar->Kit);
-				Out.Buildings[Index] = Grammar::Expand(Lots[Index], *Grammar, Kit ? *Kit : NoKit, Options);
+				Out.Buildings[Index] = Grammar::ExpandLot(Lots[Index], *Grammar, Kit ? *Kit : NoKit, GrammarOf, Options);
 				Fresh[Index].Fingerprint = Fingerprint;
 				Fresh[Index].Building = Out.Buildings[Index];
 			});

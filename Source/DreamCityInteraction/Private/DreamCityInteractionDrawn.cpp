@@ -10,6 +10,7 @@
 #include "DreamCityDrawnCells.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityLotCollision.h"
+#include "DreamCityRegionState.h"
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
@@ -61,6 +62,13 @@ void UDreamCityInteractionSubsystem::CellDrawn(const FDreamCityDrawnCell& Cell)
 	// What of it stands other than as it was baked, so again.
 	ApplyToCell(Drawn);
 	OnCellDrawn.Broadcast(Cell, Drawn.Bounds);
+	// A city whose regions shut stop up what faces an open one: looked at the first time a cell of it is drawn.
+	if (Cell.City && GetWorld() && DreamCity::Regions::StateOf(*GetWorld()) && !OpeningCities.Contains(TObjectKey<UDreamCityData>(Cell.City)))
+	{
+		OpeningCities.Add(TObjectKey<UDreamCityData>(Cell.City));
+		StopUpOpenings();
+		DreamCity::Interaction::OnBlockedOpeningsChanged().Broadcast(*GetWorld());
+	}
 }
 
 void UDreamCityInteractionSubsystem::HearHits(UPrimitiveComponent& Component) const

@@ -3,10 +3,12 @@
 #include "DreamCityFarComponent.h"
 
 #include "Async/Async.h"
+#include "Components/DynamicMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityCellActor.h"
 #include "DreamCityData.h"
+#include "DreamCityDrawing.h"
 #include "DreamCityDrawnCells.h"
 #include "DreamCityFarFacades.h"
 #include "DreamCityLog.h"
@@ -49,6 +51,9 @@ namespace DreamCityFarComponentPrivate
 	TAutoConsoleVariable<int32> CVarQuality(TEXT("DreamCity.Far.Quality"), DreamCity::Far::Auto,
 		TEXT("How much of a city's far view is drawn (Far.md, Its settings): 0 none; 1 light (its boxes in bands, lit by the share of their windows; its ground; its street and aviation lights); 2 full; 3 graded (as full: its grades far away are not made yet); -1 as the project says (Dream City Far View), else as sg.ViewDistanceQuality (0 and 1 light, 2 full, 3 graded). No higher than its city's actor allows."),
 		ECVF_Scalability);
+	TAutoConsoleVariable<int32> CVarLandmarks(TEXT("DreamCity.Far.Landmarks"), 1,
+		TEXT("Whether a city's far view draws its landmarks and raised lines as they are (Far.md, Landmarks and raised lines): 1, by their own pieces and surfaces; 0, its landmarks as boxes and its raised lines not at all, as a city's far view is built -- switched to 0 after, both hidden, to see what they cost."),
+		ECVF_Default);
 	TAutoConsoleVariable<float> CVarAviationShield(TEXT("DreamCity.Far.AviationShield"), -1.0f,
 		TEXT("How near a tall building leaves its aviation lights dark to a taller one lit, m (Far.md, Its lights): 0 lights every one; under 0 as the project says (Dream City Far View). Taken as a city's far view is built."),
 		ECVF_Default);
@@ -276,6 +281,22 @@ namespace DreamCityFarComponentPrivate
 		Group->SetWorldTransform(FTransform::Identity);
 		return Group;
 	}
+
+	/** A component of what the far view draws as it is, under Owner's root, before it is registered: in world space, nothing
+	 *  colliding with it nor casting a shadow, never picked. */
+	void PlaceResident(UPrimitiveComponent& Component, AActor& Owner)
+	{
+		Component.SetupAttachment(Owner.GetRootComponent());
+		Component.SetUsingAbsoluteLocation(true);
+		Component.SetUsingAbsoluteRotation(true);
+		Component.SetUsingAbsoluteScale(true);
+		Component.SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Component.SetCanEverAffectNavigation(false);
+		Component.SetCastShadow(false);
+#if WITH_EDITORONLY_DATA
+		Component.bSelectable = false;
+#endif
+	}
 }
 
 UDreamCityFarComponent::UDreamCityFarComponent()
@@ -478,6 +499,13 @@ bool UDreamCityFarComponent::IsCellHidden(const FIntPoint& Cell) const
 	return bHiding && At.X >= 0 && At.Y >= 0 && At.X < GridSize.X && At.Y < GridSize.Y && Hidden[At.Y * GridSize.X + At.X] != 0;
 }
 
+EDreamCityRound UDreamCityFarComponent::RoundNow() const
+{
+	const UWorld* World = GetWorld();
+	const UDreamCityShownSubsystem* Shown = World ? World->GetSubsystem<UDreamCityShownSubsystem>() : nullptr;
+	return Shown ? Shown->GetRound() : EDreamCityRound::R1;
+}
+
 int32 UDreamCityFarComponent::WantedQuality() const
 {
 	return DreamCity::Far::QualityOf(DreamCityFarComponentPrivate::CVarQuality.GetValueOnGameThread(), GetDefault<UDreamCityFarSettings>()->DefaultQuality,
@@ -502,6 +530,16 @@ void UDreamCityFarComponent::ApplyQuality(const int32 Quality)
 	Show(Ground, bAny && CVarGround.GetValueOnGameThread() != 0);
 	Show(Lights, bAny && CVarLights.GetValueOnGameThread() != 0);
 	Show(Traffic, Far::TrafficAt(Quality) && CVarTraffic.GetValueOnGameThread() != 0);
+	// What it draws as it is, with its buildings; hidden, not built again, where it is switched off after it is built.
+	const bool bResident = bBuildings && CVarLandmarks.GetValueOnGameThread() != 0;
+	if (bResidentShown != bResident)
+	{
+		bResidentShown = bResident;
+		for (const FIntPoint& Cell : ResidentCells)
+		{
+			ShowResident(Cell);
+		}
+	}
 	if (Quality == Applied)
 	{
 		return;
@@ -561,8 +599,8 @@ void UDreamCityFarComponent::CountCosts()
 	namespace Far = DreamCity::Far;
 	const auto Count = [](const UInstancedStaticMeshComponent* Group) { return Group ? Group->GetInstanceCount() : 0; };
 	Far::FFarLayerCost& Buildings = Costs[static_cast<int32>(Far::EFarLayer::Buildings)];
-	Buildings.Instances = Count(Boxes) + Count(Roofs);
-	Buildings.Bytes = GroupBytes(Boxes) + GroupBytes(Roofs) + BytesOf(Storeys) + BytesOf(Cards) + BytesOf(DrawnCells);
+	Buildings.Instances = Count(Boxes) + Count(Roofs) + LandmarkPieces + RaisedCells;
+	Buildings.Bytes = GroupBytes(Boxes) + GroupBytes(Roofs) + BytesOf(Storeys) + BytesOf(Cards) + BytesOf(DrawnCells) + ResidentBytes;
 	Far::FFarLayerCost& Earth = Costs[static_cast<int32>(Far::EFarLayer::Ground)];
 	Earth.Instances = Count(Ground);
 	Earth.Bytes = GroupBytes(Ground) + BytesOf(GroundHeights) + BytesOf(GroundKinds);
@@ -634,6 +672,7 @@ void UDreamCityFarComponent::Start()
 	}
 	BuiltFor = City;
 	BuiltRevision = City->Revision;
+	BuiltRound = RoundNow();
 	BuildBegan = FPlatformTime::Seconds();
 	// Grown at run time, its cells the size its grower grows them; else baked, the size the cell bake made them.
 	const UDreamCityRuntimeComponent* Grows = CityActor->FindComponentByClass<UDreamCityRuntimeComponent>();
@@ -652,15 +691,32 @@ void UDreamCityFarComponent::Start()
 	// The cells drawn before it began to listen -- those round the players as the map loaded, or before it was built again --
 	// heard of now, as they would have been told.
 	DreamCity::Drawn::ForEachDrawnNow([this](const FDreamCityDrawnCell& Cell) { HearDrawn(Cell); });
+	// What it draws as it is, worked out off the game thread; its landmarks known now, that they have no boxes.
+	if (CVarLandmarks.GetValueOnGameThread() != 0)
+	{
+		Landmarks = DreamCity::Far::LandmarkLotsOf(*City);
+		const double Size = CellSize;
+		const EDreamCityRound Round = BuiltRound;
+		PendingResident = Async(EAsyncExecution::ThreadPool, [City, Size, Round]() { return DreamCity::Far::ResidentOf(*City, Size, DreamCity::Far::LandmarkHeight, Round); });
+	}
 	if (!City->FarMasses.IsEmpty())
 	{
+		// Those standing in the round alone, where any stand in some rounds alone.
+		const bool bByRound = DreamCity::Far::AnyByRound(City->FarMasses);
 		if (City->FarMassCellSize > 0.0 && City->FarMassCellSize == CellSize && LotCells.IsEmpty())
 		{
-			Build(*City, City->FarMasses, CellSize);
+			if (bByRound)
+			{
+				Build(*City, DreamCity::Far::MassesIn(City->FarMasses, BuiltRound), CellSize);
+			}
+			else
+			{
+				Build(*City, City->FarMasses, CellSize);
+			}
 			return;
 		}
 		// Kept, but never baked into cells of its size: their cells as a bake of that size would make them.
-		TArray<FDreamCityFarMass> Celled = City->FarMasses;
+		TArray<FDreamCityFarMass> Celled = bByRound ? DreamCity::Far::MassesIn(City->FarMasses, BuiltRound) : City->FarMasses;
 		DreamCity::Far::SetCells(Celled, CellSize);
 		DreamCity::Far::SetLotCells(Celled, LotCells);
 		Build(*City, Celled, CellSize);
@@ -701,6 +757,12 @@ void UDreamCityFarComponent::Build(const UDreamCityData& City, const TConstArray
 		return;
 	}
 	Masses = TArray<FDreamCityFarMass>(InMasses.GetData(), InMasses.Num());
+	// Its landmarks drawn by their own pieces, not as boxes.
+	if (!Landmarks.IsEmpty())
+	{
+		const TSet<FDreamCityId> Drawn(Landmarks);
+		Masses.RemoveAll([&Drawn](const FDreamCityFarMass& Mass) { return Drawn.Contains(Mass.Lot); });
+	}
 	CellSize = InCellSize;
 	++Builds;
 	// The cells with ground: those a square of it that is any lies in.
@@ -981,6 +1043,124 @@ void UDreamCityFarComponent::BuildGround(const UDreamCityData& City, const TSet<
 	Ground->MarkRenderStateDirty();
 }
 
+void UDreamCityFarComponent::BuildResident(const UDreamCityData& City, DreamCity::Far::FResident&& Made)
+{
+	using namespace DreamCityFarComponentPrivate;
+	AActor* Owner = GetOwner();
+	if (!Owner || !Owner->GetRootComponent() || Made.IsEmpty())
+	{
+		return;
+	}
+	const double Began = FPlatformTime::Seconds();
+	const auto Add = [this](UPrimitiveComponent* Component, const FIntPoint& Cell)
+	{
+		ResidentIn.Add(Cell, Resident.Add(Component));
+		ResidentCells.AddUnique(Cell);
+	};
+	// Its landmarks' pieces, a group's in a cell, drawn as their cells draw them.
+	TMap<FString, UStaticMesh*> Meshes;
+	for (const DreamCity::Far::FResidentPieces& Pieces : Made.Pieces)
+	{
+		if (!City.Instances.IsValidIndex(Pieces.Group))
+		{
+			continue;
+		}
+		const FDreamCityInstanceGroup& Group = City.Instances[Pieces.Group];
+		UStaticMesh* const* Known = Meshes.Find(Group.Mesh);
+		UStaticMesh* Mesh = Known ? *Known : Meshes.Add(Group.Mesh,
+			LoadObject<UStaticMesh>(nullptr, *DreamCity::MeshObjectPath(Group.Mesh), nullptr, LOAD_NoWarn | LOAD_Quiet));
+		if (!Mesh || Group.bDecal)
+		{
+			continue;
+		}
+		UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(Owner, NAME_None, RF_Transient);
+		Component->SetStaticMesh(Mesh);
+		if (Group.Mesh.IsEmpty())
+		{
+			// A piece with no mesh is a box, as the city draws it.
+			Component->SetMaterial(0, DreamCityDrawing::MaterialFor(this, DreamCityDrawing::BoxKind, FString()));
+		}
+		DreamCity::ApplyMaterials(*Component, Group.Materials);
+		PlaceResident(*Component, *Owner);
+		Component->RegisterComponent();
+		Component->SetWorldTransform(FTransform::Identity);
+		TArray<FTransform> Transforms;
+		TArray<FVector3f> PieceTints;
+		TArray<FVector2f> PieceGrimes;
+		TArray<FVector3f> PieceLights;
+		for (const int32 Index : Pieces.Indices)
+		{
+			Transforms.Add(Group.Transforms[Index]);
+			if (!Group.Tints.IsEmpty())
+			{
+				PieceTints.Add(Group.Tints.IsValidIndex(Index) ? Group.Tints[Index] : FVector3f::OneVector);
+			}
+			if (!Group.Grimes.IsEmpty())
+			{
+				PieceGrimes.Add(Group.Grimes.IsValidIndex(Index) ? Group.Grimes[Index] : FVector2f::ZeroVector);
+			}
+			if (!Group.Lights.IsEmpty())
+			{
+				PieceLights.Add(Group.Lights.IsValidIndex(Index) ? Group.Lights[Index] : FVector3f::ZeroVector);
+			}
+		}
+		Component->AddInstances(Transforms, /*bShouldReturnIndices*/ false, /*bWorldSpace*/ true);
+		DreamCity::ApplyCustomData(*Component, 0, PieceTints, PieceGrimes, PieceLights);
+		LandmarkPieces += Transforms.Num();
+		ResidentBytes += GroupBytes(Component);
+		Add(Component, Pieces.Cell);
+	}
+	// Its raised lines' surfaces, a mesh a cell.
+	TMap<FString, UMaterialInterface*> Materials;
+	for (DreamCity::Far::FResidentSurfaces& Each : Made.Raised)
+	{
+		TArray<UMaterialInterface*> Sections;
+		for (const FDreamCitySurfaceMesh& Surface : Each.Surfaces)
+		{
+			const FString Path = DreamCity::SurfaceMaterialPath(Surface);
+			const FString Key = FString::Printf(TEXT("%d:%s"), static_cast<int32>(Surface.Kind), *Path);
+			UMaterialInterface* const* Known = Materials.Find(Key);
+			Sections.Add(Known ? *Known : Materials.Add(Key, DreamCityDrawing::MaterialFor(this, static_cast<uint8>(Surface.Kind), Path)));
+			RaisedTriangles += Surface.Indices.Num() / 3;
+			ResidentBytes += Surface.Positions.Num() * static_cast<int64>(sizeof(FVector3f) + sizeof(FVector2f) + sizeof(FVector3f) * 2) + Surface.Indices.Num() * static_cast<int64>(sizeof(int32));
+		}
+		UDynamicMeshComponent* Component = NewObject<UDynamicMeshComponent>(Owner, NAME_None, RF_Transient);
+		PlaceResident(*Component, *Owner);
+		DreamCityDrawing::SetMesh(*Component, DreamCityDrawing::MeshOf(Each.Surfaces));
+		Component->ConfigureMaterialSet(Sections);
+		Component->SetTwoSided(true);
+		Component->RegisterComponent();
+		++RaisedCells;
+		Add(Component, Each.Cell);
+	}
+	for (const FIntPoint& Cell : ResidentCells)
+	{
+		ShowResident(Cell);
+	}
+	CountCosts();
+	UE_LOG(LogDreamCity, Display, TEXT("DreamCity far view of %s drew its landmarks and raised lines as they are in %.1f ms: %d lots, %d pieces in %d groups, %d triangles in %d cells; %.1f MB"),
+		*City.GetName(), (FPlatformTime::Seconds() - Began) * 1000.0, Landmarks.Num(), LandmarkPieces, Resident.Num() - RaisedCells, RaisedTriangles, RaisedCells,
+		ResidentBytes / (1024.0 * 1024.0));
+}
+
+bool UDreamCityFarComponent::IsResidentShown(const FIntPoint& Cell) const
+{
+	return bResidentShown && !IsCellHidden(Cell);
+}
+
+void UDreamCityFarComponent::ShowResident(const FIntPoint& Cell)
+{
+	const bool bShow = IsResidentShown(Cell);
+	for (auto It = ResidentIn.CreateConstKeyIterator(Cell); It; ++It)
+	{
+		UPrimitiveComponent* Component = Resident.IsValidIndex(It.Value()) ? Resident[It.Value()].Get() : nullptr;
+		if (Component && Component->IsVisible() != bShow)
+		{
+			Component->SetVisibility(bShow);
+		}
+	}
+}
+
 void UDreamCityFarComponent::Clear(const bool bKeepDrawn)
 {
 	DreamCity::Drawn::OnDrawn().Remove(DrawnHandle);
@@ -995,6 +1175,23 @@ void UDreamCityFarComponent::Clear(const bool bKeepDrawn)
 			*Group = nullptr;
 		}
 	}
+	for (const TObjectPtr<UPrimitiveComponent>& Each : Resident)
+	{
+		if (Each)
+		{
+			Each->DestroyComponent();
+		}
+	}
+	Resident.Reset();
+	ResidentCells.Reset();
+	ResidentIn.Reset();
+	Landmarks.Reset();
+	LandmarkPieces = 0;
+	RaisedCells = 0;
+	RaisedTriangles = 0;
+	ResidentBytes = 0;
+	bResidentShown = true;
+	PendingResident = TFuture<DreamCity::Far::FResident>();
 	Pending = TFuture<TArray<FDreamCityFarMass>>();
 	Masses.Reset();
 	DrawnCells = nullptr;
@@ -1084,6 +1281,7 @@ void UDreamCityFarComponent::SetHidden(const FIntPoint& Cell, const bool bInHidd
 		INC_DWORD_STAT(STAT_DreamCityFarTexels);
 		Texel = Value;
 		DreamCityFarComponentPrivate::Upload(*DrawnCells, At, Value);
+		ShowResident(Cell);
 	}
 }
 
@@ -1122,7 +1320,9 @@ void UDreamCityFarComponent::TickComponent(const float DeltaTime, const ELevelTi
 	// made again.
 	const UDreamCityRuntimeComponent* Grows = CityActor ? CityActor->FindComponentByClass<UDreamCityRuntimeComponent>() : nullptr;
 	const bool bRecut = BuiltFor.IsValid() && (Grows != Grower.Get() || (Grows && Grows->CellSize != CellSize));
-	if ((bWanted && (City != BuiltFor.Get() || (City && City->Revision != BuiltRevision) || bRecut)) || (!bDrawn && BuiltFor.IsValid()))
+	// The game's round changed: what stands in it alone drawn, the cells drawn as they are.
+	const bool bRound = BuiltFor.IsValid() && RoundNow() != BuiltRound;
+	if ((bWanted && (City != BuiltFor.Get() || (City && City->Revision != BuiltRevision) || bRecut || bRound)) || (!bDrawn && BuiltFor.IsValid()))
 	{
 		// Its city baked again at the same cells' size: the cells drawn as they are, whoever told of them first.
 		Rebuild(bWanted && City && City == BuiltFor.Get() && !bRecut);
@@ -1134,9 +1334,23 @@ void UDreamCityFarComponent::TickComponent(const float DeltaTime, const ELevelTi
 		if (const UDreamCityData* For = BuiltFor.Get())
 		{
 			BuildBegan = FPlatformTime::Seconds();
-			TArray<FDreamCityFarMass> Celled = Worked;
+			TArray<FDreamCityFarMass> Celled = DreamCity::Far::MassesIn(Worked, BuiltRound);
 			DreamCity::Far::SetLotCells(Celled, LotCells);
 			Build(*For, Celled, CellSize);
+		}
+	}
+	if (PendingResident.IsValid() && PendingResident.IsReady())
+	{
+		DreamCity::Far::FResident Made = PendingResident.Consume();
+		PendingResident = TFuture<DreamCity::Far::FResident>();
+		// Drawn once its boxes are: its cells hidden as theirs are.
+		if (const UDreamCityData* For = BuiltFor.Get(); For && !Pending.IsValid())
+		{
+			BuildResident(*For, MoveTemp(Made));
+		}
+		else if (For)
+		{
+			PendingResident = MakeFulfilledPromise<DreamCity::Far::FResident>(MoveTemp(Made)).GetFuture();
 		}
 	}
 	if (!Warming.IsEmpty() && DrawnCells)

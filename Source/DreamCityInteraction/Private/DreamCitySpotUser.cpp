@@ -20,7 +20,7 @@ FDreamCitySpotUser FDreamCitySpotUser::OfPlayer(const int32 Index)
 FDreamCitySpotUser FDreamCitySpotUser::OfCast(const FName Name)
 {
 	FDreamCitySpotUser User;
-	User.Kind = EDreamCitySpotUserKind::Cast;
+	User.Kind = EDreamCitySpotUserKind::CastMember;
 	User.Name = Name;
 	return User;
 }
@@ -48,7 +48,7 @@ bool FDreamCitySpotUser::IsKept() const
 	switch (Kind)
 	{
 	case EDreamCitySpotUserKind::Player:
-	case EDreamCitySpotUserKind::Cast:
+	case EDreamCitySpotUserKind::CastMember:
 		return true;
 	case EDreamCitySpotUserKind::Npc:
 		return !Name.IsNone();
@@ -67,7 +67,7 @@ bool FDreamCitySpotUser::operator==(const FDreamCitySpotUser& Other) const
 	{
 	case EDreamCitySpotUserKind::Player:
 		return Number == Other.Number;
-	case EDreamCitySpotUserKind::Cast:
+	case EDreamCitySpotUserKind::CastMember:
 		return Name == Other.Name;
 	case EDreamCitySpotUserKind::Npc:
 		// Known by its id where the game gives one -- what a save keeps -- else by its actor.
@@ -85,7 +85,7 @@ FString FDreamCitySpotUser::ToString() const
 	{
 	case EDreamCitySpotUserKind::Player:
 		return FString::Printf(TEXT("player %d"), Number);
-	case EDreamCitySpotUserKind::Cast:
+	case EDreamCitySpotUserKind::CastMember:
 		return FString::Printf(TEXT("cast %s"), *Name.ToString());
 	case EDreamCitySpotUserKind::Npc:
 		return !Name.IsNone() ? FString::Printf(TEXT("npc %s"), *Name.ToString()) : FString::Printf(TEXT("npc %s"), *GetNameSafe(Object.Get()));
@@ -104,7 +104,7 @@ uint32 GetTypeHash(const FDreamCitySpotUser& User)
 	{
 	case EDreamCitySpotUserKind::Player:
 		return HashCombineFast(Kind, ::GetTypeHash(User.Number));
-	case EDreamCitySpotUserKind::Cast:
+	case EDreamCitySpotUserKind::CastMember:
 		return HashCombineFast(Kind, GetTypeHash(User.Name));
 	case EDreamCitySpotUserKind::Npc:
 		return HashCombineFast(Kind, !User.Name.IsNone() ? GetTypeHash(User.Name) : GetTypeHash(User.Object));

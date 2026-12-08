@@ -9,6 +9,7 @@
 #include "DreamCityActor.h"
 #include "DreamCityInteractionEvents.h"
 #include "DreamCityNight.h"
+#include "DreamCityRegionState.h"
 #include "DreamCitySpotComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -58,6 +59,14 @@ bool UDreamCityInteractionSubsystem::DoesSupportWorldType(const EWorldType::Type
 
 void UDreamCityInteractionSubsystem::Deinitialize()
 {
+	// Blocks being set over frames let go of with the world: what is left of them is never set, nor told.
+	BlockJob.Reset();
+	BlockReportOut = nullptr;
+	BlockPutOut = nullptr;
+	TellingHeld = 0;
+	bBlockersOwed = false;
+	HeldAreas.Reset();
+	DreamCity::Regions::OnChanged().Remove(RegionsHearing);
 	Occupancy.Reset();
 	Cities.Reset();
 	for (const TPair<int32, TWeakObjectPtr<UDreamCitySpotComponent>>& Each : Components)
@@ -107,13 +116,19 @@ void UDreamCityInteractionSubsystem::Tick(const float DeltaTime)
 	TendCarried();
 	TendPromoted(DeltaTime);
 	TendDoors(DeltaTime);
+	// Blocks being set over frames: a share more, but not in the frame they were begun.
+	if (BlockJob && BlockJob->StartedFrame != GFrameCounter)
+	{
+		TendBlocks(/*bAll*/ false);
+	}
 	// What is set out by day alone or night alone, its points off and on as the night falls and lifts: of each city whose points
 	// were last put so by the other. By source, whoever is told one is put out free to bring in another city as they look again.
 	const bool bNight = IsNightNow();
 	TArray<int32> Sources;
+	const EDreamCityRound Round = RoundNow();
 	for (const TPair<int32, FCitySource>& Each : Cities)
 	{
-		if (!Each.Value.TimedItems.IsEmpty() && Each.Value.bTimedNight != bNight)
+		if (!Each.Value.TimedItems.IsEmpty() && (Each.Value.bTimedNight != bNight || Each.Value.TimedRound != Round))
 		{
 			Sources.Add(Each.Key);
 		}
@@ -240,6 +255,13 @@ bool UDreamCityInteractionSubsystem::IsNightNow() const
 	return Shown && Shown->IsNight();
 }
 
+EDreamCityRound UDreamCityInteractionSubsystem::RoundNow() const
+{
+	const UWorld* World = GetWorld();
+	const UDreamCityShownSubsystem* Shown = World ? World->GetSubsystem<UDreamCityShownSubsystem>() : nullptr;
+	return Shown ? Shown->GetRound() : EDreamCityRound::R1;
+}
+
 void UDreamCityInteractionSubsystem::TendTimed(const int32 Source, FCitySource& City)
 {
 	const UDreamCityData* Data = City.City.Get();
@@ -256,7 +278,8 @@ void UDreamCityInteractionSubsystem::TendTimed(const int32 Source, FCitySource& 
 		bool bAny = false;
 		for (int32 Template = 0; Template < Used.Templates.Num(); ++Template)
 		{
-			if (Used.Templates[Template].Shown != EDreamCityShown::Always && !Used.Templates[Template].Interaction.Points.IsEmpty())
+			if ((Used.Templates[Template].Shown != EDreamCityShown::Always || DreamCity::Rounds::Normal(Used.Templates[Template].Rounds) != DreamCity::Rounds::Every)
+				&& !Used.Templates[Template].Interaction.Points.IsEmpty())
 			{
 				Timed[Template] = true;
 				bAny = true;
@@ -276,11 +299,13 @@ void UDreamCityInteractionSubsystem::TendTimed(const int32 Source, FCitySource& 
 	}
 	const bool bNight = IsNightNow();
 	City.bTimedNight = bNight;
+	const EDreamCityRound Round = RoundNow();
+	City.TimedRound = Round;
 	TArray<int32> Off;
 	TArray<int32> On;
 	for (const int32 Item : City.TimedItems)
 	{
-		(DreamCity::Interaction::IsShown(Used.Templates[Used.Items.Templates[Item]].Shown, bNight) ? On : Off).Add(Item);
+		(DreamCity::Interaction::IsShown(Used.Templates[Used.Items.Templates[Item]].Shown, Used.Templates[Used.Items.Templates[Item]].Rounds, bNight, Round) ? On : Off).Add(Item);
 	}
 	TArray<FDreamCitySpotLost> Lost;
 	Occupancy.SetOff(Source, On, DreamCity::Interaction::PieceOff::Unshown, false, Lost);
@@ -571,7 +596,7 @@ bool UDreamCityInteractionSubsystem::CanTake(const FDreamCitySpotRef& Ref, const
 
 EDreamCitySpotClock UDreamCityInteractionSubsystem::ClockOf(const FDreamCitySpotUser& User)
 {
-	return User.Kind == EDreamCitySpotUserKind::Person || User.Kind == EDreamCitySpotUserKind::Cast ? EDreamCitySpotClock::City : EDreamCitySpotClock::World;
+	return User.Kind == EDreamCitySpotUserKind::Person || User.Kind == EDreamCitySpotUserKind::CastMember ? EDreamCitySpotClock::City : EDreamCitySpotClock::World;
 }
 
 double UDreamCityInteractionSubsystem::NowFor(const FDreamCitySpotUser& User) const

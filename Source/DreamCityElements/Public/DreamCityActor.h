@@ -10,6 +10,7 @@
 #include "UObject/ObjectKey.h"
 #include "DreamCityActor.generated.h"
 
+class UDreamCityBlockadeComponent;
 class UDreamCityData;
 class UDreamCityFarComponent;
 class UDreamCityLeavesComponent;
@@ -118,6 +119,10 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
 	TObjectPtr<UDreamCityFarComponent> Far;
 
+	/** Keeps the player out of the city's blockades closed in a game, a box at each (DreamCityBlockadeCollision.h). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
+	TObjectPtr<UDreamCityBlockadeComponent> Blockades;
+
 	/** Draws the city from its asset; turned off when the city is baked into cells. */
 	UPROPERTY(EditAnywhere, Category = "Dream City")
 	bool bPreview = true;
@@ -145,6 +150,12 @@ public:
 	 *  the city is a game's still. */
 	UPROPERTY(EditAnywhere, Category = "Dream City")
 	bool bOffline = false;
+
+	/** Compiles the city even where its anchors moved farther than their Tolerance from where the bake before put them, or
+	 *  are bound to no lot: they are baked where they stand now, said as warnings. Off, such a compile stops, the city left
+	 *  as it was (DreamCity::Project::AnchorsStopTheBake). For the one compile that should move them; off again after. */
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	bool bAcceptAnchorMoves = false;
 
 	/** How wide the squares are that the preview is drawn in: compiled again, the city draws again only the squares
 	 *  whose contents changed. Smaller squares redraw less round a change, larger ones make fewer meshes. */

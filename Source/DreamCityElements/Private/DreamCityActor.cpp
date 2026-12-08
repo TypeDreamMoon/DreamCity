@@ -5,6 +5,7 @@
 #include "Async/ParallelFor.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "DreamCityBlockadeCollision.h"
 #include "DreamCityData.h"
 #include "DreamCityDrawing.h"
 #include "DreamCityDrawnCells.h"
@@ -29,6 +30,8 @@ ADreamCityActor::ADreamCityActor()
 	Leaves = CreateDefaultSubobject<UDreamCityLeavesComponent>(TEXT("Leaves"));
 	Leaves->SetupAttachment(RootComponent);
 	Far = CreateDefaultSubobject<UDreamCityFarComponent>(TEXT("Far"));
+	Blockades = CreateDefaultSubobject<UDreamCityBlockadeComponent>(TEXT("Blockades"));
+	Blockades->SetupAttachment(RootComponent);
 #if WITH_EDITORONLY_DATA
 	// The city as a whole, not a place in it: always loaded in a partitioned world.
 	bIsSpatiallyLoaded = false;
@@ -248,6 +251,7 @@ namespace DreamCityActorPrivate
 		{
 			Key += DreamCity::ShownKey(Group.Shown);
 		}
+		Key += DreamCity::Rounds::Key(Group.Rounds);
 		if (Group.Collision != EDreamCityCollision::Unsaid)
 		{
 			Key += TEXT("|collision");
@@ -324,6 +328,10 @@ void ADreamCityActor::TellDrawn() const
 			{
 				Told.Groups.Add({ Pieces.Value.Component.Get(), &Pieces.Value.Pieces, Pieces.Value.bMoves });
 			}
+		}
+		if (Square.Value.Surfaces)
+		{
+			Told.Ground.Add(Square.Value.Surfaces.Get());
 		}
 		DreamCity::Drawn::TellDrawn(Told);
 	}
@@ -477,7 +485,9 @@ int32 ADreamCityActor::SettleCollision(const int32 Budget)
 		Unsettled.RemoveAt(0, EAllowShrinking::No);
 		if (IsValid(Piece) && Piece->IsRegistered())
 		{
-			Piece->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			// A piece hidden for its time or its round collides once it is shown again.
+			UDreamCityShownSubsystem* Switch = GetWorld() ? GetWorld()->GetSubsystem<UDreamCityShownSubsystem>() : nullptr;
+			Switch ? Switch->SetCollision(*Piece, ECollisionEnabled::QueryAndPhysics) : Piece->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 			Given += Piece->GetInstanceCount();
 		}
 	}
@@ -735,7 +745,7 @@ void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCit
 			DreamCity::Drawn::ApplyMoving(*Piece);
 		}
 		Piece->RegisterComponent();
-		DreamCity::ApplyShown(*Piece, Group.Shown);
+		DreamCity::ApplyShown(*Piece, Group.Shown, Group.Rounds);
 		if (!Group.bDecal)
 		{
 			Unsettled.Add(Piece);

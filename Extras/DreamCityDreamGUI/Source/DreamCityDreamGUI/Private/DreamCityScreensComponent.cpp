@@ -5,6 +5,7 @@
 #include "Core/DreamUserWidget.h"
 #include "Core/DreamWorldWidgetComponent.h"
 #include "DreamCityActor.h"
+#include "DreamCityBoards.h"
 #include "DreamCityData.h"
 #include "DreamCityScreens.h"
 #include "Engine/World.h"
@@ -34,8 +35,18 @@ void UDreamCityScreensComponent::Refresh(const FVector& View, const FVector& Fac
 	TArray<TSubclassOf<UDreamUserWidget>> Pages;
 	TArray<FVector> Faces;
 	TArray<FVector> Outs;
-	if (Data && (!Widgets.IsEmpty() || !BrandWidgets.IsEmpty()))
+	if (Data && (!Widgets.IsEmpty() || !BrandWidgets.IsEmpty() || !BoardWidgets.IsEmpty()))
 	{
+		// The boards' screens, each its board's page; a screen that could carry a board but carries none is an ad screen.
+		TMap<int32, TSubclassOf<UDreamUserWidget>> BoardPages;
+		for (const TPair<FName, TSubclassOf<UDreamUserWidget>>& Board : BoardWidgets)
+		{
+			const int32 Index = Board.Value ? DreamCity::Boards::FindScreen(*Data, Board.Key) : INDEX_NONE;
+			if (Index != INDEX_NONE)
+			{
+				BoardPages.Add(Index, Board.Value);
+			}
+		}
 		for (int32 Index = 0; Index < Data->Points.Num(); ++Index)
 		{
 			const FDreamCityPoint& Point = Data->Points[Index];
@@ -43,7 +54,9 @@ void UDreamCityScreensComponent::Refresh(const FVector& View, const FVector& Fac
 			{
 				continue;
 			}
-			if (const TSubclassOf<UDreamUserWidget> Page = DreamCity::Screens::PageFor(Point, Data->Expansion, Widgets, BrandWidgets))
+			const TSubclassOf<UDreamUserWidget>* BoardPage = BoardPages.Find(Index);
+			if (const TSubclassOf<UDreamUserWidget> Page = BoardPage ? *BoardPage
+				: DreamCity::Screens::PageFor(Point, Data->Expansion, Widgets, BrandWidgets))
 			{
 				Screens.Add(Index);
 				Pages.Add(Page);

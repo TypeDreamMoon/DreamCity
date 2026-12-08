@@ -225,6 +225,14 @@ namespace DreamCity::Vehicles
 	UStaticMesh* MakeFar(const USkeletalMesh& Mesh, const FShape& Shape, const FOptions& Options, TArray<FDreamCityDiagnostic>& Diagnostics);
 
 	/**
+	 * Each slot of Mesh, built, whose texel density came out zero in a channel its first LOD has -- its texture coordinates
+	 * meeting at a point, as a trim's, a pane's or a lamp's of one colour may -- given the mean of its other slots' there, or
+	 * the mesh's size where none has any, and kept so (bOverrideDensities): streamed as the rest of it, not at no size. How
+	 * many slots were given one.
+	 */
+	int32 FillZeroDensities(UStaticMesh& Mesh);
+
+	/**
 	 * MI_Veh_<Name>_Paint on Mesh's Paint slot: an instance of the traffic's paint master, its BodyColour the colour the
 	 * vehicle's own material has as its FBX brought it -- the slot's, unless the tool gave it, else the one beside the mesh named
 	 * Paint, its DiffuseColor or else its BaseColor -- the master's grey where it has none (DCV1059); Options' LiveryTexture

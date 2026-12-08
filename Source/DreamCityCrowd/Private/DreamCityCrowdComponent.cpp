@@ -11,6 +11,7 @@
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityActor.h"
+#include "DreamCityAmbience.h"
 #include "DreamCityData.h"
 #include "DreamCityLife.h"
 #include "DreamCityRooms.h"
@@ -22,6 +23,8 @@
 #include "DreamCityNavigation.h"
 #include "DreamCityNavigationRuntime.h"
 #include "DreamCityReachSubsystem.h"
+#include "DreamCityRegionState.h"
+#include "DreamCityZonesSubsystem.h"
 #include "DreamCityPerson.h"
 #include "DreamCityPersonBehaviour.h"
 #include "DreamCityPopulation.h"
@@ -117,8 +120,9 @@ namespace DreamCityCrowdComponentPrivate
 	/** What someone under an umbrella has added to their pose, the instance's third custom data float (FDreamCityPersonType::Mesh). */
 	constexpr uint8 UmbrellaPoseCode = 8;
 
-	/** The custom data floats of each instance: how far they have walked, how fast, and how they are (FDreamCityPersonType::Mesh). */
-	constexpr int32 CustomFloats = 3;
+	/** The custom data floats of each instance: how far they have walked, how fast, and how they are (FDreamCityPersonType::Mesh);
+	 *  how white and how faded they are, and whether they drop frames (Life.md, Profiles). */
+	constexpr int32 CustomFloats = 6;
 
 	/** The scalar of a far mesh's material that says how many poses it has frames for: as a baked walk's master names it
 	 *  (DreamCity::Crowd::WalkParameters::Poses). */
@@ -382,6 +386,71 @@ void UDreamCityCrowdComponent::SetPolicy(TSharedPtr<IDreamCityCrowdPolicy> InPol
 	}
 }
 
+void UDreamCityCrowdComponent::SetClosedWalkEdges(const UObject* Source, TArray<FDreamCityShutEdge> Edges)
+{
+	if (Edges.IsEmpty())
+	{
+		if (ShutBySource.Remove(Source) == 0)
+		{
+			return;
+		}
+	}
+	else
+	{
+		ShutBySource.Add(Source, MoveTemp(Edges));
+	}
+	ApplyShut();
+	OnClosedWalkEdgesChanged.Broadcast();
+}
+
+void UDreamCityCrowdComponent::ShutBlockades()
+{
+	UDreamCityZonesSubsystem* Zones = UDreamCityZonesSubsystem::Get(this);
+	const UDreamCityData* Prepared = PreparedCity.Get();
+	if (!Zones || !Sim || !Prepared)
+	{
+		return;
+	}
+	// Each closed blockade of its city, the walk edges across its line shut where they cross it: unless the project lets the
+	// city's people go through what stops the player.
+	TArray<FDreamCityShutEdge> Edges;
+	if (GetDefault<UDreamCityRegionSettings>()->bBlockadesStopCrowd)
+	{
+		const FDreamCityWalkGraph& Walks = Sim->GetWalks();
+		Zones->ForEachClosedBlockade(*Prepared, [&Edges, &Walks](const FDreamCityBlockade& Blockade)
+		{
+			Edges.Append(Walks.EdgesAcross(Blockade.Location, FVector(Blockade.Across, 0.0), Blockade.Width, Blockade.MinZ, Blockade.MaxZ));
+		});
+	}
+	SetClosedWalkEdges(Zones, MoveTemp(Edges));
+}
+
+void UDreamCityCrowdComponent::ApplyShut()
+{
+	TArray<FDreamCityShutEdge> All;
+	int32 Most = 0;
+	for (const TPair<TObjectKey<UObject>, TArray<FDreamCityShutEdge>>& Each : ShutBySource)
+	{
+		All.Append(Each.Value);
+		for (const FDreamCityShutEdge& Edge : Each.Value)
+		{
+			Most = FMath::Max(Most, Edge.Edge + 1);
+		}
+	}
+	ShutNow.Init(false, Most);
+	for (const FDreamCityShutEdge& Edge : All)
+	{
+		if (Edge.Edge >= 0)
+		{
+			ShutNow[Edge.Edge] = true;
+		}
+	}
+	if (Sim)
+	{
+		Sim->SetShut(All);
+	}
+}
+
 void UDreamCityCrowdComponent::SetTraffic(UDreamCityTrafficComponent* InTraffic)
 {
 	GivenTraffic = InTraffic;
@@ -404,6 +473,8 @@ void UDreamCityCrowdComponent::Discard()
 	KindTypes.Reset();
 	Types.Reset();
 	ThinkSteps = 0;
+	// The players told to move through them no longer.
+	TendPassingThrough({});
 	for (AActor* Made : MadeActors)
 	{
 		if (IsValid(Made))
@@ -627,10 +698,15 @@ bool UDreamCityCrowdComponent::Prepare()
 		Brains.Begin(*this, EDreamCityAgentKind::Person, Data, Agents, CrowdSeed);
 	}
 	InstallPolicy();
+	if (!ShutBySource.IsEmpty())
+	{
+		ApplyShut();
+	}
 	Clock = FDreamCityFixedStep();
 	Clock.Step = 1.0 / FMath::Clamp(StepRate, 5.0f, 120.0f);
 	PreparedCity = Data;
 	PreparedRevision = Data->Revision;
+	ShutBlockades();
 	// What moved, going on from where it was; else made again round the players.
 	TMap<FName, FCastState> Moved;
 	if (Restoring.IsSet() && !Restoring->Moving.IsEmpty())
@@ -677,6 +753,7 @@ FDreamCityCrowdSettings UDreamCityCrowdComponent::MakeSettings(const UDreamCityD
 	Settings.ViewDistance = ViewDistance;
 	Settings.SpawnsPerStep = SpawnsPerStep;
 	Settings.StuckTime = StuckTime;
+	Settings.SeenPastBlockade = SeenPastBlockade;
 	return Settings;
 }
 
@@ -697,8 +774,9 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 	}
 	const UWorld* World = GetWorld();
 	const TArray<FDreamCityViewer> Viewers = GivenViewers ? *GivenViewers : Agents ? Agents->GetViewers() : World ? DreamCity::Agents::ViewersOf(*World) : TArray<FDreamCityViewer>();
-	// As many as the hour and the place say, from the first of them on.
+	// As many as the hour and the place say, from the first of them on; as the game directs them (Life.md, Profiles).
 	TendDensity();
+	TendDirection();
 	if (!bPopulated && !Viewers.IsEmpty())
 	{
 		Sim->Populate(Viewers);
@@ -740,10 +818,13 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 	}
 	Added.RemoveAll([](const FAdded& Mover) { return !Mover.Actor.IsValid(); });
 
+	// Out of the world's active areas, its people walk once in a few steps (Agents.md, Active areas).
+	Sim->SetActiveAreas(Agents ? Agents->GetActiveAreas() : TArray<FDreamCityActiveArea>());
 	// On the city's clock: as it runs faster or slower than the world, or stands.
 	const double CityDelta = Agents ? Agents->CityDelta(DeltaTime) : DeltaTime;
 	for (int32 Steps = Clock.Advance(CityDelta); Steps > 0; --Steps)
 	{
+		TendPlayersMet();
 		{
 			DREAMCITY_SCOPE(STAT_DreamCityCrowdSteps);
 			Sim->Step(Clock.Step, Viewers, Vehicles);
@@ -752,6 +833,8 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 		TendBlocks();
 		Think(Viewers);
 		TendReactions();
+		TendFades();
+		TendGlitches(Viewers);
 		TendRain();
 		TendTrips();
 		TendStaff();
@@ -897,6 +980,7 @@ TArray<FDreamCityObstacle> UDreamCityCrowdComponent::GatherObstacles() const
 	{
 		return Obstacles;
 	}
+	const FDreamCityWalkGraph& Walks = Sim->GetWalks();
 	// People off the walkways -- knocked down, running, walking back -- in a lane: the traffic stops for them.
 	for (const FNear& Person : Near)
 	{
@@ -906,6 +990,17 @@ TArray<FDreamCityObstacle> UDreamCityCrowdComponent::GatherObstacles() const
 			continue;
 		}
 		const FVector Where = Person.State == ENearState::Reacting ? AsCrowd->GetCrowdFeet().GetLocation() : Person.At;
+		// Back on a walkway beside the road -- a corner a turn sweeps close by, say -- not in a lane, however near one: stopped
+		// for there, by one that sees them stand there as long as it stands, neither would ever go.
+		if (const FDreamCityWalkPoint On = Walks.FindNearest(Where, InALane); On.IsValid())
+		{
+			const FDreamCityWalkEdge& Edge = Walks.GetEdges()[On.Edge];
+			const bool bBeside = Edge.Kind != EDreamCityWalkwayKind::Crossing && Edge.Kind != EDreamCityWalkwayKind::Jaywalk;
+			if (bBeside && FVector::Dist2D(On.Location, Where) <= Edge.Width * 0.5)
+			{
+				continue;
+			}
+		}
 		const FDreamCityTrackPoint Found = Lanes->FindNearest(Where, InALane, /*bLanesOnly*/ false);
 		if (Found.IsValid())
 		{
@@ -1001,10 +1096,11 @@ void UDreamCityCrowdComponent::UpdateTiers(const TConstArrayView<FDreamCityViewe
 		// On the walkways where the crowd has them; off them where their own steps took them, or where they fell.
 		const FVector Where = !Person.bExternal || !AsCrowd ? Sim->TransformOf(Slot, 1.0).GetLocation()
 			: Actor.State == ENearState::Reacting ? AsCrowd->GetCrowdFeet().GetLocation() : Actor.At;
-		Distances[Slot] = DreamCity::Agents::NearestViewer(Where, Viewers);
 		Tiers[Slot] = Actor.Actor.IsValid() ? 1 : 0;
 		// Off the walkways, it stays an actor until it is back on them.
 		Forced[Slot] = Actor.Actor.IsValid() && Actor.State != ENearState::Walking ? 1 : 0;
+		// Out of the active areas (Agents.md, Active areas), none an actor but one off the walkways.
+		Distances[Slot] = Person.Every > 1 && !Forced[Slot] ? TNumericLimits<double>::Max() : DreamCity::Agents::NearestViewer(Where, Viewers);
 	});
 	const TArray<FDreamCityTierRule> Rules = { { ActorRadius, ActorRadius * 1.15, MaxActors } };
 	DreamCity::Agents::AssignTiers(Distances, Rules, Forced, Tiers);
@@ -1051,7 +1147,16 @@ void UDreamCityCrowdComponent::TendNear(const TConstArrayView<FDreamCityViewer> 
 	DREAMCITY_SCOPE(STAT_DreamCityCrowdNear);
 	using namespace DreamCityCrowdComponentPrivate;
 	const double DeltaTime = Clock.Step;
-	const TArray<FDreamCityMover> Movers = GatherMovers();
+	TArray<FDreamCityMover> Movers = GatherMovers();
+	// The players on foot, stepped round in the sim, not run into nor dodged here (Life.md, Profiles); driving, as ever.
+	if (ProfileNow.PlayerContact == EDreamCityPlayerContact::StepAround)
+	{
+		Movers.RemoveAll([](const FDreamCityMover& Mover)
+		{
+			const ACharacter* OnFoot = Cast<ACharacter>(Mover.Actor.Get());
+			return OnFoot && OnFoot->IsPlayerControlled();
+		});
+	}
 	const TDreamCityAgentPool<FDreamCityPerson>& Crowd = Sim->GetPeople();
 	const FDreamCityWalkGraph& Walks = Sim->GetWalks();
 	TArray<int32> Gone;
@@ -1316,6 +1421,16 @@ void UDreamCityCrowdComponent::PlaceNear(const double Alpha)
 		{
 			continue;
 		}
+		// Fading, dropping frames -- drawn as they stood, not moved -- and in step with everyone (Life.md, Profiles).
+		const FVector2f Faded = FadeOf(Entry.Number);
+		AsCrowd->SetCrowdFade(Faded.X, Faded.Y);
+		const bool bGlitch = Glitching.Contains(Entry.Number);
+		AsCrowd->SetCrowdGlitch(bGlitch);
+		if (bGlitch)
+		{
+			continue;
+		}
+		AsCrowd->SetCrowdGait(GaitDistance());
 		if (Entry.State == ENearState::Walking)
 		{
 			PlaceWalking(Slot, *AsCrowd, Alpha);
@@ -1466,6 +1581,17 @@ void UDreamCityCrowdComponent::Draw(const double Alpha)
 				Instance.Instance = Spare[Person.Kind].Pop(EAllowShrinking::No);
 			}
 		}
+		// Dropping frames: drawn as they stood as it began, and said to (Life.md, Profiles).
+		float* Data = PlacedData[Instance.Kind].GetData() + Instance.Instance * CustomFloats;
+		if (Glitching.Contains(Person.Number) && Placed[Instance.Kind][Instance.Instance].GetLocation().Z > Hidden.GetLocation().Z * 0.5)
+		{
+			Data[5] = 1.0f;
+			return;
+		}
+		const FVector2f Faded = FadeOf(Person.Number);
+		Data[3] = Faded.X;
+		Data[4] = Faded.Y;
+		Data[5] = 0.0f;
 		// At a point, sitting, leaning or lying: at it, as its material's frame for that has the body, else made to look so.
 		// Reacting to a stimulus and at no point: as they react -- running, cowering, a phone up (Life.md, Reactions).
 		const uint8 AtPose = FDreamCityCrowdSim::PoseOf(Person);
@@ -1475,8 +1601,9 @@ void UDreamCityCrowdComponent::Draw(const double Alpha)
 		Placed[Instance.Kind][Instance.Instance] = Pose > MeshPoses[Instance.Kind] ? PlaceholderPose(Instance.Kind, Pose, At, Person) : MeshPlacements[Instance.Kind] * At;
 		// In the rain, their umbrella held up with them, and their pose said to be under it (Life.md, Rain).
 		const bool bUmbrella = CarriesUmbrella(Person, Pose);
-		float* Data = PlacedData[Instance.Kind].GetData() + Instance.Instance * CustomFloats;
-		Data[0] = float(FMath::Fmod(Person.Walked, WalkedWraps));
+		// How far they walked, for the walk their material plays; with the gait synced, by the crowd's one walk clock.
+		const double Gait = GaitDistance();
+		Data[0] = float(FMath::Fmod(Gait >= 0.0 ? Gait : Person.Walked, WalkedWraps));
 		Data[1] = bMoving ? float(Sim->WalkingSpeedOf(Person)) : 0.0f;
 		Data[2] = float(Pose + (bUmbrella ? UmbrellaPoseCode : 0));
 		if (!bUmbrella)
@@ -1636,12 +1763,22 @@ void UDreamCityCrowdComponent::OnRegister()
 		// And tread on the ground round the player (DreamCity::Trails), by the same name.
 		DreamCity::CrowdTrails::Add(*this, StirName);
 	}
+	// The blockades kept to as the regions open and shut.
+	RegionsHearing = DreamCity::Regions::OnChanged().AddWeakLambda(this, [this](const UWorld& Changed)
+	{
+		if (&Changed == GetWorld())
+		{
+			ShutBlockades();
+		}
+	});
 }
 
 void UDreamCityCrowdComponent::OnUnregister()
 {
 	DreamCity::Leaves::RemoveStirSource(GetWorld(), StirName);
 	DreamCity::CrowdTrails::Remove(GetWorld(), StirName);
+	DreamCity::Regions::OnChanged().Remove(RegionsHearing);
+	RegionsHearing.Reset();
 	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
 	{
 		Agents->RemoveAgents(this);
@@ -1987,7 +2124,9 @@ void UDreamCityCrowdComponent::Think(const TConstArrayView<FDreamCityViewer> Vie
 		Brain->Agent.Tier = Agent.Tier;
 		Brain->Agent.Standing = Agent.Standing;
 		Brain->Actor = ActorOf(Slot, Person);
-		if (FDreamCityBrains::IsTurnOf(*Brain, ThinkSteps, FarEvery))
+		// Out of the active areas, as many times less often again as they walk.
+		const int32 Every = Person.Every > 1 ? (FarEvery >= MAX_int32 / Person.Every ? MAX_int32 : FarEvery * Person.Every) : FarEvery;
+		if (FDreamCityBrains::IsTurnOf(*Brain, ThinkSteps, Every))
 		{
 			Brains.Think(*Brain, Now);
 		}
@@ -2476,7 +2615,7 @@ bool UDreamCityCrowdComponent::AreShopsOpen(const FName Category) const
 {
 	const UDreamCityData* Data = SourceCity();
 	const FDreamCityOpenHours* Hours = Data ? DreamCity::Life::HoursOf(DreamCity::Life::LifeOf(*Data), Category) : nullptr;
-	return Hours && DreamCity::Life::IsOpenAt(DreamCity::Life::HoursCode(Hours->Spans), HourNow());
+	return Hours && (DreamCity::Ambience::ShopsAlwaysOpen(GetWorld()) || DreamCity::Life::IsOpenAt(DreamCity::Life::HoursCode(Hours->Spans), HourNow()));
 }
 
 bool UDreamCityCrowdComponent::IsOnShift(const int32 Number, const FDreamCityShopId& Shop, const double Hour) const
@@ -2576,7 +2715,7 @@ void UDreamCityCrowdComponent::TendStaff()
 			continue;
 		}
 		const FDreamCityPlace& At = PlaceAt(Place);
-		if (At.WalkEdge == INDEX_NONE)
+		if (At.WalkEdge == INDEX_NONE || NoneComesOn(At.WalkEdge))
 		{
 			continue;
 		}
@@ -2640,7 +2779,7 @@ void UDreamCityCrowdComponent::TendFetches(const TConstArrayView<FDreamCityViewe
 		const FDreamCityPoint* Way = Data->Points.FindByPredicate([&Door](const FDreamCityPoint& Each) { return Each.Id == Door.Source; });
 		FFetch Fetch;
 		if (!Way || !FDreamCityPlaces::FindWalk(Walks, Way->Location, 1000.0, Fetch.DoorEdge, Fetch.DoorDistance)
-			|| !FDreamCityPlaces::FindWalk(Walks, Call.Key, 1500.0, Fetch.VanEdge, Fetch.VanDistance))
+			|| !FDreamCityPlaces::FindWalk(Walks, Call.Key, 1500.0, Fetch.VanEdge, Fetch.VanDistance) || NoneComesOn(Fetch.DoorEdge))
 		{
 			continue;
 		}
@@ -4543,6 +4682,7 @@ void UDreamCityCrowdComponent::PostEditChangeProperty(FPropertyChangedEvent& Eve
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, SpawnRadius), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, MinSpawnDistance),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, DespawnRadius), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, ViewDistance),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, SpawnsPerStep), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, StuckTime),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, SeenPastBlockade),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, WalkSpeed), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, SpeedSpread),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, Acceleration), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, Deceleration),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, LookAhead), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, Gap),

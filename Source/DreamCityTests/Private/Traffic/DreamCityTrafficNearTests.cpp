@@ -2,7 +2,8 @@
 
 // The traffic near the players, in a world whose physics scene steps: within reach vehicles are actors, nearer still bodies,
 // each within its budget, drawn no more as instances; actors stand where the traffic says and bodies drive their way; a body
-// knocked off its way is let go of, the traffic stopping behind it, and takes up its lane again once it stands in it; a
+// knocked off its way is let go of, the traffic stopping behind it, and takes up its lane again once it stands in it; one
+// driven up against what the traffic does not know of, or held to a crawl, is let go of before it turns on it, and stands there; a
 // vehicle a player takes leaves the traffic for good until given back, told so each time; and ticked by its world, as in a
 // game, the traffic makes its vehicles bodies and puts them away only outside the physics step.
 
@@ -15,7 +16,9 @@
 #include "DreamCityTrafficComponent.h"
 #include "DreamCityVehicle.h"
 #include "DreamCityVehicleSim.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Fixtures/DreamCityAgentFixture.h"
@@ -283,6 +286,127 @@ bool FDreamCityTrafficNearStepTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("its vehicles are made bodies and put away: told %d times, %d to be bodies, %d put away"), Told, Bodies, Away), Bodies > 0 && Away > 0);
 	// A Chaos vehicle's physics made again as the physics thread drives it is the engine's vehicle code reading what is gone.
 	TestEqual(FString::Printf(TEXT("none of them while the physics step may be running (the last in %s)"), *UEnum::GetValueAsString(Group)), InStep, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrafficNearStuckTest, "DreamCity.Traffic.Near.ABodyUpAgainstWhatTheTrafficDoesNotKnowOfIsLetGoAndStandsThere",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrafficNearStuckTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentGrid(*this));
+	DreamCityTests::FPhysicsWorld World;
+	UDreamCityTrafficComponent* Traffic = TrafficIn(World.Get(), *City);
+	// A body going along its way at 5 m/s or more.
+	int32 Slot = INDEX_NONE;
+	for (int32 Index = 0; Index < 60 * 30 && Slot == INDEX_NONE; ++Index)
+	{
+		Tick(World, *Traffic, 1);
+		const int32 Found = SlotOf(*Traffic, EDreamCityVehicleMode::Physics);
+		Slot = Found != INDEX_NONE && Traffic->GetSim()->GetVehicles()[Found].Speed > 500.0 ? Found : INDEX_NONE;
+	}
+	if (!TestTrue(TEXT("a vehicle near the viewer is a body, going"), Slot != INDEX_NONE))
+	{
+		return true;
+	}
+	ADreamCityVehicle* Car = Cast<ADreamCityVehicle>(Traffic->GetVehicleActor(Slot));
+	const uint32 Number = Traffic->GetSim()->GetVehicles()[Slot].Number;
+	// A wall across its lane 8 m ahead, which the traffic knows nothing of: not a blocker, not a vehicle, not someone.
+	const FVector Forward = Car->GetActorForwardVector().GetSafeNormal2D();
+	AStaticMeshActor* Wall = World.Get().SpawnActor<AStaticMeshActor>(Car->GetActorLocation() + Forward * 800.0 + FVector(0.0, 0.0, 100.0), Forward.Rotation());
+	Wall->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+	Wall->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	Wall->SetActorScale3D(FVector(0.5, 4.0, 3.0));
+	const double Facing = Forward.Rotation().Yaw;
+	double LetGoAt = -1.0;
+	double MostTurned = 0.0;
+	bool bTakenAgain = false;
+	for (int32 Index = 0; Index < 60 * 12; ++Index)
+	{
+		// The viewer kept by it: a body as long as it is driven.
+		FDreamCityViewer Viewer;
+		Viewer.Location = Car->GetActorLocation() + FVector(0.0, 0.0, 500.0);
+		Viewer.Forward = Forward;
+		Viewer.HalfFieldOfView = FMath::DegreesToRadians(45.0);
+		Traffic->SetViewers({ Viewer });
+		Tick(World, *Traffic, 1);
+		const bool bDriven = Traffic->GetSim()->GetVehicles().IsAlive(Slot) && Traffic->GetSim()->GetVehicles()[Slot].Number == Number;
+		if (!bDriven && LetGoAt < 0.0)
+		{
+			LetGoAt = Index * Frame;
+		}
+		MostTurned = FMath::Max(MostTurned, FMath::Abs(FMath::FindDeltaAngleDegrees(Facing, Car->GetActorRotation().Yaw)));
+		if (LetGoAt >= 0.0)
+		{
+			for (int32 Each = 0; Each < Traffic->GetSim()->GetVehicles().Slots(); ++Each)
+			{
+				bTakenAgain |= Traffic->GetVehicleActor(Each) == Car;
+			}
+		}
+	}
+	TestTrue(FString::Printf(TEXT("up against the wall, driven on, it is let go of soon: at %.2f s"), LetGoAt), LetGoAt >= 0.0 && LetGoAt < 6.0);
+	TestTrue(FString::Printf(TEXT("before it turns on it: %.1f degrees at most"), MostTurned), MostTurned < 20.0);
+	TestFalse(TEXT("standing there, it is not taken up again"), bTakenAgain);
+	TestTrue(TEXT("and the body is still there, no longer driven"), IsValid(Car) && !Car->IsHidden() && Car->GetMode() == EDreamCityVehicleMode::Physics);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrafficNearCrawlTest, "DreamCity.Traffic.Near.ABodyHeldToACrawlHoweverItIsDrivenIsLetGo",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrafficNearCrawlTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentGrid(*this));
+	DreamCityTests::FPhysicsWorld World;
+	UDreamCityTrafficComponent* Traffic = TrafficIn(World.Get(), *City);
+	// A body going along its way at 5 m/s or more.
+	int32 Slot = INDEX_NONE;
+	for (int32 Index = 0; Index < 60 * 30 && Slot == INDEX_NONE; ++Index)
+	{
+		Tick(World, *Traffic, 1);
+		const int32 Found = SlotOf(*Traffic, EDreamCityVehicleMode::Physics);
+		Slot = Found != INDEX_NONE && Traffic->GetSim()->GetVehicles()[Found].Speed > 500.0 ? Found : INDEX_NONE;
+	}
+	if (!TestTrue(TEXT("a vehicle near the viewer is a body, going"), Slot != INDEX_NONE))
+	{
+		return true;
+	}
+	ADreamCityVehicle* Car = Cast<ADreamCityVehicle>(Traffic->GetVehicleActor(Slot));
+	UPrimitiveComponent* Body = Car ? Cast<UPrimitiveComponent>(Car->GetRootComponent()) : nullptr;
+	if (!TestNotNull(TEXT("its body"), Body))
+	{
+		return true;
+	}
+	const uint32 Number = Traffic->GetSim()->GetVehicles()[Slot].Number;
+	// Something the traffic knows nothing of holds it to 15 cm/s, however hard it is driven: scraping along a wall, its
+	// wheels on what they cannot climb -- a little more than standing, far less than it is told.
+	const double Crawl = 15.0;
+	const FVector Forward = Car->GetActorForwardVector().GetSafeNormal2D();
+	double LetGoAt = -1.0;
+	double Moved = 0.0;
+	int32 Steps = 0;
+	for (int32 Index = 0; Index < 60 * 12 && LetGoAt < 0.0; ++Index)
+	{
+		FDreamCityViewer Viewer;
+		Viewer.Location = Car->GetActorLocation() + FVector(0.0, 0.0, 500.0);
+		Viewer.Forward = Forward;
+		Viewer.HalfFieldOfView = FMath::DegreesToRadians(45.0);
+		Traffic->SetViewers({ Viewer });
+		const FVector Velocity = Body->GetPhysicsLinearVelocity();
+		Body->SetPhysicsLinearVelocity(Forward * Crawl + FVector(0.0, 0.0, FMath::Min(Velocity.Z, 0.0)));
+		Tick(World, *Traffic, 1);
+		const bool bDriven = Traffic->GetSim()->GetVehicles().IsAlive(Slot) && Traffic->GetSim()->GetVehicles()[Slot].Number == Number;
+		if (!bDriven)
+		{
+			LetGoAt = Index * Frame;
+			break;
+		}
+		Moved += Body->GetPhysicsLinearVelocity().Size2D();
+		++Steps;
+	}
+	const double Mean = Steps > 0 ? Moved / Steps : 0.0;
+	TestTrue(FString::Printf(TEXT("held to a crawl (%.1f cm/s on average), more than standing"), Mean), Mean > 10.0);
+	TestTrue(FString::Printf(TEXT("driven on and getting nowhere, it is let go of within seconds: at %.2f s"), LetGoAt), LetGoAt >= 0.0 && LetGoAt < 7.0);
 	return true;
 }
 }

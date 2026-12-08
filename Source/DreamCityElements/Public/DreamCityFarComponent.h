@@ -9,12 +9,14 @@
 #include "DreamCityFarLights.h"
 #include "DreamCityFarMeasure.h"
 #include "DreamCityFarQuality.h"
+#include "DreamCityFarResident.h"
 #include "DreamCityFarTraffic.h"
 #include "Engine/DeveloperSettings.h"
 #include "UObject/ObjectKey.h"
 #include "DreamCityFarComponent.generated.h"
 
 class UDreamCityData;
+class UPrimitiveComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UStaticMesh;
@@ -190,6 +192,20 @@ public:
 	/** The masses it draws now. */
 	TConstArrayView<FDreamCityFarMass> GetMasses() const { return Masses; }
 
+	/** The game's round it was built for (UDreamCityShownSubsystem::GetRound; Far.md, Rounds): the round changed, made again. */
+	EDreamCityRound GetBuiltRound() const { return BuiltRound; }
+
+	/** What it draws as it is (DreamCityFarResident.h): its landmarks' lots, which have no boxes; how many of their pieces it
+	 *  draws and in how many groups; in how many cells it draws its raised lines, and how many triangles. */
+	TConstArrayView<FDreamCityId> GetLandmarks() const { return Landmarks; }
+	int32 NumLandmarkPieces() const { return LandmarkPieces; }
+	int32 NumResidentGroups() const { return Resident.Num(); }
+	int32 NumRaisedCells() const { return RaisedCells; }
+	int32 NumRaisedTriangles() const { return RaisedTriangles; }
+
+	/** Whether what it draws as it is in a cell is shown now: its buildings shown, and the cell not hidden. */
+	bool IsResidentShown(const FIntPoint& Cell) const;
+
 	/** Of each layer it draws: its instances and the memory it holds, as it was last built (stat DreamCityFar, Far.md). */
 	DreamCity::Far::FFarLayerCost CostOf(DreamCity::Far::EFarLayer Layer) const;
 
@@ -237,6 +253,10 @@ private:
 	void BuildLights(TConstArrayView<DreamCity::Far::FFarLight> Lights);
 	/** Its traffic, a band each, faded in past the vehicles about the players. */
 	void BuildTraffic(const UDreamCityData& City, TConstArrayView<DreamCity::Far::FFarBand> Bands);
+	/** What it draws as it is: its landmarks' pieces and its raised lines' surfaces, a group each a cell, hidden as the cell is. */
+	void BuildResident(const UDreamCityData& City, DreamCity::Far::FResident&& Made);
+	/** Its groups in a cell shown or hidden as the cell and its buildings are. */
+	void ShowResident(const FIntPoint& Cell);
 	/** Where its world's traffic has its vehicles about the players, and how many: true where it says. */
 	bool ReadTraffic();
 	void Clear(bool bKeepDrawn = false);
@@ -307,6 +327,20 @@ private:
 	/** How many lights of each kind it draws. */
 	int32 LightCounts[DreamCity::Far::FarLightKinds] = {};
 
+	/** What it draws as it is, a group each a cell, and the cell each is in; its landmarks' lots; whether its buildings are
+	 *  shown, and so they; worked out off the game thread. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UPrimitiveComponent>> Resident;
+	TArray<FIntPoint> ResidentCells;
+	TMultiMap<FIntPoint, int32> ResidentIn;
+	TArray<FDreamCityId> Landmarks;
+	int32 LandmarkPieces = 0;
+	int32 RaisedCells = 0;
+	int32 RaisedTriangles = 0;
+	int64 ResidentBytes = 0;
+	bool bResidentShown = true;
+	TFuture<DreamCity::Far::FResident> PendingResident;
+
 	TWeakObjectPtr<const UDreamCityData> BuiltFor;
 	/** What grows its city at run time, on its actor: its cells are those it hides its proxies in; and the cell each lot of
 	 *  its city grows in whole there, by which its buildings and the lights on its lots are hidden. */
@@ -316,6 +350,9 @@ private:
 	FIntPoint LightCellOf(const DreamCity::Far::FFarLight& Light) const;
 	/** Its city's revision as it was built: baked again since, made again. */
 	int32 BuiltRevision = INDEX_NONE;
+	EDreamCityRound BuiltRound = EDreamCityRound::R1;
+	/** The game's round now in its world: the first where none says. */
+	EDreamCityRound RoundNow() const;
 	TFuture<TArray<FDreamCityFarMass>> Pending;
 	TArray<FDreamCityFarMass> Masses;
 	double CellSize = DreamCity::Far::BakedCellSize;

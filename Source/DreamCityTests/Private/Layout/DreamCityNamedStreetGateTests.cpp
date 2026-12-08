@@ -78,12 +78,14 @@ namespace DreamCityNamedStreetGateTests
 	// before is turned onto it: 25 of the island's lots, 257 of the medieval town's, its old town's, cut otherwise; and one of the
 	// medieval town's lots named otherwise, 50 m2 to 38 m2 (about -121, -1 m), where a turned cut changes the land the lots of a
 	// street cut after it are cut from. Outlines of the island, the medieval town and the test town, merged or not, again since a
-	// cut landing sharper than MinCorner is turned to land at it; every lot keeps its name.
+	// cut landing sharper than MinCorner is turned to land at it; every lot keeps its name. The island's and Wards' since a block
+	// sharing its roads with another is named by its corners rather than where it lies: each such block filled again by its new
+	// name, the island's 315 lots 332 now in 48 blocks, Wards' 142 149.
 	const FCase Cases[] = {
-		{ TEXT("@dreamcity/cities/Island"), { 0xb5f8e6c5dc60b93dull, 0x9b6090a78de14b38ull, 0x38ccfdcc9d40843full, 0x59b89ecbd97eecd7ull, 0xcc97bcd184fa0fbbull } },
+		{ TEXT("@dreamcity/cities/Island"), { 0x49f513cf73587f54ull, 0x3a653b740e8b6fbcull, 0x5ca4a2a37a7616bcull, 0x97fd5de60161e7a9ull, 0x38c91a2119ffbd25ull } },
 		{ TEXT("@dreamcity/cities/Medieval"), { 0xfd3b27d9ed2a88e0ull, 0x3ff74aa353912943ull, 0xc04f9eb77a678d2full, 0x96a1414292cc2e89ull, 0x57a1c89a7c2209e8ull } },
 		{ TEXT("@dreamcity/cities/Night"), { 0xbe7e62d20f27f477ull, 0x52435be093e5f495ull, 0xd61b59c96958151aull, 0x670e2d5f23d8f6feull, 0x47ccf06d1d449d3dull } },
-		{ TEXT("@dreamcity/cities/Wards"), { 0x1e575193a32d0380ull, 0x10d0396a1461ef99ull, 0x67d89c94cbd69883ull, 0x1cf0baccacc45365ull, 0x10d4ac9ae0471dd2ull } },
+		{ TEXT("@dreamcity/cities/Wards"), { 0xa5b9358f408a00afull, 0xc201eb72405f82edull, 0x3bbd3c58dc219805ull, 0xddb4d2d979dfe110ull, 0x34fb3b068ead9312ull } },
 		{ TEXT("MixedInput"), { 0x7cd65efbd82b804aull, 0x846305d1906f12fcull, 0x4f45f0df36ff4702ull, 0xeb14e4e02d4275afull, 0x4e23e9b29decd68aull } },
 		// The test town again, its inner land merged into the lots round it (Inner = Merge), as most of a city's districts do.
 		{ TEXT("MixedInput, Inner = Merge"), { 0xba42b7792bb58de1ull, 0x846305d1906f12fcull, 0x4f45f0df36ff4702ull, 0xeb14e4e02d4275afull, 0x7d27b03a2e8d0d39ull } },

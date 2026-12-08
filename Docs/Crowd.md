@@ -152,6 +152,7 @@ wearing its mesh, walked where the crowd says. Off the walkways it stays an acto
   `StaggerSpeed`, a nudge; then a stagger; from `KnockDownSpeed`, knocked down; from `ThrowSpeed`, thrown. A player on foot
   only ever staggers them. The actor reacts on its own; once up again it walks back to the nearest walkway, to the side of
   it it comes from, and takes it up. Someone down, or about, in a lane is an obstacle there: the traffic stops for them.
+  Back on a walkway beside the road -- a sidewalk, a corner a turn passes close by -- they are not, however near a lane.
 - **Out of the way.** Someone a vehicle would pass within its half width and a metre of, in `DodgeTime`, runs across its
   path, away from it, for a second, and walks back.
 - **Getting back.** Someone off the walkways -- got up again, run from a car -- goes back to the walkway nearest them by a
@@ -209,14 +210,50 @@ that suits them -- with two budgets (`DreamCity::Navigation::FilterFor`):
   (`UDreamCityNavigationSubsystem::OnMarksChanged`), or the seconds are up.
 - **A game's own characters'**: the mesh's whole, 65535 nodes (`Navigation.md`, The map), their ways as long as they go.
 
+## Ways shut
+
+A way can be shut to the crowd for a while -- a blockade between regions, a stage kept clear -- by the walk edges it shuts,
+each told by whoever shuts it (`UDreamCityCrowdComponent::SetClosedWalkEdges(Source, Edges)`): each source's in place of
+what it shut before, none given opening them, and what any source shuts is shut (`GetClosedWalkEdges`,
+`OnClosedWalkEdgesChanged`). Each edge is all of it, or shut at a point along it (`FDreamCityShutEdge::At`): a blockade's
+line. They are of the walk graph as the city is baked; a source tells its own again after a bake. Shut, an edge
+(`FDreamCityCrowdSim::SetShut`):
+
+- **is on no way found** (`FDreamCityWalkGraph::FindRoute`, its `Shut`): whoever is going somewhere finds their way again
+  round it, and, with none, goes on as they will;
+- **is walked onto by none**: at the end of a walkway each goes on along another, and back the way they came only where there
+  is no other; none crosses a road away from the crossings onto it or from it;
+- **is left by whoever is on it** away from where it is shut -- by its nearer end, where all of it is -- never past it; someone
+  over a road away from its crossings, or at a point someone uses, is left to it;
+- **is come on by none**: no one new comes on it -- on one shut at a point, only on the side of it where they may be (below).
+
+What is shut is told to the crowd as it is made again, and not written with it: whoever shuts a way tells it again.
+
+### Where people come
+
+With ways shut, people come only where the players can walk to, and as far past what is shut as is in sight of it
+(`FDreamCityCrowdSim::MayBeAt`). Each player is by the walkway nearest them within 50 m -- on one shut at a point, by its side
+of the point. A walkway and its crossings, cut off from where the players are only by what is shut, has people only within
+`SeenPastBlockade` (80 m, along the walkways, never past another way shut) of it; beyond, where none of the players could
+walk anyway, as ever. Whoever is left past that out of sight is taken away. As many come as before: those that would have
+been past go where the players can walk, more there where they were too few to go round. With nothing shut, the crowd is
+the same to the last draw.
+
+A game's areas kept clear shut theirs as the world's direction (Life.md, Profiles: `SetNoCrowdArea`, `bKeepOut`); where it has
+none come, or fades them, no one spawns -- the crowd's own set of walk edges come on by none (`FDreamCityCrowdSim::SetNoneCome`).
+
 ## Drawing
 
 Each kind is drawn with instances of its mesh, one instance a person for as long as they live; one whose person went is
 hidden and kept for the next. A person is drawn between where they were a step ago and where they are. Each instance
-has three custom data floats -- how far its person has walked, cm; how fast they walk, cm/s, 0 sitting, leaning or lying;
+has six custom data floats -- how far its person has walked, cm; how fast they walk, cm/s, 0 sitting, leaning or lying;
 and how they are: 0 walking or standing, 1 sitting, 2 leaning, 3 lying; reacting to a stimulus 4 running, 5 cowering, 6 a
 phone up (Life.md, Reactions); and 8 more under an umbrella in the rain (Life.md, Rain) -- for a material that animates the
-mesh in step with them. An umbrella is drawn apart, an instance of it held up with each who carries one. Someone sitting, leaning or lying is drawn at their point, its
+mesh in step with them; then three a game directs (Life.md, Profiles): how far whitened, 0 to 1, and how far faded from sight,
+0 to 1, as they go in a fade-out; and 1 while they drop frames, their instance held where it was. Walking in step, the first
+is the one distance everyone has walked. Near, a person's character is told the same (`IDreamCityCrowdPerson::SetCrowdGait`,
+`SetCrowdFade`, `SetCrowdGlitch`); a Dream City Person writes the fade on its meshes' custom primitive data 28 and 29 and the
+dropped frames on 30, and pauses its animation while they last. An umbrella is drawn apart, an instance of it held up with each who carries one. Someone sitting, leaning or lying is drawn at their point, its
 reference the instance's origin; a material that says it has fewer pose frames than that (its scalar `Poses`) has the mesh
 made to look so: a little lower sat, stood before what it leans on, laid flat lying.
 

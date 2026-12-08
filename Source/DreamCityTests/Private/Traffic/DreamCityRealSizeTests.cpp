@@ -4,7 +4,8 @@
 // other tests mostly drive. Making way for one with the way, on a straight road of one lane each way, 3.5 m wide: the one ahead
 // stops aside for it where there is room beside it to go by -- the lane's width and the two gutters, less both their widths,
 // 30 cm at least -- and else keeps going, slowly, and is followed; neither ever in the other. The same with their bodies near a
-// player, played here by the test as the bodies' tests play them. And the long ones: a lorry or one a bus's size goes into a
+// player, played here by the test as the bodies' tests play them: the one ahead's body pulled aside short of its kerb, off the
+// gutter, the one with the way going over the centre by as much more. And the long ones: a lorry or one a bus's size goes into a
 // junction only with room for its length past the crossing on its way out; a street sweeper or a lorry sent to a short stretch
 // between crossings comes to stand there.
 
@@ -34,6 +35,9 @@ namespace DreamCityRealSizeTests
 	constexpr double PassRoom = 30.0;
 	constexpr double Contact = 30.0;
 	constexpr double Overhang = 40.0;
+
+	/** How far short of its lane's edge a body keeps, its kerb there, cm -- as the traffic's own. */
+	constexpr double KerbClear = 10.0;
 
 	/** The lane's width, cm: a street's of a lane each way, or an avenue's of two, 7 m and 14 m wide. */
 	constexpr double LaneWidth = 350.0;
@@ -146,6 +150,10 @@ namespace DreamCityRealSizeTests
 		int32 BeganBesideTight = 0;
 		int32 OverlapSteps = 0;
 		double DeepestOverlap = 0.0;
+
+		/** How far over towards the kerb the car was drawn at most, and the one with the way over towards the centre, cm. */
+		double CarKerbMost = 0.0;
+		double ItsCentreMost = 0.0;
 
 		/** Whether its back came past the car's front, and when; when they first had PassRoom between them, when the car was
 		 *  first told to stop and when its front first came past the car's, s. */
@@ -303,6 +311,8 @@ namespace DreamCityRealSizeTests
 				++Out.OverlapSteps;
 				Out.DeepestOverlap = FMath::Max(Out.DeepestOverlap, -Room);
 			}
+			Out.CarKerbMost = FMath::Max(Out.CarKerbMost, Other->Side);
+			Out.ItsCentreMost = FMath::Max(Out.ItsCentreMost, -It->Side);
 			if (!Out.bPassed && ItsBack > Other->Place.Distance)
 			{
 				Out.bPassed = true;
@@ -361,10 +371,11 @@ namespace DreamCityRealSizeTests
 		}
 		Test.AddInfo(FString::Printf(TEXT("%s: room beside it %.1f cm; %d steps to %.3f s%s%s; told to stop %d steps, to go on slowly %d; passed %d at %.3f s; ")
 			TEXT("came beside it tight %d times, overlapping %d steps, %.1f cm at most; room first at %.3f s, the car first told to stop at %.3f s, its side %.1f off then, ")
-			TEXT("its front past the car's at %.3f s; pushing %d steps, stood %.2f s at most, made way for no more %d at %.3f s, on %.1f cm after, the car told to stop again at %.3f s, stood %.2f s at most from then"), *Name,
+			TEXT("its front past the car's at %.3f s; pushing %d steps, stood %.2f s at most, made way for no more %d at %.3f s, on %.1f cm after, the car told to stop again at %.3f s, stood %.2f s at most from then; ")
+			TEXT("the car drawn %.1f cm over towards the kerb at most, the one with the way %.1f cm towards the centre"), *Name,
 			RoomBeside(Case.Car, Case.Priority), Steps, Sim.GetTime(), Out.bLost ? TEXT(", one lost") : TEXT(""), Out.bAtEnd ? TEXT(", at the road's end") : TEXT(""), Out.StopSteps,
 			Out.SlowSteps, Out.bPassed, Out.PassedAt, Out.BeganBesideTight, Out.OverlapSteps, Out.DeepestOverlap, Out.RoomAt, Out.StopAt, Out.OffWhenStopped, Out.FrontPastAt,
-			Out.PushSteps, Out.StoodLongest, Out.bLapsed, Out.LapsedAt, Out.OnAfterLapse, Out.StopAgainAt, Out.StoodAgainLongest));
+			Out.PushSteps, Out.StoodLongest, Out.bLapsed, Out.LapsedAt, Out.OnAfterLapse, Out.StopAgainAt, Out.StoodAgainLongest, Out.CarKerbMost, Out.ItsCentreMost));
 		return Out;
 	}
 
@@ -540,36 +551,39 @@ bool FDreamCityRealSizeBodiesTest::RunTest(const FString& Parameters)
 			*Name, RoomBeside(Case.Car, Case.Priority), GoneByWithin, Out.RoomAt, Out.StopAt, Out.FrontPastAt),
 			Out.RoomAt >= 0.0 && Out.StopAt >= 0.0 && Out.FrontPastAt >= 0.0 && Out.FrontPastAt - From <= GoneByWithin);
 		TestTrue(FString::Printf(TEXT("%s: gone by"), *Name), Out.bPassed);
+		// The car's body pulled aside short of its lane's edge, its kerb there, never over the gutter; the room it leaves there
+		// the one with the way takes over the centre, no more.
+		const double KerbMost = LaneWidth * 0.5 - Case.Car.Width * 0.5 - KerbClear;
+		const double CentreMost = LaneWidth * 0.5 - Case.Priority.Width * 0.5 + Overhang + Overhang + KerbClear;
+		TestTrue(FString::Printf(TEXT("%s: the car drawn %.1f cm over towards the kerb at most, its lane's edge less %.0f cm %.1f"), *Name, Out.CarKerbMost, KerbClear, KerbMost),
+			Out.CarKerbMost <= KerbMost + 0.5);
+		TestTrue(FString::Printf(TEXT("%s: the one with the way drawn %.1f cm over towards the centre at most, %.1f at most"), *Name, Out.ItsCentreMost, CentreMost),
+			Out.ItsCentreMost <= CentreMost + 0.5);
 	}
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRealSizeBodiesTightTest, "DreamCity.Life.Traffic.RealSizes.WithJustThirtyCentimetresBesideASweepersBodyAnAmbulanceCannotGoByAndWaitsAgainAndAgain",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRealSizeBodiesTightTest, "DreamCity.Life.Traffic.RealSizes.WithJustThirtyCentimetresBesideASweepersBodyTheSweeperGoesOnAndTheAmbulanceFollows",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityRealSizeBodiesTightTest::RunTest(const FString& Parameters)
 {
-	// What it does now, not what it should: an ambulance behind a street sweeper, both with bodies, has 30 cm beside it only with
-	// both as far over as they may be. The sweeper is told to stop once its body is within 15 cm of its side, and the bodies
-	// never have 30 cm between them: it cannot go by. The ambulance waits behind it, never in it nor pushing it, until the way
-	// lapses after 10 s; once the two move on, the way is the ambulance's again, the sweeper is told to stop again and the
-	// ambulance stands again, over and over. Just 30 cm of room, with bodies, is not enough to go by: what it should do is left
-	// for when the traffic is driven by a game's own vehicles.
+	// An ambulance behind a street sweeper, both with bodies, has 30 cm beside it only with both exactly as far over as they may
+	// be: bodies never quite are, so they would never have 30 cm between them. Stopped, the sweeper would only be waited on --
+	// till the way lapsed, and again once the two moved on. So it is told to go on, slowly, and the ambulance follows it, as
+	// with no room at all: never told to stop, never in it nor pushing it, never standing behind it, to the road's end.
 	using namespace DreamCityTests;
 	const FDreamCityTraffic Straight = LayStraight(*this);
-	const FCase Case{ SweeperSize, AmbulanceSize, true, 4.0 };
+	const FCase Case{ SweeperSize, AmbulanceSize, true };
 	const FString Name = Case.Name();
 	const FRun Out = Run(*this, Straight, Case);
 	TestApart(*this, Case, Out);
-	TestFalse(FString::Printf(TEXT("%s: not at the road's end"), *Name), Out.bAtEnd);
-	TestEqual(FString::Printf(TEXT("%s: %.1f cm beside it, never come beside the car with less than 30 cm between the bodies"), *Name, RoomBeside(Case.Car, Case.Priority)),
-		Out.BeganBesideTight, 0);
+	TestEqual(FString::Printf(TEXT("%s: %.1f cm beside it, steps the car was told to stop"), *Name, RoomBeside(Case.Car, Case.Priority)), Out.StopSteps, 0);
+	TestTrue(FString::Printf(TEXT("%s: the car told to go on slowly"), *Name), Out.SlowSteps > 0);
 	TestEqual(FString::Printf(TEXT("%s: never asked to go on up against it"), *Name), Out.PushSteps, 0);
-	TestTrue(FString::Printf(TEXT("%s: the car told to stop"), *Name), Out.StopAt >= 0.0);
 	TestFalse(FString::Printf(TEXT("%s: not gone by"), *Name), Out.bPassed);
-	TestTrue(FString::Printf(TEXT("%s: standing behind it, made way for no more after %.0f s: stood %.2f s at most"), *Name, WayLasts, Out.StoodLongest), Out.bLapsed);
-	TestTrue(FString::Printf(TEXT("%s: once on again, the car told to stop again: at %.3f s, %.1f cm on"), *Name, Out.StopAgainAt, Out.OnAfterLapse), Out.StopAgainAt > Out.LapsedAt);
-	TestTrue(FString::Printf(TEXT("%s: and the ambulance standing behind it again: %.2f s at most"), *Name, Out.StoodAgainLongest), Out.StoodAgainLongest >= 1.0);
+	TestTrue(FString::Printf(TEXT("%s: following it, never standing a second behind it: stood %.2f s at most"), *Name, Out.StoodLongest), Out.StoodLongest < 1.0 && !Out.bLapsed);
+	TestTrue(FString::Printf(TEXT("%s: the two going on to the road's end"), *Name), Out.bAtEnd);
 	return true;
 }
 

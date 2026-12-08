@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "Components/PrimitiveComponent.h"
 #include "DreamCityAgents.h"
+#include "DreamCityBlockSnapshot.h"
+#include "DreamCityBlockedOpenings.h"
 #include "DreamCityDoorLocks.h"
 #include "DreamCityKit.h"
 #include "DreamCityOccupancy.h"
@@ -16,6 +18,8 @@
 #include "UObject/ObjectKey.h"
 #include "DreamCityInteractionSubsystem.generated.h"
 
+class AActor;
+class UBoxComponent;
 class UDreamCityData;
 class UDreamCitySpotComponent;
 class UInstancedStaticMeshComponent;
@@ -307,6 +311,18 @@ public:
 	bool ReskinPiece(const UDreamCityData& City, const FDreamCityId& Piece, UStaticMesh* Mesh, TConstArrayView<UMaterialInterface*> Materials, FName Owner);
 
 	/**
+	 * Withholds pieces of City from being drawn, by their instances' identities, or draws them again: each drawn as nothing
+	 * where its cell is drawn, now or later, nothing of it to hit -- as a rule says, not as the piece changed: a blockade's props
+	 * while it is open (UDreamCityBlockadePropsSubsystem). Nothing of it kept, saved or counted among the pieces changed; a new
+	 * round, a load, its blocks put back leave it withheld. A piece hidden by a state of its own stays so as that is let go of
+	 * while it is withheld; one changed otherwise -- knocked over, drawn with another mesh -- by none who holds to it
+	 * (FDreamCityPieceStates::IsHeldTo) is put back as it was baked as it is withheld.
+	 */
+	void SetPiecesWithheld(const UDreamCityData& City, TConstArrayView<FDreamCityId> Pieces, bool bWithheld);
+	bool IsPieceWithheld(const UDreamCityData& City, const FDreamCityId& Piece) const;
+	int32 NumWithheld(const UDreamCityData& City) const;
+
+	/**
 	 * A game's own flags of a piece of City -- a switch on or off, a machine sold out -- those of Mask set as Flags says, the rest
 	 * kept: kept with how the piece stands and saved with it, put back as a new round begins where nothing else of it says
 	 * otherwise. They mean nothing to the city. False for an invalid identity.
@@ -314,8 +330,25 @@ public:
 	bool SetPieceFlags(const UDreamCityData& City, const FDreamCityId& Piece, uint32 Flags, uint32 Mask = ~0u);
 	uint32 GetPieceFlags(const UDreamCityData& City, const FDreamCityId& Piece) const;
 
-	/** Puts a piece of City back as it was baked, however it was changed; false where it stood so already. */
+	/** Puts a piece of City back as it was baked, however it was changed; false where it stood so already. Kept over rounds, it
+	 *  is kept so still. */
 	bool RestorePiece(const UDreamCityData& City, const FDreamCityId& Piece);
+
+	/**
+	 * Keeps a piece of City as it is over rounds, or no longer: a story's piece -- a kiosk broken that stays broken. A new round,
+	 * a block put back as baked (ResetBlocks) and nobody having seen it for a while leave it as it is, however it is changed
+	 * since; RestorePiece and a snapshot taken back set how it stands, kept still. Saved with it. False for an invalid identity.
+	 */
+	bool SetPieceKept(const UDreamCityData& City, const FDreamCityId& Piece, bool bKept);
+	bool IsPieceKept(const UDreamCityData& City, const FDreamCityId& Piece) const;
+
+	/**
+	 * A gate a story opens and shuts (Interaction.md, A story's pieces): opened, the lock Owner set on it let go and it opened as if forced, by
+	 * Owner; shut, it shut and locked by Owner, so that nobody opens it -- the player, a game's characters, the crowd, the
+	 * navigation -- until Owner opens it. Owner's lock is let go as a new round begins, as any game's: set it each round. False,
+	 * and said (DCI1013), where Item is no door.
+	 */
+	bool SetGateOpen(const UDreamCityData& City, int32 Item, bool bOpen, FName Owner = TEXT("Story"));
 
 	/** Puts back every piece Owner hid or drew another in place of, of every city; how many. */
 	int32 RestoreOwned(FName Owner);
@@ -328,10 +361,75 @@ public:
 	void CapturePieces(const UDreamCityData& City, TArray<FDreamCityPieceStateSaved>& Out) const;
 	void RestorePieces(const UDreamCityData& City, TConstArrayView<FDreamCityPieceStateSaved> Saved);
 
+	/**
+	 * How the pieces of some of City's blocks stand, taken into memory: those that stand other than baked -- knocked over,
+	 * broken, moved, carried (as put down where they are), going (where they are now), a door open, a game's flags -- by the
+	 * block each was baked in, and each block's print. Not what an owner hid or drew another in place of, nor a door's lock.
+	 * Blocks empty, every block's and what stands on none (Interaction.md, Snapshots).
+	 */
+	FDreamCityBlockSnapshot CaptureBlocks(const UDreamCityData& City, TConstArrayView<FDreamCityId> Blocks);
+
+	/**
+	 * Takes a snapshot back, all of it in this frame, or over frames as the spread says (SetBlockSpread): each of its blocks the
+	 * city has -- by identity, else found again by its print -- as the snapshot had it, its pieces that stand otherwise and the
+	 * snapshot had not put back; every other block left as it is. A piece of the snapshot the city has no longer is found again
+	 * by its slot and where it was baked, within FollowPieceWithin, in its block; else lost. What an owner hid or drew another in
+	 * place of, and a door's lock, left as they are. Said in a line (DCI1025) as all is set, a warning where anything was lost.
+	 * Spread, the report's PutBack is how many are to be put back, the line how many were.
+	 */
+	FDreamCityBlockRestoreReport RestoreBlocks(const UDreamCityData& City, const FDreamCityBlockSnapshot& Snapshot);
+
+	/** Puts back as baked every piece of City's blocks given that stands otherwise -- every block's and what stands on none,
+	 *  Blocks empty -- but what an owner hid or drew another in place of, and a door's lock, in this frame or over frames as the
+	 *  spread says; how many, or spread, how many are to be. */
+	int32 ResetBlocks(const UDreamCityData& City, TConstArrayView<FDreamCityId> Blocks);
+
+	/** Whether blocks taken back or put back are set over frames, and how much a frame; off unless set. */
+	void SetBlockSpread(const FDreamCityBlockSpread& Spread);
+	const FDreamCityBlockSpread& GetBlockSpread() const
+	{
+		return BlockSpread;
+	}
+
+	/** Whether blocks taken back or put back over frames are being set still. */
+	bool IsSettingBlocks() const
+	{
+		return BlockJob.IsSet();
+	}
+
+	/** What is left of blocks being set over frames set now, and told. Done of itself before blocks are taken, taken back or put
+	 *  back again, a city's pieces taken or taken back for a save, or a new round begun. */
+	void FinishBlocks();
+
+	/** How the last blocks taken back or put back were set. */
+	const FDreamCityBlockSpreadStats& GetBlockSpreadStats() const
+	{
+		return BlockSpreadStats;
+	}
+
+	/** Told as blocks taken back or put back are all set -- at once, or over frames as the last is. */
+	TMulticastDelegate<void(const UDreamCityData& City)> OnBlocksSet;
+
+	/** How many of the pieces baked in Block stand other than baked now -- what an owner changed not counted. */
+	int32 NumChangedIn(const UDreamCityData& City, const FDreamCityId& Block);
+
+	/** The block a piece of City was baked in -- by where it was baked, on its road's side -- or none. */
+	FDreamCityId BlockOfPiece(const UDreamCityData& City, const FDreamCityId& Piece);
+
+	/** How far from where a piece a snapshot had was baked one of its slot is found again, cm. */
+	static constexpr double FollowPieceWithin = 100.0;
+
 	/** Told as a piece of a city stands other than it did, the box it stood in before and the box it stands in now -- either
 	 *  empty where it stood or stands nowhere: what the navigation is made again round. Not a door's: its opening and lock are
-	 *  told by OnDoorAccessChanged. */
+	 *  told by OnDoorAccessChanged. Blocks taken back or put back as baked are told once as all their pieces are set: each
+	 *  place where pieces changed as one box, Before, After empty. */
 	TMulticastDelegate<void(const UDreamCityData& City, const FBox& Before, const FBox& After)> OnAreaChanged;
+
+	/** Said once after the places of such pieces have each been told (OnAreaChanged): a listener that makes something again
+	 *  round each may gather them while IsTellingAreas and make each thing again once, here. */
+	TMulticastDelegate<void()> OnAreasTold;
+
+	bool IsTellingAreas() const { return bTellingAreas; }
 
 	/**
 	 * What of City's pieces that move stands in the way within Where now, each piece once and the box it stands in, in the
@@ -366,8 +464,13 @@ public:
 	 * slow for its Speed, Fixed or saying none, nothing; Bend, drawn with its bent mesh where it stands; Tip, Fly or Slide,
 	 * given a body and set going, its points put off, to come to rest where it falls and be drawn there. Told among the agents'
 	 * events (DreamCity.Event.Piece.Knocked, .Bent). False where it does not move.
+	 *
+	 * Mass, kg, is what hit it's: of how fast it came, the piece feels as much as a thing so much heavier or lighter gives one
+	 * of its own as the two bounce apart, all of it at most, and is set going as fast as the two would go on together. A thing
+	 * far lighter knocks over nothing heavy however fast it comes; a car sets a lamp going a little slower than it came. 0 --
+	 * or a piece of no mass -- for all of it, as of a thing far heavier.
 	 */
-	bool Knock(const UDreamCityData& City, const FDreamCityId& Piece, const FVector& Velocity, AActor* By = nullptr);
+	bool Knock(const UDreamCityData& City, const FDreamCityId& Piece, const FVector& Velocity, AActor* By = nullptr, double Mass = 0.0);
 
 	/** The same for a piece kicked or pushed by someone on foot, going at Velocity, as its react's Kick says -- its Knock where
 	 *  it says none (DreamCity.Event.Piece.Kicked). */
@@ -465,10 +568,15 @@ private:
 		TArray<int32> TimedItems;
 		bool bTimedFound = false;
 		bool bTimedNight = false;
+		/** And the round they last were in (FDreamCityInteractionTemplate::Rounds). */
+		EDreamCityRound TimedRound = EDreamCityRound::R1;
 	};
 
 	/** Whether it is night as what the world sets out by day and packs away by night says (UDreamCityShownSubsystem). */
 	bool IsNightNow() const;
+
+	/** The game's round as the world shows it (UDreamCityShownSubsystem::SetRound). */
+	EDreamCityRound RoundNow() const;
 
 	/** Puts the points of a city's pieces drawn by day or night alone off while they are not drawn, and on as they are:
 	 *  whoever held one put out, told (Spot.Lost). As a city's points come in, and as the night falls and lifts. */
@@ -514,6 +622,61 @@ private:
 
 	/** The interaction's own rule (EDreamCityDoorLayer::Default). */
 	EDreamCityDoorAccess DefaultDoorAccess(const FDreamCityDoorQuery& Query) const;
+
+	/** The region a lot of City is of (FDreamCityLot::Region); None for one of none. */
+	FName RegionOfLot(const UDreamCityData& City, const FDreamCityId& Lot) const;
+
+	/** Whether the door Query asks of is locked to its user by the region its lot is of, shut, or by a closed blockade it is a
+	 *  piece of (EDreamCityDoorLayer::Region). */
+	bool IsShutByRegion(const UDreamCityData& City, const FDreamCityDoorQuery& Query) const;
+
+	/** Whether the door Query asks of is a piece of a blockade of City closed now (FDreamCityBlockade::Pieces,
+	 *  DreamCity::Regions::IsBlockadeClosed): a station's gates, its Gate blockade closed. */
+	bool IsShutByBlockade(const UDreamCityData& City, const FDreamCityDoorQuery& Query) const;
+
+	/** Each city's blockades by the pieces of them, made as a door of it is first asked of; Blockades its blockades' number
+	 *  then. */
+	struct FPieceBlockades
+	{
+		int32 Blockades = INDEX_NONE;
+		TMap<FDreamCityId, TArray<FDreamCityId>> Of;
+	};
+	mutable TMap<TObjectKey<UDreamCityData>, FPieceBlockades> PieceBlockades;
+
+	/** Each city's lots' regions, by lot, made as a door of it is first asked of; Lots its lots' number then. */
+	struct FLotRegions
+	{
+		int32 Lots = INDEX_NONE;
+		TMap<FDreamCityId, FName> Of;
+	};
+	mutable TMap<TObjectKey<UDreamCityData>, FLotRegions> LotRegions;
+
+	/** Hearing of the world's regions opening and shutting (DreamCity::Regions::OnChanged). */
+	FDelegateHandle RegionsHearing;
+
+	/** The world's regions opened or shut: every door asked of again, the openings stopped up made again, told. */
+	void RegionsChanged();
+
+	/** The ways out of the lots of a region shut, facing a region open, that nothing of the city closes (BlockedOpenings), and
+	 *  their boxes (MakeOpeningBoxes). */
+	void StopUpOpenings();
+	void MakeOpeningBoxes();
+
+	TArray<FDreamCityBlockedOpening> BlockedOpenings;
+	TWeakObjectPtr<AActor> OpeningsHolder;
+	TArray<TWeakObjectPtr<UBoxComponent>> OpeningBoxes;
+
+	/** The cities whose openings were looked at as the regions last changed: one drawn after, looked at as it is. */
+	TSet<TObjectKey<UDreamCityData>> OpeningCities;
+
+public:
+	/** The world's openings stopped up now (DreamCity::Interaction::ForEachBlockedOpening). */
+	const TArray<FDreamCityBlockedOpening>& GetBlockedOpenings() const
+	{
+		return BlockedOpenings;
+	}
+
+private:
 
 	/** A door told changed (OnDoorAccessChanged) as its state goes from Was to Is: its lock set or let go, or it open where it
 	 *  was shut or shut where it was open. */
@@ -634,8 +797,21 @@ private:
 	{
 		TWeakObjectPtr<const UDreamCityData> City;
 		FDreamCityPieceStates States;
+		/** Withheld from being drawn (SetPiecesWithheld): each with its instance as it was drawn before, once hidden. */
+		TMap<FDreamCityId, FTransform> Withheld;
 	};
 	TMap<TObjectKey<UDreamCityData>, FCityPieces> Pieces;
+
+	/** Whether a piece of a city is withheld from being drawn. */
+	bool IsWithheld(const FCityPieces* Of, const FDreamCityId& Piece) const
+	{
+		return Of && !Of->Withheld.IsEmpty() && Of->Withheld.Contains(Piece);
+	}
+
+	/** Of Which's pieces a drawn cell draws -- those of Only, where given -- each hidden or drawn again where Which says it was
+	 *  drawn, its share of its lot's collision with it; none a state of its own hides. Hidden, what it was drawn as learnt into
+	 *  Which; told gone from the ground or come back as telling is held. */
+	void DrawWithheld(FDrawnCell& Cell, TMap<FDreamCityId, FTransform>& Which, const TSet<FDreamCityId>* Only, bool bHide);
 
 	/** A piece's state shown where it is drawn now: its original instance hidden or put back, what it was baked as and drawn
 	 *  with learnt from it once. State null, put back. */
@@ -674,6 +850,52 @@ private:
 	/** The pieces moved of every city told to the world's agents as what stands in the way (UDreamCityAgentsSubsystem::
 	 *  SetBlockers): each as the box of its mesh where it lies, and the mesh. */
 	void TellBlockers();
+
+	/**
+	 * Many pieces set at once -- blocks taken back or put back as baked: while held, where pieces stand changed and what stands
+	 * in the way are gathered rather than told; as the last hold is let go, told once -- the boxes that overlap, or come within
+	 * HeldAreaGap of each other, as one (OnAreaChanged) -- so that the navigation is made again round each place once and not
+	 * once for each piece there.
+	 */
+	void HoldTelling();
+	void LetGoTelling();
+	void TellAreaChanged(const UDreamCityData& City, const FBox& Before, const FBox& After);
+	static constexpr double HeldAreaGap = 200.0;
+	int32 TellingHeld = 0;
+	bool bBlockersOwed = false;
+	/** Whether the places held are being told (IsTellingAreas). */
+	bool bTellingAreas = false;
+	TMap<TObjectKey<UDreamCityData>, TArray<FBox>> HeldAreas;
+
+	/** Blocks being taken back or put back: each piece to set, as a snapshot had it or as baked, in order. */
+	struct FBlockStep
+	{
+		FDreamCityId Piece;
+		bool bSaved = false;
+		FDreamCityPieceStateSaved Saved;
+	};
+	struct FBlockJob
+	{
+		TWeakObjectPtr<const UDreamCityData> City;
+		TArray<FBlockStep> Steps;
+		int32 Next = 0;
+		uint64 StartedFrame = 0;
+		/** A snapshot taken back, with its report; else blocks put back as baked. */
+		bool bRestore = false;
+		FDreamCityBlockRestoreReport Report;
+		int32 Put = 0;
+		TArray<TPair<FDreamCityId, FDreamCitySpotUser>> Lost;
+	};
+	FDreamCityBlockSpread BlockSpread;
+	FDreamCityBlockSpreadStats BlockSpreadStats;
+	TOptional<FBlockJob> BlockJob;
+
+	/** Begins setting Job: all of it now with the spread off -- what it did into OutReport or OutPut -- else its first share. */
+	void StartBlockJob(FBlockJob&& Job, FDreamCityBlockRestoreReport* OutReport = nullptr, int32* OutPut = nullptr);
+	FDreamCityBlockRestoreReport* BlockReportOut = nullptr;
+	int32* BlockPutOut = nullptr;
+	/** Sets the steps of the job begun up to a frame's share, or all; told and ended as its last is set. */
+	void TendBlocks(bool bAll);
 
 	/** An item's own lights (its Links that are lights) put off at the city's night, or on again; whether it has any. */
 	bool SetLightsOff(const UDreamCityData& City, int32 Item, bool bOff);
@@ -786,6 +1008,21 @@ private:
 	int32 ItemOf(const UDreamCityData& City, const FDreamCityId& Piece);
 	const FDreamCityKitReact* ReactOf(const UDreamCityData& City, int32 Item) const;
 
+	/** SetPieceState, the piece kept over rounds kept so as bCarryKept, else as State says. */
+	void SetPieceStateAs(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCityPieceState& State, bool bCarryKept);
+
+	/** Where a piece of City was baked, as known: its state's, its item's, its body's, its instance's. False where none is. */
+	bool BakedPlaceOf(const UDreamCityData& City, const FDreamCityId& Piece, FTransform& Out);
+
+	/** The pieces of City that stand other than baked or have a body of their own -- none flung from one broken -- of the blocks
+	 *  given, by the block each was baked in; of every block and none, Blocks null. Sorted. */
+	void ChangedOfBlocks(const UDreamCityData& City, const TSet<FDreamCityId>* Blocks, TArray<FDreamCityId>& Out);
+
+	/** A piece of City put as Saved has it -- as baked, Saved null -- what its owner changed of it and a door's lock as they
+	 *  are: its body put away, what was carried taken from whoever carried it (told, into Lost), what was flung from it gone.
+	 *  Whether it was changed. */
+	bool PutAsSaved(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCityPieceStateSaved* Saved, TArray<TPair<FDreamCityId, FDreamCitySpotUser>>& Lost);
+
 	/** A piece given a body of its own where it stands, still and in the way; what drew it there hidden. Null where none can be
 	 *  had, or it is drawn nowhere now. */
 	class ADreamCityPieceActor* Promote(const UDreamCityData& City, const FDreamCityId& Piece);
@@ -831,6 +1068,20 @@ private:
 	 * where that is more, or where it is no body.
 	 */
 	static FVector ApproachOf(const AActor* Other, const UPrimitiveComponent* OtherComp, const FVector& NormalImpulse, const FVector& At);
+
+	/**
+	 * A piece hit by Other: knocked as fast as it came (ApproachOf), by its mass where it is a body. Set going as fast as one
+	 * of the city's movers -- a car of its traffic, a player -- says it goes; another thing no faster than it goes now or, where
+	 * that is slower, than knocks the piece over: the impulse a hit says has in it what the solver adds to push the two apart,
+	 * and would fling the piece far.
+	 */
+	void HitBy(const UDreamCityData& City, const FDreamCityId& Piece, AActor* Other, const UPrimitiveComponent* OtherComp, const FVector& NormalImpulse, const FVector& At);
+
+	/** Knock, felt coming at Came and set going at Going. */
+	bool KnockGoing(const UDreamCityData& City, const FDreamCityId& Piece, const FVector& Came, const FVector& Going, AActor* By, double Mass);
+
+	/** A piece's mass, kg: its react's, else its body's, else its mesh's as drawn; 0 where none says. */
+	double MassOfPiece(const UDreamCityData& City, const FDreamCityId& Piece, int32 Item);
 
 	void TellPiece(const FGameplayTag& Tag, const UDreamCityData& City, const FDreamCityId& Piece, int32 Item, AActor* By, const FVector& Velocity,
 		EDreamCityPieceReaction Reaction, const FVector& Location);

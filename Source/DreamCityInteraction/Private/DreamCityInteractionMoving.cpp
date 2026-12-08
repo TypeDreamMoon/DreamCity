@@ -15,6 +15,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Materials/MaterialInterface.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "StructUtils/InstancedStruct.h"
 
 namespace DreamCityInteractionMovingPrivate
@@ -287,15 +288,70 @@ void UDreamCityInteractionSubsystem::Demote(const FPieceKey& Key, const bool bMo
 	}
 }
 
-bool UDreamCityInteractionSubsystem::Knock(const UDreamCityData& City, const FDreamCityId& Piece, const FVector& Velocity, AActor* By)
+bool UDreamCityInteractionSubsystem::Knock(const UDreamCityData& City, const FDreamCityId& Piece, const FVector& Velocity, AActor* By, const double Mass)
+{
+	return KnockGoing(City, Piece, Velocity, Velocity, By, Mass);
+}
+
+bool UDreamCityInteractionSubsystem::KnockGoing(const UDreamCityData& City, const FDreamCityId& Piece, const FVector& Came, const FVector& Going, AActor* By,
+	const double Mass)
 {
 	const int32 Item = ItemOf(City, Piece);
 	const FDreamCityKitReact* React = ReactOf(City, Item);
-	if (!React || Velocity.Size() < React->Speed)
+	if (!React)
 	{
 		return false;
 	}
-	return SetGoing(City, Piece, React->Knock, Velocity, By, false);
+	// Of what came, what the piece feels -- two bouncing apart, at most all -- and goes at, the two going on together.
+	const double Own = Mass > 0.0 ? MassOfPiece(City, Piece, Item) : 0.0;
+	const double Felt = Own > 0.0 ? FMath::Min(1.0, 2.0 * Mass / (Mass + Own)) : 1.0;
+	const double Given = Own > 0.0 ? Mass / (Mass + Own) : 1.0;
+	if (Came.Size() * Felt < React->Speed)
+	{
+		return false;
+	}
+	return SetGoing(City, Piece, React->Knock, Going * Given, By, false);
+}
+
+double UDreamCityInteractionSubsystem::MassOfPiece(const UDreamCityData& City, const FDreamCityId& Piece, const int32 Item)
+{
+	if (const FDreamCityKitReact* React = ReactOf(City, Item); React && React->Mass > 0.0)
+	{
+		return React->Mass;
+	}
+	if (const ADreamCityPieceActor* Actor = FindPromoted(City, Piece); Actor && Actor->Body && Actor->Body->IsPhysicsStateCreated())
+	{
+		return Actor->Body->GetMass();
+	}
+	UInstancedStaticMeshComponent* Drawn = nullptr;
+	int32 Instance = INDEX_NONE;
+	const UStaticMesh* Mesh = FindDrawn(City, Piece, Drawn, Instance) ? Drawn->GetStaticMesh() : nullptr;
+	UBodySetup* Setup = Mesh ? Mesh->GetBodySetup() : nullptr;
+	return Setup ? Setup->CalculateMass(Drawn) : 0.0;
+}
+
+void UDreamCityInteractionSubsystem::HitBy(const UDreamCityData& City, const FDreamCityId& Piece, AActor* Other, const UPrimitiveComponent* OtherComp,
+	const FVector& NormalImpulse, const FVector& At)
+{
+	const FVector Now = VelocityOf(Other, OtherComp);
+	FVector Came = ApproachOf(Other, OtherComp, NormalImpulse, At);
+	FVector Going = Came;
+	TArray<FDreamCityMover> Movers;
+	if (const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this); Agents && Other)
+	{
+		Agents->GetMovers(Movers);
+	}
+	if (const FDreamCityMover* Mover = Movers.FindByPredicate([Other](const FDreamCityMover& Each) { return Other && Each.Actor.Get() == Other; }))
+	{
+		Going = Mover->Velocity;
+		Came = Mover->Velocity.SizeSquared() > Came.SizeSquared() ? Mover->Velocity : Came;
+	}
+	else if (const FDreamCityKitReact* React = ReactOf(City, ItemOf(City, Piece)))
+	{
+		Going = Came.GetClampedToMaxSize(FMath::Max(Now.Size(), React->Speed));
+	}
+	const double Mass = OtherComp && OtherComp->IsSimulatingPhysics() ? double(OtherComp->GetMass()) : 0.0;
+	KnockGoing(City, Piece, Came, Going, Other, Mass);
 }
 
 bool UDreamCityInteractionSubsystem::Kick(const UDreamCityData& City, const FDreamCityId& Piece, const FVector& Velocity, AActor* By)
@@ -596,7 +652,7 @@ void UDreamCityInteractionSubsystem::OnMovingHit(UPrimitiveComponent* HitCompone
 	// a piece still in the way came at it faster than it goes now, by as much as the frame's length had it bounce.
 	if (!IsCityPiece(OtherActor))
 	{
-		Knock(*City, Piece, ApproachOf(OtherActor, OtherComp, NormalImpulse, FVector(Hit.ImpactPoint)), OtherActor);
+		HitBy(*City, Piece, OtherActor, OtherComp, NormalImpulse, FVector(Hit.ImpactPoint));
 	}
 }
 
@@ -615,7 +671,7 @@ void UDreamCityInteractionSubsystem::PieceHit(ADreamCityPieceActor& Piece, UPrim
 				// Made ready and hit, as hit standing where it was baked: by how fast it came.
 				const FPieceKey Key = Each.Key;
 				AActor* By = Other ? Other->GetOwner() : nullptr;
-				Knock(*City, Key.Value, ApproachOf(By, Other, NormalImpulse, FVector(Hit.ImpactPoint)), By);
+				HitBy(*City, Key.Value, By, Other, NormalImpulse, FVector(Hit.ImpactPoint));
 			}
 			return;
 		}

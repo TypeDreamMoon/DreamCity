@@ -69,4 +69,13 @@ namespace DreamCity::Traffic
 	 */
 	DREAMCITYTRAFFIC_API FDreamCityDriveInputs Drive(const FTransform& Vehicle, const FVector& Velocity, TConstArrayView<FVector> Way, double TargetSpeed,
 		const FDreamCityDriverSettings& Settings, FDreamCityPID& Speed, double DeltaSeconds);
+
+	/**
+	 * The fastest a vehicle may go now, no faster than Most, cm/s, to turn the bends of Way -- points from its front on,
+	 * nearest first -- as tight as they are: braking by Braking, cm/s², to the speed each bend allows, the
+	 * fastest its wheels, WheelBase apart, still turn as far as the bend needs, with a little to spare. SteerAt is the
+	 * furthest its front wheels turn, degrees, going at a speed, cm/s; a bend tighter than they turn at all, it takes at Least.
+	 */
+	DREAMCITYTRAFFIC_API double BendSpeed(TConstArrayView<FVector> Way, double WheelBase, TFunctionRef<double(double)> SteerAt,
+		double Braking, double Least, double Most);
 }

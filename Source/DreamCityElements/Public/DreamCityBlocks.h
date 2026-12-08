@@ -44,12 +44,12 @@ struct DREAMCITYELEMENTS_API FDreamCityBlock
 	UPROPERTY()
 	TArray<FDreamCityId> Parents;
 
-	/** Several blocks share the parent edges; this one is told apart by the order of the blocks' centroids,
-	 *  quantised to a metre, and its identity may change when the geometry moves. */
+	/** Several blocks share the parent edges and the corner junctions; this one is told apart by the order of their
+	 *  centroids, quantised to a metre, and its identity may change when the geometry moves. */
 	UPROPERTY()
 	bool bPositionAnchored = false;
 
-	/** The tie-break ordinal, or INDEX_NONE. */
+	/** The tie-break ordinal among the blocks sharing its parent edges and corners, or INDEX_NONE. */
 	UPROPERTY()
 	int32 Ordinal = INDEX_NONE;
 
@@ -70,6 +70,10 @@ struct DREAMCITYELEMENTS_API FDreamCityBlock
 
 	UPROPERTY()
 	FVector2D Centroid = FVector2D::ZeroVector;
+
+	/** The region it is of, by where its middle lies (FDreamCityRegion; City.md, Regions), or None. */
+	UPROPERTY()
+	FName Region;
 };
 
 struct DREAMCITYELEMENTS_API FDreamCityBlocksResult
@@ -78,6 +82,30 @@ struct DREAMCITYELEMENTS_API FDreamCityBlocksResult
 	TArray<FDreamCityBlock> Blocks;
 	TArray<FDreamCityDiagnostic> Diagnostics;
 	TArray<FDreamCityIdentityRecord> Identities;
+};
+
+/**
+ * The corners of a network's blocks: where a block's boundary turns from one parent edge to another, each named by the parent
+ * edges of the block meeting there and how many nodes where they all meet come before it along the smallest of them -- so a road
+ * from beyond ending at a corner, which renames its junction, leaves the corner's name. What tells apart blocks sharing their
+ * parent edges (FindBlocks), and what a block's print keeps (FDreamCityBlockPrint). Holds the network by reference.
+ */
+class DREAMCITYELEMENTS_API FDreamCityBlockCorners
+{
+public:
+	explicit FDreamCityBlockCorners(const FDreamCityNetwork& InNetwork);
+
+	/** Block's corners, sorted; none for a block of no sides. */
+	TArray<FDreamCityId> Of(const FDreamCityBlock& Block) const;
+
+private:
+	const FDreamCityNetwork& Network;
+
+	/** By node: where along each parent edge meeting there it lies, the least where a closed road meets itself. */
+	TArray<TMap<FDreamCityId, double>> Along;
+
+	/** By parent edge: the nodes along it. */
+	TMap<FDreamCityId, TArray<int32>> NodesAlong;
 };
 
 namespace DreamCity

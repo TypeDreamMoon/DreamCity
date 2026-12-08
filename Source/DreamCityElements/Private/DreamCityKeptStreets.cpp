@@ -264,6 +264,7 @@ namespace DreamCity::Kept
 				Road.bClosed = true;
 				Road.Along = Street.Along;
 				Road.bDrawn = Street.bDrawn;
+				Road.bDrawnNew = Street.bDrawn && Street.bMeetsNear;
 				continue;
 			}
 			int32 Kept = 0;
@@ -271,6 +272,9 @@ namespace DreamCity::Kept
 			const double Reach = Street.bMeetsNear ? FMath::Max(Frame.Room, MetWithin) : MostReach;
 			for (FPiece& Piece : Pieces)
 			{
+				// Where a road moved past an end the road met, what lies beyond it is cut off from the rest, in the block beside: no
+				// road of that block's, not met back across itself to its edge.
+				bool bBeyond = false;
 				// Each own end that met the outline when it was kept, met to it again where it no longer does.
 				for (const bool bStart : { true, false })
 				{
@@ -310,6 +314,11 @@ namespace DreamCity::Kept
 					if (!bReached && ToEdge(Frame, End, &Met) <= Reach)
 					{
 						bReached = true;
+						if (!Street.bDrawn && FVector2D::DotProduct(Met - End, Way) < 0.0 && !(bStart ? Piece.bEndOwn : Piece.bStartOwn))
+						{
+							bBeyond = true;
+							break;
+						}
 					}
 					if (!bReached)
 					{
@@ -328,7 +337,7 @@ namespace DreamCity::Kept
 				}
 				// A piece the block cut off it too short to be a road goes; a whole road, however short, stays, as its fill laid it.
 				const bool bWhole = Pieces.Num() == 1 && Piece.bStartOwn && Piece.bEndOwn;
-				if (Piece.Points.Num() < 2 || (!bWhole && LengthOf(Piece.Points) < LeastPiece))
+				if (bBeyond || Piece.Points.Num() < 2 || (!bWhole && LengthOf(Piece.Points) < LeastPiece))
 				{
 					continue;
 				}
@@ -348,6 +357,7 @@ namespace DreamCity::Kept
 				Road.bStartHeld = Piece.bStartHeld;
 				Road.bEndHeld = Piece.bEndHeld;
 				Road.bDrawn = Street.bDrawn;
+				Road.bDrawnNew = Street.bDrawn && Street.bMeetsNear;
 				++Kept;
 			}
 		}

@@ -143,6 +143,7 @@ at most, the weakest making way; none is kept over a save -- each is over within
 | `DoorForced` (`Door.Opened`, forced) | 12 m | 0.35 | 5 s | |
 | `SeatLost` (`Spot.Lost`) | 1.5 m | 0.5 | 2 s | |
 | `Honk` (`Vehicle.Honk`), `Siren` | 12 m, 60 m, ahead within 45 degrees | 0.25, 0.15 | 1 s, 2 s | |
+| `Thunder` -- heard at the view, with DreamDynamicWorld (Environment.md) | 120 m | 0.35 as loud as it is | 3 s | |
 | `Panic` -- someone running from one | 8 m | 0.6 of what they felt | 3 s | |
 | `Gathering` -- three looking on at one | 20 m | 0.2 | 5 s, kept up | |
 
@@ -210,6 +211,72 @@ the streets' wetness and puddles its weather's to set (Environment.md, The weath
 | sitting out | as it starts, those sat or stood at a point out in it -- one under no shelter (`sheltered`) nor a shop's -- get up, and their day sends them somewhere dry; so do those on their way to one, and those looking on go. Waiting for a bus or tram, they stand under its shelter where there is room, else by it. While it rains no trip is to a point out in it: with nowhere dry to go, they go home |
 
 (`DreamCity.Life.Reactions.InTheRain...`)
+
+## Ambience
+
+What of the city's own ambience a game keeps: one `FDreamCityAmbience` a world (`DreamCityAmbience.h`, the elements'), the
+project's to start with (Project Settings, Dream City Ambience: `Default`, `GameClockHour`), the game's to set at any time
+(`UDreamCityAmbienceSubsystem::SetAmbience`, Blueprint too; `OnChanged` after the city's parts took it). Each part turned off
+is the city's own part standing: the city neither reads nor writes it, nor makes the game's sky anything. As v3 unless said.
+
+| | |
+| --- | --- |
+| `Clock` | `City`, the city's own, as before; `Game`, the game's: held at `GameClockHour` (9:17 unless said) -- from the start without a jump where the project says so, else with one where that is a quarter of an hour or more off -- and moved only by the game: `SetHourOfDay`, `ReleaseHourOfDay` to let it run (at `SetTimeScale`'s pace; the agents move on whatever the hour does), a time source. The night follows it, not the level's sun, and sets nothing back on it (`IsClockDriven`, `IsGameClock`) |
+| `bDayNight` | off, day at every hour: the collection's `Night` 0, no light of the city's own lit near the view, nothing packed away for the night (`UDreamCityShownSubsystem`), no MegaLights post-process of the city's. `Hour` is still the clock's: the routines and the far traffic go by it |
+| `bSeasons` | off, the collection's `Season` stands at `FixedSeason` (summer, 1) and `Litter` at 0: `SetSeason`, `SetLitter` and the console's `DreamCity.Season` are kept, said once, and given as it is on again |
+| `bWeather` | off, no rain for the city's people (`GetRain` 0) and dry and clear (`Wetness`, `Snow`, `Puddles` 0): `SetRain`, `SetWeather` kept the same way |
+| `bWind` | off, still air everywhere (`DreamCity::Wind::At`), whatever the world's source or the collection says; the collection's `Wind` 0, so the trees stand still: `SetWind` kept the same way |
+| `bLeaves` | off, none falling, stirred or whirled, those out put away at once (`UDreamCityLeavesComponent`), no trees nor places looked at |
+| `bTrails` | off, nothing stamped and the collection's `Trails` W 0, as the console's `DreamCity.Trails 0`: on only where both are |
+| `bShopsAlwaysOpen` | every shop open at every hour (`DreamCity::Life::IsOpen`), but one a game set shut (`SetShopState`): its doors, the light over its front, its staff and the crowd going to it as open. Its signs and fronts lit and its shutters up are its material's (Windows and signs; Shutters): a material made with the collection's `ShopsAlwaysOpen` (`WindowLitCode(true)`, `ShownCode(true)`) draws it so; where the collection has no such parameter, the shops' shutters are hidden over their material instead (`UDreamCityShopsSubsystem`) |
+
+The city brings no sky of its own: no atmosphere, sky light, sun, fog nor clouds, and with no night no post-process either
+(`DreamCity.Life.Ambience...`).
+
+With DreamDynamicWorld the same ambience is set the same way, and goes on to it as far as its interface lets: the clock taken
+holds its clock, seasons and leaves kept still keep its still (Environment.md, With DreamDynamicWorld).
+
+## Profiles
+
+How a game has the city's people behave, and where it has none of them: `UDreamCityDirectionSubsystem`, a world's
+(`DreamCityDirection.h`, the agents'), and the same from anywhere by a world context (`UDreamCityLifeLibrary`, Blueprint
+too). Nothing of it is kept over a save: a game sets it again as it loads. With none of it set, every crowd and the traffic
+are as v3, to the step (`DreamCity.Life.Profiles.TheProfileAsItIsReactsAsWithNone`).
+
+One `FDreamCityCrowdProfile` a world (`SetCrowdProfile`), but a crowd given its own (`UDreamCityCrowdComponent::SetProfile`,
+`ClearProfile`); each crowd takes a change at its next tick.
+
+| | |
+| --- | --- |
+| `bReactToStimuli` | off, no stimulus moves them: none looks, runs, gathers nor calls, and those reacting walk on at once. The stimuli stand in the world as ever (`GetStimuli`, events, a game's own listeners); what came while it was off is never taken after, on again -- only what comes after |
+| `IgnoredStimuli` | of the stimuli, those not taken whatever `bReactToStimuli`, by their tags (`DreamCityProfileTakes`) |
+| `bTrafficReacts` | off, no vehicle slows for a stimulus (Reactions): the world's profile only, the traffic being the world's |
+| `PlayerContact` | `AsV3`, as before: a player knocking into them staggers, fells or throws them, and they dodge what comes at them. `StepAround`: a player's character (an `ACharacter` a player controls) is no mover to them -- no stagger, no dodge, no `PersonHit*` nor `PersonDodged` -- but someone they see coming from as far as anyone coming at them (`LookAhead`), whom they go round to their own side of the way at their own pace; with no room to go by, a step's halt. And the player's character moves through their actors near, ignoring them (`APawn::MoveIgnoreActorAdd`): they are pawns still to everyone else -- other characters, a door looking for anyone in its way |
+| `bSyncedGait` | everyone at `SyncedPace` (135 cm/s), but orders that hurry or slow them (rain, running from something), and their legs together: far off, every instance as far into the walk (custom float 0, Crowd.md, Drawing); near, the walk played at the one distance, not by their own (`IDreamCityCrowdPerson::SetCrowdGait`; `ADreamCityPerson::GetGaitDistance`, `GetGaitPhase` for an animation blueprint of a game's) |
+| `GlitchEvery` | over 0, now and then someone seen stands still for `GlitchFrames` frames at 30 a second (3 to 6) and is then where they are: as often, about once in so many seconds, however many are seen -- one of those seen, never more than few at once. Only as drawn: far, the instance held (custom float 5); near, its animation paused and custom primitive data 30 at 1 (`SetCrowdGlitch`). Where a game has it change across the world, `GlitchEveryAt` says it of a place (seconds; none, the profile's) |
+| `JaywalkShare` | 0 or over, the share of people who cross away from the crossings, over the crowd's own; under 0, the crowd's |
+
+What any part of a game has them not take for a while, however many at once: `PushReactionsOff(Source)`, `PopReactionsOff`
+-- off, for the people and the traffic, until every source has popped it as often as it pushed it (`AreReactionsOff`). As
+with `bReactToStimuli` off, what came meanwhile is never taken after.
+
+Where none comes: `SetNoCrowdArea(Source, FDreamCityNoCrowdArea)` -- within `Radius` of `Center`, by `Id`, as many as a source
+wants; `ClearNoCrowdArea(Source, Id)`, none for every one of the source's. No one spawns on a walk edge near it -- nor staff,
+nor anyone sent for something there. With `bKeepOut` none walks in either: its walk edges are shut to the crowd (Crowd.md,
+Ways shut, the direction's own source), each where it comes nearest the middle, so those on one leave it away from the
+middle, never through it. Those sitting or stood at a point stay till they are done. With `bClearNow` those in it fade, as
+below, in half a second.
+
+Fading from sight: `FadeOut(Source, FDreamCityFadeOut)`, a source's one, set again to move it (a sweep closing in), and
+`StopFadeOut`. Those of the city's people in it -- a sphere, a box turned by `Yaw`, or beyond a circle (`OutsideCircle`) -- whiten
+for `WhitenTime` and fade for `FadeTime`, walking on, and are then gone: no event, no reaction, nothing told of it, what they
+held let go of. A game's own cast and those it keeps are never faded. None spawns in it while it stands, and with
+`bVehiclesToo` its vehicles are gone too after as long, none spawning in it either -- not drawn fading: there is no vehicle
+material for it. The crowd's materials draw it (Crowd.md, Drawing): far, custom floats 3 (whiten) and 4 (fade); near, custom
+primitive data 28 and 29 (`DreamCity::Crowd::WhitenData`, `FadeData`; `IDreamCityCrowdPerson::SetCrowdFade`). A material
+that reads none of them draws everyone whole till they are gone.
+
+(`DreamCity.Life.Profiles...`)
 
 ## As a world runs
 

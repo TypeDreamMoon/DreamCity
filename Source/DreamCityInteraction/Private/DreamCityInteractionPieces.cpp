@@ -18,6 +18,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/ScopeExit.h"
 
 namespace DreamCityInteractionPiecesPrivate
 {
@@ -55,6 +56,11 @@ const FDreamCityPieceStates* UDreamCityInteractionSubsystem::PieceStatesOf(const
 
 void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCityPieceState& State)
 {
+	SetPieceStateAs(City, Piece, State, /*bCarryKept*/ true);
+}
+
+void UDreamCityInteractionSubsystem::SetPieceStateAs(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCityPieceState& Given, const bool bCarryKept)
+{
 	check(IsInGameThread());
 	const TObjectKey<UDreamCityData> Key(&City);
 	FCityPieces& Of = Pieces.FindOrAdd(Key);
@@ -65,10 +71,15 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 	{
 		Was = *Of.States.Find(Piece);
 	}
+	// Kept over rounds, however it is changed; but as it is put back or let go of.
+	FDreamCityPieceState State = Given;
+	State.bKept |= bCarryKept && bWas && Was.bKept;
 	const FBox Before = BoxOf(City, Piece, bWas ? &Was : nullptr);
 	// A piece of a lot's merged collision there to hit as long as its original is shown: told only as that changes, whoever
 	// changes it -- one of two who hid it putting it back leaves it hidden still.
-	const bool bWasHidden = bWas && Was.HidesOriginal();
+	// Withheld, hidden all the same (SetPiecesWithheld).
+	const bool bWithheld = IsWithheld(&Of, Piece);
+	const bool bWasHidden = (bWas && Was.HidesOriginal()) || bWithheld;
 	if (State.IsAsBaked())
 	{
 		// As it was baked: its state let go of, the original shown again.
@@ -79,9 +90,9 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 		Of.States.Remove(Piece);
 		UndrawMoved({ Key, Piece });
 		ApplyToOriginal(City, Piece, nullptr, &Was);
-		SetLightsOff(City, ItemOf(City, Piece), false);
+		SetLightsOff(City, ItemOf(City, Piece), bWithheld);
 		TellOff(City, Piece, Was.Off, 0u);
-		if (bWasHidden)
+		if (bWasHidden && !bWithheld)
 		{
 			DreamCity::Drawn::SetPieceCollision(City, Piece, true);
 		}
@@ -91,7 +102,7 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 		}
 		if (const FBox After = BoxOf(City, Piece, nullptr); After != Before && !IsDoor(City, ItemOf(City, Piece)))
 		{
-			OnAreaChanged.Broadcast(City, Before, After);
+			TellAreaChanged(City, Before, After);
 		}
 		TellDoorChanged(City, Piece, Was, FDreamCityPieceState());
 		return;
@@ -128,33 +139,36 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 		TellBlockers();
 	}
 	// A lamp moved, bent or hidden shines no more; a piece of a lot's merged collision is there to hit no more either.
-	SetLightsOff(City, ItemOf(City, Piece), Kept.HidesOriginal());
+	const bool bHidden = Kept.HidesOriginal() || bWithheld;
+	SetLightsOff(City, ItemOf(City, Piece), bHidden);
 	TellOff(City, Piece, bWas ? Was.Off : 0u, Kept.Off);
-	if (Kept.HidesOriginal() != bWasHidden)
+	if (bHidden != bWasHidden)
 	{
-		DreamCity::Drawn::SetPieceCollision(City, Piece, !Kept.HidesOriginal());
+		DreamCity::Drawn::SetPieceCollision(City, Piece, !bHidden);
 	}
 	// Where it stands told only as that changes: not for a game's flags, nor a door -- its opening and lock told as its access.
 	if (const FBox After = BoxOf(City, Piece, &Kept); After != Before && !IsDoor(City, ItemOf(City, Piece)))
 	{
-		OnAreaChanged.Broadcast(City, Before, After);
+		TellAreaChanged(City, Before, After);
 	}
 	TellDoorChanged(City, Piece, bWas ? Was : FDreamCityPieceState(), Kept);
-	// Too many changed: the one changed longest ago and seen by nobody lately put back, none its owner's.
-	if (Of.States.Num() > FDreamCityPieceStates::Capacity)
+	// Too many changed that may be put back: the one changed longest ago and seen by nobody lately put back. Those held to --
+	// its owner's, kept over rounds, in someone's hands -- neither put back nor counted, so many of them leaving the others
+	// their room all the same.
+	if (Of.States.NumMayGo() > FDreamCityPieceStates::Capacity)
 	{
 		const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 		const FDreamCityId Oldest = Of.States.Oldest([Now](const FDreamCityId&, const FDreamCityPieceState& Each)
 		{
-			return Each.Restore != EDreamCityPieceRestore::Owner && Each.Where != EDreamCityPieceWhere::Held && Now - Each.SeenAt > 5.0;
+			return !FDreamCityPieceStates::IsHeldTo(Each) && Now - Each.SeenAt > 5.0;
 		});
 		if (Oldest.IsValid())
 		{
 			if (Now - SaidFull >= 10.0)
 			{
 				SaidFull = Now;
-				UE_LOG(LogDreamCityInteraction, Display, TEXT("DCI1009: %s has %d pieces changed, as many as are kept: the oldest put back as they were"), *City.City,
-					FDreamCityPieceStates::Capacity);
+				UE_LOG(LogDreamCityInteraction, Display, TEXT("DCI1009: %s has %d pieces changed that may be put back, more than the %d kept (and %d held to): the oldest put back as they were"),
+					*City.City, Of.States.NumMayGo(), FDreamCityPieceStates::Capacity, Of.States.NumHeldTo());
 			}
 			RestorePiece(City, Oldest);
 		}
@@ -190,7 +204,7 @@ void UDreamCityInteractionSubsystem::ForEachObstacle(const UDreamCityData& City,
 	{
 		const FDreamCityId& Piece = Items.Pieces[Item];
 		const FDreamCityPieceState* State = PieceStateOf(City, Piece);
-		if ((State && State->Where != EDreamCityPieceWhere::There) || !Settled(Piece))
+		if ((State && State->Where != EDreamCityPieceWhere::There) || !Settled(Piece) || IsPieceWithheld(City, Piece))
 		{
 			continue;
 		}
@@ -276,6 +290,11 @@ bool UDreamCityInteractionSubsystem::SetLightsOff(const UDreamCityData& City, co
 
 void UDreamCityInteractionSubsystem::TellBlockers()
 {
+	if (TellingHeld > 0)
+	{
+		bBlockersOwed = true;
+		return;
+	}
 	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
 	if (!Agents)
 	{
@@ -306,6 +325,114 @@ void UDreamCityInteractionSubsystem::TellBlockers()
 	Agents->SetBlockers(this, MoveTemp(Blockers));
 }
 
+void UDreamCityInteractionSubsystem::HoldTelling()
+{
+	++TellingHeld;
+}
+
+void UDreamCityInteractionSubsystem::LetGoTelling()
+{
+	if (TellingHeld == 0 || --TellingHeld > 0)
+	{
+		return;
+	}
+	TMap<TObjectKey<UDreamCityData>, TArray<FBox>> Areas = MoveTemp(HeldAreas);
+	HeldAreas.Reset();
+	if (bBlockersOwed)
+	{
+		bBlockersOwed = false;
+		TellBlockers();
+	}
+	if (Areas.IsEmpty())
+	{
+		return;
+	}
+	bTellingAreas = true;
+	ON_SCOPE_EXIT
+	{
+		bTellingAreas = false;
+		OnAreasTold.Broadcast();
+	};
+	for (TPair<TObjectKey<UDreamCityData>, TArray<FBox>>& Of : Areas)
+	{
+		const UDreamCityData* City = Of.Key.ResolveObjectPtr();
+		const TArray<FBox>& Boxes = Of.Value;
+		if (!City || Boxes.IsEmpty())
+		{
+			continue;
+		}
+		// Those within the gap of each other as one: each box by the squares it reaches into, those of a square met paired.
+		constexpr double Square = 2000.0;
+		TArray<int32> Parent;
+		Parent.SetNum(Boxes.Num());
+		for (int32 Index = 0; Index < Boxes.Num(); ++Index)
+		{
+			Parent[Index] = Index;
+		}
+		const auto Root = [&Parent](int32 Index)
+		{
+			while (Parent[Index] != Index)
+			{
+				Parent[Index] = Parent[Parent[Index]];
+				Index = Parent[Index];
+			}
+			return Index;
+		};
+		TMap<FIntVector, TArray<int32>> Squares;
+		for (int32 Index = 0; Index < Boxes.Num(); ++Index)
+		{
+			const FBox Reach = Boxes[Index].ExpandBy(HeldAreaGap * 0.5);
+			const FIntVector From(FMath::FloorToInt32(Reach.Min.X / Square), FMath::FloorToInt32(Reach.Min.Y / Square), FMath::FloorToInt32(Reach.Min.Z / Square));
+			const FIntVector To(FMath::FloorToInt32(Reach.Max.X / Square), FMath::FloorToInt32(Reach.Max.Y / Square), FMath::FloorToInt32(Reach.Max.Z / Square));
+			for (int32 Z = From.Z; Z <= To.Z; ++Z)
+			{
+				for (int32 Y = From.Y; Y <= To.Y; ++Y)
+				{
+					for (int32 X = From.X; X <= To.X; ++X)
+					{
+						TArray<int32>& In = Squares.FindOrAdd(FIntVector(X, Y, Z));
+						for (const int32 Other : In)
+						{
+							if (Root(Other) != Root(Index) && Boxes[Other].ExpandBy(HeldAreaGap * 0.5).Intersect(Reach))
+							{
+								Parent[Root(Other)] = Root(Index);
+							}
+						}
+						In.Add(Index);
+					}
+				}
+			}
+		}
+		TMap<int32, FBox> Merged;
+		for (int32 Index = 0; Index < Boxes.Num(); ++Index)
+		{
+			FBox& Into = Merged.FindOrAdd(Root(Index), FBox(ForceInit));
+			Into += Boxes[Index];
+		}
+		for (const TPair<int32, FBox>& Each : Merged)
+		{
+			OnAreaChanged.Broadcast(*City, Each.Value, FBox(ForceInit));
+		}
+	}
+}
+
+void UDreamCityInteractionSubsystem::TellAreaChanged(const UDreamCityData& City, const FBox& Before, const FBox& After)
+{
+	if (TellingHeld == 0)
+	{
+		OnAreaChanged.Broadcast(City, Before, After);
+		return;
+	}
+	TArray<FBox>& Held = HeldAreas.FindOrAdd(TObjectKey<UDreamCityData>(&City));
+	for (const FBox& Box : { Before, After })
+	{
+		if (Box.IsValid)
+		{
+			Held.Add(Box);
+		}
+	}
+}
+
 void UDreamCityInteractionSubsystem::ApplyToOriginal(const UDreamCityData& City, const FDreamCityId& Piece, FDreamCityPieceState* State, const FDreamCityPieceState* Was)
 {
 	using namespace DreamCityInteractionPiecesPrivate;
@@ -319,6 +446,23 @@ void UDreamCityInteractionSubsystem::ApplyToOriginal(const UDreamCityData& City,
 	{
 		// Put back where it was baked: as the hidden instance was before it was hidden.
 		const FDreamCityPieceState* Known = State && State->bBakedKnown ? State : Was && Was->bBakedKnown ? Was : nullptr;
+		// Withheld still: left drawn as nothing, where it was baked learnt for it to be drawn again.
+		FCityPieces* Of = Pieces.Find(TObjectKey<UDreamCityData>(&City));
+		if (FTransform* Withheld = Of && !Of->Withheld.IsEmpty() ? Of->Withheld.Find(Piece) : nullptr)
+		{
+			FTransform Drawn;
+			Component->GetInstanceTransform(Instance, Drawn, /*bWorldSpace*/ true);
+			const FTransform At = Known ? Known->Baked : Drawn;
+			if (Withheld->GetScale3D().IsNearlyZero() && !At.GetScale3D().IsNearlyZero())
+			{
+				*Withheld = At;
+			}
+			if (!Drawn.GetScale3D().IsNearlyZero())
+			{
+				Redraw(*Component, Instance, Nothing(Drawn));
+			}
+			return;
+		}
 		if (Known)
 		{
 			Redraw(*Component, Instance, Known->Baked);
@@ -373,7 +517,19 @@ void UDreamCityInteractionSubsystem::ApplyToCell(FDrawnCell& Cell)
 			Redraw(*Original, Instance, FTransform(Each.Value.From.GetRotation(), Each.Value.From.GetLocation(), FVector::ZeroVector));
 		}
 	}
-	if (!Of || Of->States.Num() == 0)
+	if (!Of)
+	{
+		return;
+	}
+	// Those withheld hidden in it again, after those of states of their own -- what each was baked as learnt from it first.
+	ON_SCOPE_EXIT
+	{
+		if (FCityPieces* Again = Pieces.Find(TObjectKey<UDreamCityData>(City)); Again && !Again->Withheld.IsEmpty())
+		{
+			DrawWithheld(Cell, Again->Withheld, nullptr, true);
+		}
+	};
+	if (Of->States.Num() == 0)
 	{
 		return;
 	}
@@ -509,6 +665,197 @@ bool UDreamCityInteractionSubsystem::ReskinPiece(const UDreamCityData& City, con
 	return true;
 }
 
+void UDreamCityInteractionSubsystem::SetPiecesWithheld(const UDreamCityData& City, const TConstArrayView<FDreamCityId> Given, const bool bWithheld)
+{
+	check(IsInGameThread());
+	const TObjectKey<UDreamCityData> Key(&City);
+	// Changed otherwise by none who holds to it -- knocked over, going -- put back as it was baked first, as it goes.
+	if (bWithheld)
+	{
+		const FCityPieces* Was = Pieces.Find(Key);
+		TArray<FDreamCityId> Back;
+		for (const FDreamCityId& Piece : Given)
+		{
+			if (Piece.IsValid() && !IsWithheld(Was, Piece))
+			{
+				const FDreamCityPieceState* State = Was ? Was->States.Find(Piece) : nullptr;
+				if (State ? !FDreamCityPieceStates::IsHeldTo(*State) : Promoted.Contains(FPieceKey(Key, Piece)))
+				{
+					Back.Add(Piece);
+				}
+			}
+		}
+		for (const FDreamCityId& Piece : Back)
+		{
+			RestorePiece(City, Piece);
+		}
+	}
+	FCityPieces& Of = Pieces.FindOrAdd(Key);
+	Of.City = &City;
+	// Each new to it: as yet with no instance known it was drawn as (scaled to nothing), learnt as its cell is found drawn.
+	TSet<FDreamCityId> Withheld;
+	TMap<FDreamCityId, FTransform> Shown;
+	for (const FDreamCityId& Piece : Given)
+	{
+		FTransform Was;
+		if (!Piece.IsValid())
+		{
+			continue;
+		}
+		if (bWithheld && !Of.Withheld.Contains(Piece))
+		{
+			Of.Withheld.Add(Piece, FTransform(FQuat::Identity, FVector::ZeroVector, FVector::ZeroVector));
+			Withheld.Add(Piece);
+		}
+		else if (!bWithheld && Of.Withheld.RemoveAndCopyValue(Piece, Was))
+		{
+			Shown.Add(Piece, Was);
+		}
+	}
+	if (Withheld.IsEmpty() && Shown.IsEmpty())
+	{
+		return;
+	}
+	// Where its cell is drawn now, so now -- what stood there gone from or come back to the ground, told as one.
+	HoldTelling();
+	for (TPair<FDrawnKey, FDrawnCell>& Each : DrawnCells)
+	{
+		if (Each.Value.City.Get() == &City)
+		{
+			if (bWithheld)
+			{
+				DrawWithheld(Each.Value, Of.Withheld, &Withheld, true);
+			}
+			else
+			{
+				DrawWithheld(Each.Value, Shown, nullptr, false);
+			}
+		}
+	}
+	LetGoTelling();
+	// A lamp withheld shines no more; one shown again, unless a state of its own hides it still.
+	const auto Light = [this, &City](const FDreamCityId& Piece, const bool bOff)
+	{
+		const FDreamCityPieceState* State = PieceStateOf(City, Piece);
+		SetLightsOff(City, ItemOf(City, Piece), bOff || (State && State->HidesOriginal()));
+	};
+	for (const FDreamCityId& Piece : Withheld)
+	{
+		Light(Piece, true);
+	}
+	for (const TPair<FDreamCityId, FTransform>& Piece : Shown)
+	{
+		Light(Piece.Key, false);
+	}
+}
+
+bool UDreamCityInteractionSubsystem::IsPieceWithheld(const UDreamCityData& City, const FDreamCityId& Piece) const
+{
+	return IsWithheld(Pieces.Find(TObjectKey<UDreamCityData>(&City)), Piece);
+}
+
+int32 UDreamCityInteractionSubsystem::NumWithheld(const UDreamCityData& City) const
+{
+	const FCityPieces* Of = Pieces.Find(TObjectKey<UDreamCityData>(&City));
+	return Of ? Of->Withheld.Num() : 0;
+}
+
+void UDreamCityInteractionSubsystem::DrawWithheld(FDrawnCell& Cell, TMap<FDreamCityId, FTransform>& Which, const TSet<FDreamCityId>* Only, const bool bHide)
+{
+	using namespace DreamCityInteractionPiecesPrivate;
+	const UDreamCityData* City = Cell.City.Get();
+	const FCityPieces* Of = City ? Pieces.Find(TObjectKey<UDreamCityData>(City)) : nullptr;
+	if (!Of || Which.IsEmpty() || (Only && Only->IsEmpty()))
+	{
+		return;
+	}
+	const auto Draw = [&](const int32 Group, const int32 Instance, const FDreamCityId& Piece, FTransform& Known)
+	{
+		UInstancedStaticMeshComponent* Component = Cell.Groups[Group].Component.Get();
+		const FDreamCityPieceState* State = Of->States.Find(Piece);
+		// Hidden by a state of its own, and left to it: shown again as that is let go of, as it may be then.
+		if (!Component || Instance >= Component->GetInstanceCount() || (State && State->HidesOriginal()))
+		{
+			return;
+		}
+		FTransform Drawn;
+		Component->GetInstanceTransform(Instance, Drawn, /*bWorldSpace*/ true);
+		const UStaticMesh* Mesh = Component->GetStaticMesh();
+		if (bHide)
+		{
+			if (!Drawn.GetScale3D().IsNearlyZero())
+			{
+				if (Known.GetScale3D().IsNearlyZero())
+				{
+					Known = Drawn;
+				}
+				Redraw(*Component, Instance, Nothing(Drawn));
+				// Told as it goes from a cell drawn already, not from one just drawn.
+				if (Mesh && TellingHeld > 0)
+				{
+					TellAreaChanged(*City, Mesh->GetBoundingBox().TransformBy(Drawn), FBox(ForceInit));
+				}
+			}
+			DreamCity::Drawn::SetPieceCollision(*City, Piece, false);
+			return;
+		}
+		const FTransform* Back = !Known.GetScale3D().IsNearlyZero() ? &Known : State && State->bBakedKnown ? &State->Baked : nullptr;
+		if (Back && Drawn.GetScale3D().IsNearlyZero())
+		{
+			Redraw(*Component, Instance, *Back);
+			if (Mesh)
+			{
+				TellAreaChanged(*City, FBox(ForceInit), Mesh->GetBoundingBox().TransformBy(*Back));
+			}
+		}
+		DreamCity::Drawn::SetPieceCollision(*City, Piece, true);
+	};
+	// By those looked for where they are few or the cell indexed already, else by every piece of it: a few thousand at most.
+	const int32 Wanted = Only ? Only->Num() : Which.Num();
+	if (Cell.bIndexed ? Wanted < Cell.Index.Num() : Wanted < 64)
+	{
+		const auto Find = [&](const FDreamCityId& Piece, FTransform& Known)
+		{
+			int32 Group = INDEX_NONE;
+			int32 Instance = INDEX_NONE;
+			if (FindIn(Cell, Piece, Group, Instance))
+			{
+				Draw(Group, Instance, Piece, Known);
+			}
+		};
+		if (Only)
+		{
+			for (const FDreamCityId& Piece : *Only)
+			{
+				if (FTransform* Known = Which.Find(Piece))
+				{
+					Find(Piece, *Known);
+				}
+			}
+		}
+		else
+		{
+			for (TPair<FDreamCityId, FTransform>& Each : Which)
+			{
+				Find(Each.Key, Each.Value);
+			}
+		}
+		return;
+	}
+	for (int32 Group = 0; Group < Cell.Groups.Num(); ++Group)
+	{
+		const TArray<FDreamCityId>& Ids = *Cell.Groups[Group].Pieces;
+		for (int32 Instance = 0; Instance < Ids.Num(); ++Instance)
+		{
+			FTransform* Known = !Only || Only->Contains(Ids[Instance]) ? Which.Find(Ids[Instance]) : nullptr;
+			if (Known)
+			{
+				Draw(Group, Instance, Ids[Instance], *Known);
+			}
+		}
+	}
+}
+
 bool UDreamCityInteractionSubsystem::SetPieceFlags(const UDreamCityData& City, const FDreamCityId& Piece, const uint32 Flags, const uint32 Mask)
 {
 	if (!Piece.IsValid())
@@ -539,6 +886,29 @@ uint32 UDreamCityInteractionSubsystem::GetPieceFlags(const UDreamCityData& City,
 {
 	const FDreamCityPieceState* State = PieceStateOf(City, Piece);
 	return State ? State->Flags : 0u;
+}
+
+bool UDreamCityInteractionSubsystem::SetPieceKept(const UDreamCityData& City, const FDreamCityId& Piece, const bool bKept)
+{
+	if (!Piece.IsValid())
+	{
+		return false;
+	}
+	const FDreamCityPieceState* Was = PieceStateOf(City, Piece);
+	if ((Was && Was->bKept) == bKept)
+	{
+		return true;
+	}
+	FDreamCityPieceState State = Was ? *Was : FDreamCityPieceState();
+	State.bKept = bKept;
+	SetPieceStateAs(City, Piece, State, /*bCarryKept*/ false);
+	return true;
+}
+
+bool UDreamCityInteractionSubsystem::IsPieceKept(const UDreamCityData& City, const FDreamCityId& Piece) const
+{
+	const FDreamCityPieceState* State = PieceStateOf(City, Piece);
+	return State && State->bKept;
 }
 
 bool UDreamCityInteractionSubsystem::RestorePiece(const UDreamCityData& City, const FDreamCityId& Piece)
@@ -671,6 +1041,7 @@ void UDreamCityInteractionSubsystem::DrawMoved(const FPieceKey& Key, const FDrea
 		Component->SetupAttachment(Holder->GetRootComponent());
 		Component->RegisterComponent();
 		Component->OnComponentHit.AddUniqueDynamic(this, &UDreamCityInteractionSubsystem::OnMovingHit);
+		Component->OnComponentPhysicsStateChanged.AddUniqueDynamic(this, &UDreamCityInteractionSubsystem::MovingBodiesChanged);
 		Group.Component = Component;
 		Group.Pieces.Reset();
 	}
@@ -722,4 +1093,6 @@ void UDreamCityInteractionSubsystem::UndrawMoved(const FPieceKey& Key)
 	}
 	Component->RemoveInstance(Last);
 	Group->Pieces.RemoveAt(Last);
+	// Its instance's body let go of, the engine lets go of every hit on the group: heard again, the others knocked over still.
+	HearHits(*Component);
 }

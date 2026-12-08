@@ -6,6 +6,7 @@
 // park where no player is near.
 
 #include "DreamCityAgents.h"
+#include "DreamCityAgentsSubsystem.h"
 #include "DreamCityCrowdComponent.h"
 #include "DreamCityCrowdSim.h"
 #include "DreamCityData.h"
@@ -430,6 +431,46 @@ bool FDreamCityTrafficTripsTest::RunTest(const FString& Parameters)
 	const int32 ParkedBefore = Roads.Component->NumParked();
 	Roads.Run(300.0);
 	TestTrue(FString::Printf(TEXT("and park as they come there: %d parked, %d before"), Roads.Component->NumParked(), ParkedBefore), Roads.Component->NumParked() > ParkedBefore);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrafficTripsOutsideTest, "DreamCity.Traffic.Trips.OutOfTheActiveAreasVehiclesComeAndGoWithoutParking",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrafficTripsOutsideTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(BakeUses(*this));
+	const auto Set = [](UDreamCityTrafficComponent& Traffic)
+	{
+		Traffic.MaxVehicles = 40;
+		Traffic.Density = 30.0f;
+		Traffic.SpawnRadius = 15000.0f;
+		Traffic.MinSpawnDistance = 3000.0f;
+		Traffic.DespawnRadius = 18000.0f;
+		Traffic.ActorRadius = 1000.0f;
+		Traffic.MinTripDistance = 3000.0f;
+	};
+	const TCityWorld<UDreamCityTrafficComponent> Roads(*City, Set);
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&Roads.World.Get());
+	if (!TestNotNull(TEXT("the world has its agents"), Agents))
+	{
+		return false;
+	}
+	// The only active area far off the town: every vehicle in it is out of all of them.
+	Agents->SetActiveArea(Roads.Component, FVector(1.0e6, 1.0e6, 0.0), 1000.0f, 4);
+	Roads.Run(0.2);
+	int32 Sent = 0;
+	int32 Out = 0;
+	Roads.Component->GetSim()->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Vehicle)
+	{
+		Sent += Vehicle.GoalTrack != INDEX_NONE ? 1 : 0;
+		Out += Vehicle.Every > 1 ? 1 : 0;
+	});
+	TestTrue(FString::Printf(TEXT("vehicles drive somewhere, out of the areas: %d sent, %d out"), Sent, Out), Sent > 3 && Out > 10);
+	const int32 ParkedBefore = Roads.Component->NumParked();
+	Roads.Run(300.0);
+	TestTrue(FString::Printf(TEXT("and none parks as it comes there: %d parked, %d before"), Roads.Component->NumParked(), ParkedBefore), Roads.Component->NumParked() <= ParkedBefore);
+	Agents->ClearActiveArea(Roads.Component);
 	return true;
 }
 }

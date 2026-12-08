@@ -28,7 +28,8 @@ roof as steep as the mass's over its narrower side and no higher: a narrow wing'
 narrower than a metre. A mass
 lower than 2 m to its ridge -- a hedge, a field's crop, a garden wall -- is drawn as nothing (`LeastHeight`). A
 building its grammar kept no mass of -- a landmark of meshes, a lot laid by hand -- is one box round its pieces, turned as
-its lot's smallest box is (`DCF1009`, said once for the bake). The cell bake then says each box's cells, of the size it
+its lot's smallest box is (`DCF1009`, said once for the bake); a landmark's box is kept, but its far view draws its
+pieces instead (Landmarks and raised lines). The cell bake then says each box's cells, of the size it
 bakes cells at (`FarMassCellSize`): the first cell its footprint lies in and up to three more along each side
 (`DreamCity::Far::SetCells`); a box over more is said (`DCF1011`) and hidden where the first four are drawn.
 
@@ -131,6 +132,78 @@ railway's bed, bare earth (`DreamCity::Far::GroundOf`). Markings, buildings, wal
 the street are no ground. A corner nothing covers is as high as the nearest that something does. A city baked before its
 ground was kept (data version `FarGround`) draws none far away.
 
+## Landmarks and raised lines
+
+What is seen from all over a city and is more than a box is drawn far away as it is (`DreamCity::Far::ResidentOf`,
+`DreamCityFarResident.h`), worked out off the game thread as the far view is built:
+
+- **Its landmarks**: the lots of its buildings standing 40 m or more to their tops (`DreamCity::Far::LandmarkHeight`), those
+  its anchors of kind Landmark are bound to and its stations' halls (`DreamCity::Far::LandmarkLotsOf`). They have no boxes;
+  their own pieces are drawn instead -- their meshes and materials, tints, grime and lights as near, Nanite choosing their
+  detail -- a group's in each cell as the cells split them; and their own faces, a grammar's `poly(...)`, which have no
+  pieces -- the triangles of the city's building surfaces within a box of a landmark's lot or 6 m past it, its eaves
+  (`LandmarkSlack`) -- a mesh a cell with the raised lines'. A tower framed in polygons is drawn whole, not as its clock faces
+  alone.
+- **Its raised lines**: the triangles of their decks, the piers under them, their beds and rails, and the platforms on them
+  (`DreamCity::Far::FRaisedLines`: within reach of a line's middle -- its deck's or its platforms' outer edge and a metre --
+  a viaduct's, a bed's or a rail's no higher than its trains, a pavement's no lower than its deck's underside), a mesh a
+  cell, drawn with their materials. A street's pavement crossing under a line is not of it.
+
+Each is hidden once its cell has been drawn a moment and shown again the moment it is gone, as the boxes are; none casts a
+shadow or collides. They are drawn while its buildings are (`DreamCity.Far.Buildings`), at every quality but none, and
+counted with them (`stat DreamCityFar`, `CostOf(Buildings)`: their pieces and cells as instances, their instances and
+triangles as memory -- the meshes themselves are the near city's). `DreamCity.Far.Landmarks` 0 draws its landmarks as boxes
+and its raised lines not at all, taken as a far view is built; set after, it hides both at once, nothing built again: to
+measure what they cost (`DreamCity.Far.Measure`, `compare resident : DreamCity.Far.Landmarks 0 | DreamCity.Far.Landmarks 1`).
+A static train standing at a platform is the trains' component's own, on the city's actor, drawn wherever it is.
+
+## Sightlines
+
+What can be seen from where across a baked city, as its far view stands (`FDreamCitySightField`, `DreamCitySight.h`): its
+buildings as the boxes of their masses, a pitched roof as high as halfway up it, and its far ground, 50 cm of slack over it
+(`GroundSlack`); the lots of what is looked at, and of the place looked from, left out. A survey
+(`DreamCity::Sight::Survey`, `DreamCitySightSurvey.h`) looks for a landmark's crown -- its top and 20 m down it -- and the
+whole of it, and another's crown, from its windows (each anchor named, from inside its own block), round its foot (45 m out,
+36 places, at eye height), down the middle of the main roads (ranked 3 or more) and along every walk edge every 25 m, over
+the regions open, and along each raised line at either track's window every 25 m. Of each place: whether the crown is seen,
+how much of the landmark, what box is in the way, whether the other's crown is seen too near enough in its direction to be
+taken for it (20 degrees), on the streets how far it is on foot to the nearest place the crown is seen from, and at a
+train's window how far on along its track, the way its trains run (`DreamCity::Sight::AheadAlong`), with the longest stretch
+of any track not seeing it (`LongestUnseen`, `FDreamCitySightReport::LongestDark`). `DreamCity::Sight::Svg` draws it from
+above.
+
+Its lines (`FDreamCitySightReport::Lines`) keep Ring's, which ask how soon the landmark is *found*, not how much of the city
+sees it:
+
+- each window must see it, and round its foot all must;
+- of the places down the main streets, 85% no more than 100 m on foot from where it is seen;
+- of the trains' windows, 90% seeing it within 30 s on (`TrainSpeed`, 90 km/h), and none going more than 60 s without;
+- of all the places on the streets, 95% no more than 200 m on foot from where it is seen.
+
+A street between blocks five and ten storeys high sees a strip of sky, and only what stands in it: the share of its places
+seeing a landmark is fixed by the streets' widths and the blocks' heights more than by the landmark's. Lines once asked that
+share (70% of the main streets, 80% of the trains' windows, every place on the streets within 100 m) and a city as dense as
+Ring's met them by no height of its tower; what a player does -- walks to a crossing, a square, the end of a street, looks up
+-- is what the lines now measure. The shares are still told beside them.
+
+## Rounds
+
+A game played over one city baked once in rounds (Runtime.md, Rounds; `UDreamCityRoundSubsystem`) has its far view show what
+stands in the round now:
+
+- **Its buildings' boxes.** A grammar's masses are a lot's in every round -- a variant changes its pieces, not its masses. A
+  building boxed round its pieces (a landmark of meshes, a lot laid by hand; `DreamCity::Far::MassesRoundPieces`), some of
+  which stand in some rounds alone (`FDreamCityInstanceGroup::Rounds`), is boxed for each set of rounds it stands the same in,
+  each box saying its rounds (`FDreamCityFarMass::Rounds`, none for every round): a tower raised in the third round alone is a
+  box of its own in it and the building beneath it another in the others.
+- **Its landmarks' pieces**, those of the round (`DreamCity::Far::ResidentOf`).
+- **When the round changes** (`UDreamCityShownSubsystem::GetRound`, which the round subsystem sets), it is made again as for a
+  bake, the cells drawn kept as they are (`UDreamCityFarComponent::GetBuiltRound`).
+- **Its skin**, worn as the near city's is, by the city's collection (`MPC_DreamCity`'s `RoundPeel` and `RoundDamage`,
+  `DreamCityRoundLook.h`): peeled to `BareColour` in patches 8 m across fixed over the world, more of them as the peel grows,
+  greyed and dimmed by the damage, its lit windows dimmed too. A crack is too thin to see from far, a glitch too quick: the far
+  master reads neither. Nothing in the first round, where all is 0.
+
 ## Drawing it
 
 Each city's actor holds its far view (`UDreamCityFarComponent`, on `ADreamCityActor` beside its night and its leaves),
@@ -231,6 +304,17 @@ every building 60 m high. Taken as a city's far view is built. Xindu's 1067 buil
 corners alone; as real ones are laid, 4689 unshielded, 506 within 100 m, 211 within 200 m, 118 within 300 m.
 A world with no partition loads nothing more for it, and says so once (`DCF1012`).
 
+**Riding a line.** The city does not run its trains; where the game does, it tells `UDreamCityRideStreaming` (a world's)
+every frame where each is: `SetRide(Ride, City, Line, Along, Speed, Direction)` -- a name of the game's, the city actor,
+the line by its name, cm along it, cm/s, 1 the way it is drawn or -1 the other -- and `EndRide` when it is over. For each
+ride world partition is given a streaming source at points along the line from the train to as far as it runs in
+`DreamCity.Far.RideLead` seconds (8, `DreamCity::Far::RideLead`): round a loop coming round, on an open line to its end, a
+sphere of `DreamCity.Far.RideRange` m (256) at each and the points no further apart than that
+(`DreamCity::Far::RideAheadOf`), so at 90 km/h the cells the windows will see 200 m on are loaded and drawn before they are
+seen, and its buildings' boxes hidden there as in any drawn. The points behind it go as it passes; a ride not told of for a
+second is dropped. A world with no partition loads nothing more for it, and says so once (`DCF1013`). It costs what the
+cells it loads cost: a band along the line about 0.5 km wide and 200 m long, more than the player's own.
+
 ## What it costs
 
 - **`stat DreamCityFar`**: each layer's instances; the cells drawn and those its boxes are hidden in; the memory it holds, KB
@@ -280,6 +364,19 @@ Before measuring, nothing else on the GPU and no other editor running; after, th
 
 ## Tests
 
+`DreamCity.Far.Resident.*`: a city's landmarks -- tall, named by an anchor, its stations' halls -- their pieces by the cell
+they stand in; its raised lines' decks, piers and platforms by the cell they lie in and nothing of the streets under them; the
+far ground under a raised line its land; the far view drawing a landmark by its pieces and no box, a raised deck as it is,
+each hidden in the cells drawn and not while its buildings are not, boxes again where it is switched off.
+`DreamCity.Query.Sight.*`: a sight field stopped by boxes as turned and roofed and by the ground, not by the lot looked
+from; a survey seeing more of a taller landmark, saying what is in the way and when two might be confused; how far on a
+rider finds it, the longest stretch not seeing it, and the lines judging how soon it is found.
+`DreamCity.Far.Rounds.*`: a building of pieces some of which stand in some rounds alone a box for each set of rounds it stands
+the same in; a landmark's pieces those of the round; the far view drawing what stands in the round now, made again as it
+changes.
+`DreamCity.Far.Ride.*`: the points ahead of a train from where it is as far as it runs in the lead, evenly, round a
+loop coming round, on an open line to its end, either way along it; a world's rides a source a point, dropped when ended or
+no longer told of.
 `DreamCity.Far.Runtime.*`: a grown city's buildings hidden in the cells grown, each in its lot's, at its grower's size and
 cut again at another; shown at once as a cell is dropped; no building hidden whose lot is not grown as it grows, is dropped
 and is grown again for a rebake; the cells drawn kept as it is made again; another actor's grower heard, of its city alone.

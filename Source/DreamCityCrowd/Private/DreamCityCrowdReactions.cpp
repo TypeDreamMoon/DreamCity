@@ -73,18 +73,19 @@ namespace DreamCityCrowdReactionsPrivate
 		return Tag == DreamCity::Tags::StimulusGunshot || Tag == DreamCity::Tags::StimulusExplosion;
 	}
 
-	/** Whether Person walks towards Origin: the end of their walk edge ahead nearer it than where they stand. */
+	/** Whether Person walks towards Origin: the way they go where they stand, not where their walk edge ends -- one that runs on
+	 *  past it they walk towards it till they pass it -- and not near across it. */
 	bool WalksTowards(const FDreamCityCrowdSim& Crowd, const FDreamCityPerson& Person, const FVector& Origin)
 	{
-		const TArray<FDreamCityWalkEdge>& Edges = Crowd.GetWalks().GetEdges();
-		const TArray<FVector>& Nodes = Crowd.GetWalks().GetNodes();
-		if (!Edges.IsValidIndex(Person.Place.Edge))
+		const FDreamCityWalkGraph& Walks = Crowd.GetWalks();
+		if (!Walks.GetEdges().IsValidIndex(Person.Place.Edge))
 		{
 			return false;
 		}
-		const FDreamCityWalkEdge& Edge = Edges[Person.Place.Edge];
-		const int32 Ahead = Person.Place.bForward ? Edge.End : Edge.Start;
-		return Nodes.IsValidIndex(Ahead) && FVector::Dist2D(Nodes[Ahead], Origin) < FVector::Dist2D(Crowd.LocationOf(Person.Place), Origin);
+		FVector Along = FVector::ZeroVector;
+		Walks.PointAt(Person.Place.Edge, Person.Place.Distance, &Along);
+		const FVector Way = (Person.Place.bForward ? Along : -Along).GetSafeNormal2D();
+		return FVector::DotProduct(Way, (Origin - Crowd.LocationOf(Person.Place)).GetSafeNormal2D()) > 0.1;
 	}
 }
 
@@ -511,7 +512,31 @@ void UDreamCityCrowdComponent::TendReactions()
 	// The stimuli as they are now, kept aside: what this step spreads or reports is taken in by the world's agents as it next
 	// looks, which may move them in memory -- not under this step's feet.
 	const int32 Revision = Agents->GetStimuliRevision();
-	const TArray<FDreamCityStimulus> Stimuli(Agents->GetStimuli());
+	// Of them, those the profile has them take (Life.md, Profiles): none while it, or the world, has them off -- and what came
+	// meanwhile, never after.
+	const TConstArrayView<FDreamCityStimulus> All = Agents->GetStimuli();
+	const bool bTakes = TakesStimuli();
+	TArray<FDreamCityStimulus> Stimuli;
+	TSet<int32> StillOut;
+	for (const FDreamCityStimulus& Each : All)
+	{
+		StillOut.Add(Each.Incident);
+		if (!bTakes)
+		{
+			Untaken.Add(Each.Incident);
+		}
+		else if (!Untaken.Contains(Each.Incident) && DreamCityProfileTakes(ProfileNow, Each))
+		{
+			Stimuli.Add(Each);
+		}
+	}
+	for (auto It = Untaken.CreateIterator(); It; ++It)
+	{
+		if (!StillOut.Contains(*It))
+		{
+			It.RemoveCurrent();
+		}
+	}
 	if (Stimuli.IsEmpty() && Reactions.IsEmpty() && GawkersSaid == 0)
 	{
 		return;
@@ -519,6 +544,23 @@ void UDreamCityCrowdComponent::TendReactions()
 	const double Now = Sim->GetTime();
 	const double AgentsNow = Agents->GetClock().Time;
 	const TDreamCityAgentPool<FDreamCityPerson>& Crowd = Sim->GetPeople();
+	// Off: whoever reacts ends it now, back to their way.
+	if (!bTakes && !Reactions.IsEmpty())
+	{
+		TArray<TPair<FDreamCityAgentHandle, uint32>> Reacting;
+		Crowd.ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+		{
+			const FReaction* Reaction = Reactions.Find(Person.Number);
+			if (Reaction && Reaction->Kind != EDreamCityStimulusReaction::None)
+			{
+				Reacting.Emplace(Crowd.HandleOf(Slot), Person.Number);
+			}
+		});
+		for (const TPair<FDreamCityAgentHandle, uint32>& Each : Reacting)
+		{
+			EndReaction(Each.Key, Each.Value);
+		}
+	}
 
 	// Those reacting: on with what they do, on to its next part, or done; those gone, and those cooled, forgotten.
 	TSet<uint32> Present;
@@ -558,11 +600,22 @@ void UDreamCityCrowdComponent::TendReactions()
 			switch (Reaction->Kind)
 			{
 			case EDreamCityStimulusReaction::Run:
+			{
+				// Onto a walkway towards it -- off a road crossed away from its crossings, where the crossing had them come down,
+				// or at a corner with no way on away from it: back the way they came.
+				const int32 Was = Reaction->OnEdge;
+				Reaction->OnEdge = Person.Place.Edge;
 				if (From >= Reaction->Away || Now >= Reaction->Until)
 				{
 					Ending.Emplace(Handle, Person.Number);
 				}
+				else if (Was != INDEX_NONE && Was != Person.Place.Edge && DreamCityCrowdReactionsPrivate::WalksTowards(*Sim, Person, Reaction->Origin))
+				{
+					Reaction->TurnBack = ++TurnBacks == 0 ? ++TurnBacks : TurnBacks;
+					Changed.Emplace(Handle, Person.Number);
+				}
 				break;
+			}
 			case EDreamCityStimulusReaction::Cower:
 				if (Reaction->Stage == 0 && Now >= Reaction->Until)
 				{
@@ -683,11 +736,12 @@ void UDreamCityCrowdComponent::TendReactions()
 			TArray<TPair<double, int32>> Feeling;
 			Sim->PeopleAbout(Stimulus.Location, Stimulus.Radius, About);
 			About.Append(AtSpots);
-			// Who took its incident already, not again: no need to know where they are.
+			// Who took its incident already, not again: no need to know where they are. Nor anyone out of the active areas
+			// (Agents.md, Active areas): they take none.
 			About.RemoveAll([&](const int32 Slot)
 			{
 				const FReaction* Was = Reactions.Find(Crowd[Slot].Number);
-				return Was && Was->Incident == Stimulus.Incident;
+				return Crowd[Slot].Every > 1 || (Was && Was->Incident == Stimulus.Incident);
 			});
 			// The same as it was, with the same about it: nothing to look at again, but every half a second.
 			const uint32 Key = HashCombineFast(GetTypeHash(Stimulus.Tag), HashCombineFast(uint32(Stimulus.Incident), uint32(Stimulus.Hop)));

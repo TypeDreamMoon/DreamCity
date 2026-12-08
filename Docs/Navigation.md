@@ -209,3 +209,66 @@ Tested over a mesh of a test's own -- pieces apart and joined by a lift, a tile 
 never said to part them before it is worked out (`DreamCity.Navigation.Reach.*`) -- and over one the engine builds in the
 test host: two platforms apart, a search that must reach its end failed at once and one that may end partway made as ever,
 a bridge laid between them never said apart while the mesh is made again (`DreamCityHost.Navigation.Reach.*`).
+
+## Regions
+
+A city's blocks are each of a region (City.md, Regions), and a game opens the regions to the player round by round:
+`UDreamCityZonesSubsystem::SetOpenZones(Regions)` opens those, by the names the city's .dct gives them, and shuts every other;
+`OpenAllZones` opens every one again. Every region is open until a game says which are, and a block of no region always.
+A city's ground of no region -- past its edge, its blocks of none -- opens in a round of its own, with the earliest of the
+regions beside it (`UDreamCityData::NoneOpens`, City.md, Regions): open once the rounds have come to it, any region opening in
+it or after open (`IsNoneOpen`, `DreamCity::Regions::IsNoneOpen`), and always where the city keeps no round for it -- none
+beside it, or baked before it was kept. What stands between it and a region -- a blockade from it, none a station's gates,
+whose none is the paid side -- is closed while it is shut, and `IsOpenAt` a place on it false.
+It is the world's region state (`DreamCity::Regions`, `IDreamCityRegionState`): what is kept shut by the regions -- the doors
+of a region shut (Interaction.md), its blockades -- asks it, and is told as it changes (`DreamCity::Regions::OnChanged`), its
+version (`GetRegionsVersion`) moved on first; told nothing where the same regions are said open again.
+
+**Its blockades.** A city's blockades (`UDreamCityData::Blockades`, City.md, Regions) each stand where a way crosses from one
+region into another. One is closed unless both its regions are open -- on the way into a region shut, and between two shut,
+lest a way round goes through them -- as `IsBlockadeClosed(Id)` says, which a blockade's props, a station's gates and the
+crowd ask (`DreamCity::Regions::IsBlockadeClosed`; `GetClosedBlockades` lists them). Each closed is marked on the world's
+navigation (below), marked anew as the regions change and as the world begins (`Remark` for a city come later); and its city's
+crowd shuts the walk edges across its line where they cross it (Crowd.md, Ways shut), unless the project lets the city's people
+through what stops the player (`UDreamCityRegionSettings::bBlockadesStopCrowd`, on by default). A station's blockades -- its gates, or
+with none the foot of each of its ways out -- stand between its region and none: closed with its region, and shut by the
+game by its name (`SetStationShut(Station, bShut)`) or any blockade by its identity (`SetBlockadeShut`), whatever the regions.
+
+**How far is open.** `GetOpenOutline` is the ground open: the outlines of the regions open, each as its city keeps it, two
+regions next to each other apart. `FarthestOpenFrom(Point)` is how far the farthest of it lies from a place, level: where a
+round's sweep closes in from. `IsOpenAt(Point, Anchor)` is whether a place is in a block of a region open and, where what
+reaches what is worked out, reaches the anchor named (`CLOCK_TOWER` unless said) as the public walks.
+
+**Leaks.** `DreamCity::Navigation::FindLeaks(Mesh, City, IsOpen)` finds where a mesh lets a way out of the regions open into one
+shut, nothing stopping it: from all the ground open, out over the mesh by no blockade and no locked door, to where each way
+first comes onto ground shut -- the gap -- and the way the public would walk there (`FDreamCityNavLeak`), one to each gap. Ground
+is a lot's region's; on a road, between its street lines, the road's (`UDreamCityData::RoadRegions`), open where any road of a
+region open is -- but a road running out past the city's edge, a side of no block of a region, and a road's way in from the
+ground of no region up to past its blockade there, round its end, are no one's, as is a road's way in at any junction it is
+stopped up at by a blockade standing -- its region before open, beyond shut -- up to past the nearest such (`UDreamCityData::Blockades`); near a road open -- where a blockade
+across a road turning off it may yet stand ahead -- no one's; else its block's. Ground of no region, off the city's blocks, is gone over: a way round the end of a road, over ground a map goes on
+with past the city, is a leak. A city's regions with no leak have every way out stopped by a blockade or a locked door
+(`DreamCityHost.Navigation.Leaks.*`, `DreamCityHost.Navigation.Regions.*`).
+
+## Blockades
+
+A way between regions shut for a while -- a blockade -- is marked over the mesh as the game runs
+(`UDreamCityNavigationSubsystem::SetShutMarks(Source, Marks)`, each source its own, in place of what it marked before): a
+blockade's mark across its way (`DreamCity::Navigation::BlockadeMark`), as wide as the way, `BlockadeDepth` (1 m) deep, from
+under its ground to over a head; each by the drawn cell its middle stands in, an element of its own, and by every cell that
+draws it again; one no drawn cell stands over -- a city that draws no pieces there -- by the world's own element. So are
+other openings shut with no door to lock them, as locked doorways (`UDreamCityNavAreaDoorLocked`).
+
+- **Its area**, `UDreamCityNavAreaBlockade`, costs what is unwalkable: a search asked as the mesh does by default -- the
+  public's (`UDreamCityNavFilterPublic`), a keyholder's, a game's enemy's -- goes over it by no way. It is not the engine's
+  null area: its polygons are kept, so a filter that lets someone through goes over it as over the ground
+  (`UDreamCityNavFilterThroughBlockades`, or a game's own filter that gives the area a cost).
+- **What reaches what** cuts the mesh at it: a blockade's polygons are joined to none, so the two sides of a blockade shut
+  are pieces apart, and a search between them that must reach its end fails at once. A search asked with a filter that
+  goes over a blockade is made as ever, whatever the pieces say.
+
+Tested over a mesh the engine builds in the test host: two platforms a bridge joins, the bridge shut across its middle --
+no way by default, failed at once; a way over it let through; joined again once it is taken away
+(`DreamCityHost.Navigation.Blockade.*`) -- and over a city's drawn cells: each mark by the cell its middle stands in,
+marked again as the cell is drawn again, each source's taken away alone
+(`DreamCity.Navigation.Runtime.WhatIsShutIsMarkedByTheCellItsMiddleStandsInEachSourceItsOwn`).

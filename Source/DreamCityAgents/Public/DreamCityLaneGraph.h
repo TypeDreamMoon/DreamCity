@@ -124,11 +124,16 @@ public:
 	/** The tracks within Radius of Center on the ground, ascending. */
 	TArray<int32> TracksNear(const FVector& Center, double Radius) const;
 
+	/** The tracks a line across the ways crosses -- a blockade's (Navigation.md, Blockades), Width wide through Location, square
+	 *  to Across, from MinZ to MaxZ -- ascending. */
+	TArray<int32> TracksAcross(const FVector& Location, const FVector& Across, double Width, double MinZ, double MaxZ) const;
+
 	/**
 	 * The shortest way, by length, from the start of track From to the end of track To: the tracks taken, From and To
 	 * included. Empty when To cannot be reached. The same way every time: of two as short, the one through the smaller track.
+	 * Into none Closed sets, where given -- what is closed to traffic (Traffic.md, Roads closed) -- but From itself.
 	 */
-	TArray<int32> FindRoute(int32 From, int32 To) const;
+	TArray<int32> FindRoute(int32 From, int32 To, const TBitArray<>* Closed = nullptr) const;
 
 private:
 	TArray<FDreamCityTrack> Tracks;
@@ -174,6 +179,14 @@ struct DREAMCITYAGENTS_API FDreamCityWalkEdge
 	{
 		return Moving != 0.0f || Kind == EDreamCityWalkwayKind::Lift;
 	}
+};
+
+/** A walk edge shut to people (Crowd.md, Ways shut): none walks onto it, none is routed over it, none comes on it. At, how far
+ *  along it from its Start the way is shut -- a blockade's line, which whoever is on it does not pass -- under 0 for all of it. */
+struct FDreamCityShutEdge
+{
+	int32 Edge = INDEX_NONE;
+	double At = -1.0;
 };
 
 /** A point on a walk edge. */
@@ -275,8 +288,22 @@ public:
 
 	/** The shortest way, by length, from one walk node to another: the edges walked, in order. Empty when there is none, or From is To.
 	 *  An escalator is ridden only the way it moves, and counts EscalatorCost of its length: up, before the stairs beside it. A
-	 *  lift counts as much, and LiftWait more: taken where it saves a long way round, not before the stairs beside it. */
-	TArray<int32> FindRoute(int32 From, int32 To) const;
+	 *  lift counts as much, and LiftWait more: taken where it saves a long way round, not before the stairs beside it. No edge
+	 *  Shut has set is walked, where it is given (IsShut): a way blockaded, a stage kept clear (Crowd.md, Ways shut). */
+	TArray<int32> FindRoute(int32 From, int32 To, const TBitArray<>* Shut = nullptr) const;
+
+	/**
+	 * The walk edges a line across the ways crosses -- a blockade's (Navigation.md, Blockades), Width wide through Location,
+	 * square to Across, from MinZ to MaxZ -- each shut where it first crosses it: the ways over the roads away from their crossings
+	 * among them, a lift's never.
+	 */
+	TArray<FDreamCityShutEdge> EdgesAcross(const FVector& Location, const FVector& Across, double Width, double MinZ, double MaxZ) const;
+
+	/** Whether Shut, where given, has Edge set: an edge past its bits is open. */
+	static bool IsShut(const TBitArray<>* Shut, const int32 Edge)
+	{
+		return Shut && Shut->IsValidIndex(Edge) && (*Shut)[Edge];
+	}
 
 	/** What a centimetre of escalator, or of lift, counts for, against one walked, on a way found. */
 	static constexpr double EscalatorCost = 0.6;

@@ -30,7 +30,11 @@ class UStaticMeshComponent;
  * -DreamCityShotMove=<frames>,<cm/s>[,<frames a second>] moves the camera, once it has settled at each place, straight ahead
  * along the ground at that speed for that many frames, the game stepped a fixed time each frame (30 a second unless said)
  * from the start, saving every frame to <name>_m<frame>.png in place of the one picture: for what a renderer carries from
- * frame to frame -- a smear, noise -- as the view moves.
+ * frame to frame -- a smear, noise -- as the view moves. -DreamCityShotEvery=<n> saves only every n-th of them, and the last.
+ *
+ * A car_sent_<k>_* shot is aimed at the vehicle the k-th entry of -DreamCityShotDispatch sent (from 1), once it is sent,
+ * wherever it is, and with -DreamCityShotMove the camera keeps high behind it all through the frames, looking on down
+ * its way: how it goes by what is in its way, round corners and to where it stands.
  *
  * A city whose clock is held -- -DreamCityHour, the first place's h= -- or follows a time source is dealt again for that
  * hour once its first place has streamed in, before its first picture (UDreamCityAgentsSubsystem::RedealCity, the people
@@ -92,6 +96,16 @@ private:
 
 		/** at=<s>: not taken before the walk (-DreamCityShotWalk) has gone on that long. */
 		TOptional<double> At;
+
+		/** round=<1..4>, gates=<anchor>[,...], knock=<anchor>:<tag>@VX,VY,VZ[;...]: as -DreamCityShotRound, -DreamCityShotGates
+		 *  and -DreamCityShotKnock do, done as the tour comes to the shot -- so one run takes every round's pictures. */
+		int32 Round = 0;
+		FString Gates;
+		FString Knock;
+
+		/** look=<peel>,<cracks>,<glitch>,<damage>: every round looks so, from a round set made for it; look=<path>: the round
+		 *  set asset at path; look=default: none, as DreamCity::RoundLook::Default says. Stays so for the shots after it. */
+		FString Look;
 	};
 
 	TArray<FShot> Shots;
@@ -111,11 +125,18 @@ private:
 	double TourTime = 0.0;
 
 	/** -DreamCityShotDispatch=<Duty>@X,Y,Z,Seconds[,Dwell];...: vehicles of a duty sent somewhere so far into the tour
-	 *  (UDreamCityTrafficComponent::Dispatch), standing there Dwell seconds; and the numbers of those sent, to tell of. */
+	 *  (UDreamCityTrafficComponent::Dispatch), standing there Dwell seconds; and the numbers of those sent, to tell of.
+	 *  <Duty>@sent<k>+<cm>,Seconds[,Dwell] sends it, once the vehicle the k-th entry sent stands, that far on along its lane,
+	 *  short of the lane's end: one sent there comes along the lane past it. <Duty>@mid<X>,Y,Z,... sends it 30 m along the longest
+	 *  lane within 150 m of there (a third of the way along one shorter than 90 m). */
 	struct FDispatchAt
 	{
 		FString Duty;
 		FVector Location = FVector::ZeroVector;
+		int32 AfterSent = INDEX_NONE;
+		double Ahead = 0.0;
+		int32 Number = INDEX_NONE;
+		bool bMidLane = false;
 		double At = 0.0;
 		double Dwell = 90.0;
 		bool bSent = false;
@@ -182,6 +203,9 @@ private:
 	/** -DreamCityShotMove: how many frames the camera moves at each place, how fast, cm/s, and the frames it is in now. */
 	int32 MoveFrames = 0;
 	double MoveSpeed = 0.0;
+
+	/** -DreamCityShotEvery: of the frames moved, every this many saved -- and the last. */
+	int32 SaveEvery = 1;
 	int32 Moved = INDEX_NONE;
 
 	/** -DreamCityShotReactingNear: how near the camera those reacting to a stimulus are counted apart, cm -- the ones its

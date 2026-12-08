@@ -97,7 +97,7 @@ namespace DreamCity::Tags
 
 	/** DreamCity.Stimulus: what the city's people react to (DreamCityStimuli.h), and the library's kinds of it: a gunshot, an
 	 *  explosion, a crash, someone hit, a piece knocked over and one kicked, a door forced open, a seat lost from under someone, a
-	 *  horn, a siren; someone running from one, those gathered to look at one. A game adds its own under it. */
+	 *  horn, a siren, thunder; someone running from one, those gathered to look at one. A game adds its own under it. */
 	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Stimulus);
 	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(StimulusGunshot);
 	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(StimulusExplosion);
@@ -109,6 +109,7 @@ namespace DreamCity::Tags
 	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(StimulusSeatLost);
 	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(StimulusHonk);
 	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(StimulusSiren);
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(StimulusThunder);
 	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(StimulusPanic);
 	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(StimulusGathering);
 }

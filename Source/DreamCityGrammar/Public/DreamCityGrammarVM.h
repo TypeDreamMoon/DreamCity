@@ -443,6 +443,16 @@ namespace DreamCity::Grammar
 		const FDreamCityExpandOptions& Options = FDreamCityExpandOptions());
 
 	/**
+	 * Expands one lot as Expand does, with what a .dct's variant lays on it beside (City.md, Variants): the pieces of its own
+	 * grammar shown in the rounds its VariantGrammar leaves it, the variant's in VariantRounds, an overlay's over them in
+	 * OverlayRounds -- each a piece's own Rounds kept within those. Only pieces are taken from a variant or an overlay: the lot's
+	 * footprint, rooms, walks, points and the rest are its own grammar's. Both are grown with Kit, the lot's grammar's, under
+	 * identities of their own. FindGrammar finds a grammar by name; a name it does not find lays nothing.
+	 */
+	DREAMCITYGRAMMAR_API FDreamCityGrammarOutput ExpandLot(const FDreamCityLot& Lot, const FDreamCityGrammarIR& Grammar, const FDreamCityKit& Kit,
+		TFunctionRef<const FDreamCityGrammarIR*(FName)> FindGrammar, const FDreamCityExpandOptions& Options = FDreamCityExpandOptions());
+
+	/**
 	 * Expands one piece of road with one street profile and its kit, as Expand does a lot: the same interpreter, a pure
 	 * function of its inputs. What it places is in the section's straightened frame; a piece laid with Fit = Deform
 	 * along the section's road names the entry of the output's Deforms (FDreamCityGrammarDeform) that bends its mesh.

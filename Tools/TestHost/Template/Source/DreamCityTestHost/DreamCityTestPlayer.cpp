@@ -16,6 +16,7 @@
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityInteractionEvents.h"
 #include "DreamCityInteractorComponent.h"
+#include "DreamCityPieceActor.h"
 #include "DreamCityTestPoses.h"
 #include "Engine/DataAsset.h"
 #include "Engine/SkeletalMesh.h"
@@ -450,12 +451,15 @@ void UDreamCityTestSitDemo::TendThrows()
 		}
 		++Watched;
 	}
-	if (bThrown && !bToldHit && HitCity.IsValid() && Waited >= At + 8.0)
+	// Going still 8 s after -- a lamp rolling on -- said once it lies still, 30 s after at the latest.
+	const ADreamCityPieceActor* HitBody = bThrown && HitCity.IsValid() && UDreamCityInteractionSubsystem::Get(this)
+		? UDreamCityInteractionSubsystem::Get(this)->FindPromoted(*HitCity, HitPiece) : nullptr;
+	if (bThrown && !bToldHit && HitCity.IsValid() && Waited >= At + 8.0 && (!HitBody || !HitBody->IsLoose() || Waited >= At + 30.0))
 	{
 		bToldHit = true;
 		UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
 		const FDreamCityPieceState* State = Interaction ? Interaction->PieceStateOf(*HitCity, HitPiece) : nullptr;
-		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: 8 s after, piece %s is %s at %s turned %s, off bits %d; %d with a body; %s"), *HitPiece.ToString(),
+		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: %.0f s after, piece %s is %s at %s turned %s, off bits %d; %d with a body; %s"), Waited - At, *HitPiece.ToString(),
 			State ? *UEnum::GetValueAsString(State->Where) : TEXT("as it was baked"), State ? *State->Transform.GetLocation().ToString() : TEXT("-"),
 			State ? *State->Transform.Rotator().ToString() : TEXT("-"), State ? int32(State->Off) : 0, Interaction ? Interaction->NumPromoted() : 0,
 			Interaction ? *Interaction->Report() : TEXT("no interaction"));

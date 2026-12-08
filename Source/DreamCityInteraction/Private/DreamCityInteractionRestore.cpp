@@ -13,6 +13,7 @@
 #include "DreamCityInteraction.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityPieceActor.h"
+#include "DreamCityRegionState.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -33,6 +34,14 @@ void UDreamCityInteractionSubsystem::Initialize(FSubsystemCollectionBase& Collec
 			}
 		});
 	}
+	// The world's regions opened or shut: every door asked of again, as a door's rules changed.
+	RegionsHearing = DreamCity::Regions::OnChanged().AddWeakLambda(this, [this](const UWorld& World)
+	{
+		if (&World == GetWorld())
+		{
+			RegionsChanged();
+		}
+	});
 }
 
 void UDreamCityInteractionSubsystem::DrawPieces() const
@@ -184,6 +193,7 @@ void UDreamCityInteractionSubsystem::DrawDoors(UWorld& World, const TConstArrayV
 
 void UDreamCityInteractionSubsystem::RestoreAll()
 {
+	FinishBlocks();
 	// Those carried taken from whoever carries them, told once all is as it was.
 	TArray<TTuple<const UDreamCityData*, FDreamCityId, FDreamCitySpotUser>> Lost;
 	TArray<FPieceKey> Bodies;
@@ -211,7 +221,11 @@ void UDreamCityInteractionSubsystem::RestoreAll()
 		{
 			for (const TPair<FDreamCityId, FDreamCityPieceState>& Each : Of.Value.States.GetStates())
 			{
-				All.Emplace(City, Each.Key);
+				// Kept over rounds: left as it is.
+				if (!Each.Value.bKept)
+				{
+					All.Emplace(City, Each.Key);
+				}
 			}
 		}
 	}
@@ -323,7 +337,7 @@ void UDreamCityInteractionSubsystem::TendRestore()
 		for (const FDreamCityId& Piece : Ids)
 		{
 			FDreamCityPieceState* State = Of.Value.States.FindToLearn(Piece);
-			if (State->Restore != EDreamCityPieceRestore::Unseen)
+			if (State->Restore != EDreamCityPieceRestore::Unseen || State->bKept)
 			{
 				continue;
 			}
@@ -401,6 +415,7 @@ void UDreamCityInteractionSubsystem::CapturePieces(const UDreamCityData& City, T
 
 void UDreamCityInteractionSubsystem::RestorePieces(const UDreamCityData& City, const TConstArrayView<FDreamCityPieceStateSaved> Saved)
 {
+	FinishBlocks();
 	UWorld* World = GetWorld();
 	const double Now = World ? World->GetTimeSeconds() : 0.0;
 	const TObjectKey<UDreamCityData> Key(&City);
@@ -451,7 +466,12 @@ void UDreamCityInteractionSubsystem::RestorePieces(const UDreamCityData& City, c
 	{
 		if (!Kept.Contains(Piece))
 		{
+			// Kept over rounds as the save was not: kept no longer.
 			RestorePiece(City, Piece);
+			if (PieceStateOf(City, Piece))
+			{
+				SetPieceStateAs(City, Piece, FDreamCityPieceState(), /*bCarryKept*/ false);
+			}
 		}
 	}
 	TArray<FString> Missing;
@@ -464,7 +484,7 @@ void UDreamCityInteractionSubsystem::RestorePieces(const UDreamCityData& City, c
 			Missing.Add(FString::Printf(TEXT("%s (%s%s)"), *Each.Piece.ToString(), *UEnum::GetValueAsString(Each.State.Where), Each.State.bReplaced ? TEXT(", drawn with another mesh") : TEXT("")));
 			continue;
 		}
-		SetPieceState(City, Each.Piece, Each.State);
+		SetPieceStateAs(City, Each.Piece, Each.State, /*bCarryKept*/ false);
 		if (FCityPieces* Of = Pieces.Find(Key))
 		{
 			if (FDreamCityPieceState* State = Of->States.FindToLearn(Each.Piece))

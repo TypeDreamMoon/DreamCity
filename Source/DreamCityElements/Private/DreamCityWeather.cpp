@@ -2,6 +2,7 @@
 
 #include "DreamCityWeather.h"
 
+#include "DreamCityAmbience.h"
 #include "DreamCityLog.h"
 #include "DreamCityNight.h"
 #include "Engine/World.h"
@@ -82,7 +83,8 @@ namespace DreamCity::Wind
 	FDreamCityWindSample At(const UWorld* World, const FVector& Position)
 	{
 		FDreamCityWindSample Out;
-		if (!World)
+		// Still air everywhere while the ambience keeps the wind off, whatever says otherwise.
+		if (!World || !DreamCity::Ambience::Of(World).bWind)
 		{
 			return Out;
 		}
@@ -275,6 +277,23 @@ namespace DreamCity::Weather
 			return LoadObject<UMaterialParameterCollection>(nullptr, DreamCity::Night::CollectionPath);
 		}
 
+		/** The world's ambience where it keeps Part off -- what is asked of it kept for when it is on again, and a line said
+		 *  the first time -- else none, to set it. */
+		UDreamCityAmbienceSubsystem* KeptOff(const UObject* Context, bool FDreamCityAmbience::* Part, const uint8 Bit, const TCHAR* What)
+		{
+			UDreamCityAmbienceSubsystem* Ambience = UDreamCityAmbienceSubsystem::Get(Context);
+			if (!Ambience || Ambience->GetAmbience().*Part)
+			{
+				return nullptr;
+			}
+			if (!(Ambience->Asked.Said & Bit))
+			{
+				Ambience->Asked.Said |= Bit;
+				UE_LOG(LogDreamCity, Log, TEXT("Dream City: the %s is asked for while the ambience keeps it off; kept for when it is on again"), What);
+			}
+			return Ambience;
+		}
+
 		FAutoConsoleCommandWithWorldAndArgs WeatherCommand(
 			TEXT("DreamCity.Weather"),
 			TEXT("Sets the weather the library's materials draw the city in: DreamCity.Weather <Wetness> [Snow] [Puddles], each 0 to 1; ")
@@ -348,6 +367,11 @@ void UDreamCityWeatherLibrary::SetWind(const UObject* WorldContext, const FVecto
 	{
 		return;
 	}
+	if (UDreamCityAmbienceSubsystem* Ambience = DreamCity::Weather::KeptOff(WorldContext, &FDreamCityAmbience::bWind, 1 << 2, TEXT("wind")))
+	{
+		Ambience->Asked.Wind = FVector(Velocity.X, Velocity.Y, FMath::Clamp(Gust, 0.0f, 1.0f));
+		return;
+	}
 	UKismetMaterialLibrary::SetVectorParameterValue(const_cast<UObject*>(WorldContext), Collection, DreamCity::Weather::Wind,
 		FLinearColor(static_cast<float>(Velocity.X), static_cast<float>(Velocity.Y), FMath::Clamp(Gust, 0.0f, 1.0f), 0.0f));
 }
@@ -368,6 +392,15 @@ void UDreamCityWeatherLibrary::SetWeather(const UObject* WorldContext, const FDr
 	{
 		return;
 	}
+	if (UDreamCityAmbienceSubsystem* Ambience = DreamCity::Weather::KeptOff(WorldContext, &FDreamCityAmbience::bWeather, 1 << 1, TEXT("weather")))
+	{
+		FDreamCityWeather Kept;
+		Kept.Wetness = FMath::Clamp(Weather.Wetness, 0.0f, 1.0f);
+		Kept.Snow = FMath::Clamp(Weather.Snow, 0.0f, 1.0f);
+		Kept.Puddles = FMath::Clamp(Weather.Puddles, 0.0f, 1.0f);
+		Ambience->Asked.Weather = Kept;
+		return;
+	}
 	UObject* Context = const_cast<UObject*>(WorldContext);
 	UKismetMaterialLibrary::SetScalarParameterValue(Context, Collection, DreamCity::Weather::Wetness, FMath::Clamp(Weather.Wetness, 0.0f, 1.0f));
 	UKismetMaterialLibrary::SetScalarParameterValue(Context, Collection, DreamCity::Weather::Snow, FMath::Clamp(Weather.Snow, 0.0f, 1.0f));
@@ -381,8 +414,17 @@ void UDreamCityWeatherLibrary::SetSeason(const UObject* WorldContext, const floa
 	{
 		return;
 	}
-	UObject* Context = const_cast<UObject*>(WorldContext);
 	const float Wrapped = DreamCity::Weather::WrapSeason(Season);
+	if (UDreamCityAmbienceSubsystem* Ambience = DreamCity::Weather::KeptOff(WorldContext, &FDreamCityAmbience::bSeasons, 1 << 0, TEXT("season")))
+	{
+		Ambience->Asked.Season = Wrapped;
+		if (bLitter)
+		{
+			Ambience->Asked.Litter = DreamCity::Weather::LitterOf(Wrapped);
+		}
+		return;
+	}
+	UObject* Context = const_cast<UObject*>(WorldContext);
 	UKismetMaterialLibrary::SetScalarParameterValue(Context, Collection, DreamCity::Weather::Season, Wrapped);
 	if (bLitter)
 	{
@@ -395,6 +437,11 @@ void UDreamCityWeatherLibrary::SetLitter(const UObject* WorldContext, const floa
 	UMaterialParameterCollection* Collection = DreamCity::Weather::Collection();
 	if (!Collection || !WorldContext)
 	{
+		return;
+	}
+	if (UDreamCityAmbienceSubsystem* Ambience = DreamCity::Weather::KeptOff(WorldContext, &FDreamCityAmbience::bSeasons, 1 << 0, TEXT("season")))
+	{
+		Ambience->Asked.Litter = FMath::Clamp(Litter, 0.0f, 1.0f);
 		return;
 	}
 	UKismetMaterialLibrary::SetScalarParameterValue(const_cast<UObject*>(WorldContext), Collection, DreamCity::Weather::Litter, FMath::Clamp(Litter, 0.0f, 1.0f));

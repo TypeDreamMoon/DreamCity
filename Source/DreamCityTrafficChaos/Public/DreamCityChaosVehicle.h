@@ -93,6 +93,7 @@ public:
 	UChaosWheeledVehicleMovementComponent* GetWheeledMovement() const;
 
 	virtual void PostInitializeComponents() override;
+	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(EEndPlayReason::Type Reason) override;
 
@@ -110,6 +111,10 @@ public:
 	virtual UPrimitiveComponent* GetTrafficBody() const override;
 	virtual FTransform GetTrafficOffset() const override;
 	virtual double GetTrafficWheelBase() const override;
+
+	/** As far as its SteeringCurve lets its front wheels turn at that speed, as the mean of them and to the side they turn
+	 *  least to; its full angle where its steering is not worked out (SetDriveInputs). */
+	virtual double GetTrafficSteerAngleAt(double Speed) override;
 	virtual bool IsWrecked() const override
 	{
 		return bWrecked;

@@ -22,6 +22,7 @@
 #include "DreamCityBakeCache.h"
 #include "DreamCityBinarySchema.h"
 #include "DreamCityBuildings.h"
+#include "DreamCityCity.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityGores.h"
 #include "DreamCityGuides.h"
@@ -1866,8 +1867,21 @@ namespace DreamCityDataVersion
 		 *  UDreamCityData::FarCards; Far.md). The number is a placeholder until the asset's versions are ordered as the branches
 		 *  merge. */
 		FarFacades = 63,
+		/** Its named anchors, its regions and their blockades (UDreamCityData::Anchors, Regions, Blockades; City.md, Anchors and
+		 *  Regions). The number is a placeholder until the asset's versions are ordered as the branches merge. */
+		Anchors = 64,
+		/** What an instance group shows in some rounds alone (FDreamCityInstanceGroup::Rounds; Runtime.md, Rounds). The number is a
+		 *  placeholder until the asset's versions are ordered as the branches merge. */
+		Rounds = 65,
+		/** The yellow line along the kerbs of its road classes' roads (FDreamCityBakedRoadClass::NoParking; Roads.md, The paint),
+		 *  which its traffic pulls over by only as it says. A city made before has none, and is pulled over by anywhere, as
+		 *  before. The number is a placeholder until the asset's versions are ordered as the branches merge. */
+		NoParking = 66,
+		/** The round its ground of no region opens in (UDreamCityData::NoneOpens; City.md, Regions). The number is a placeholder
+		 *  until the asset's versions are ordered as the branches merge. */
+		NoneOpens = 67,
 
-		Latest = FarFacades,
+		Latest = NoneOpens,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1900,6 +1914,23 @@ namespace DreamCityDataVersion
 const FDreamCityStreetDoors* UDreamCityData::DoorsAlong(const FDreamCityId& Road, const bool bRight) const
 {
 	return DreamCity::Doors::Along(StreetDoors, Road, bRight);
+}
+
+FName UDreamCityData::DistrictName(const FDreamCityId& District) const
+{
+	if (!District.IsValid())
+	{
+		return NAME_None;
+	}
+	const FDreamCityId Of = DreamCity::CityId(City);
+	for (const FName Name : DistrictNames)
+	{
+		if (DreamCity::DistrictId(Of, Name) == District)
+		{
+			return Name;
+		}
+	}
+	return NAME_None;
 }
 
 const TMap<FString, int32>& UDreamCityData::StreetsByName() const
@@ -2112,6 +2143,11 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::Schedules, !Lots.IsEmpty(), TEXT("its windows lit home by home and its shops' by their hours: they light one by one, as before") },
 		// Every city with lots keeps its buildings' facades for its far view now.
 		{ Version::FarFacades, !Lots.IsEmpty(), TEXT("its buildings' facades as its far view draws them: their boxes are drawn in bands, no window lit") },
+		// Nothing is lacking before Anchors: a .dct that names anchors or regions is a source changed since the bake.
+		// Any road class may paint a yellow line by its kerbs.
+		{ Version::NoParking, !RoadClasses.IsEmpty(), TEXT("the yellow lines by its kerbs: its traffic pulls over by them as by any kerb") },
+		// Every city with regions keeps the round its ground of no region opens in now.
+		{ Version::NoneOpens, !Regions.IsEmpty(), TEXT("the round its ground of no region opens in: it is open from the first, as before") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)
@@ -2260,6 +2296,10 @@ bool FDreamCityInstanceGroup::Serialize(FArchive& Ar)
 	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::Raised)
 	{
 		Ar << CullDistance;
+	}
+	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::Rounds)
+	{
+		Ar << Rounds;
 	}
 	return true;
 }
@@ -2868,6 +2908,7 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 			Added.Materials = Group.Materials;
 			Added.bDecal = Group.bDecal;
 			Added.Shown = Group.Shown;
+			Added.Rounds = Group.Rounds;
 			Added.Collision = Group.Collision;
 			Added.CullDistance = Group.CullDistance;
 			for (const int32 Index : *Here)
@@ -3050,18 +3091,23 @@ namespace DreamCity
 		Component.bEnableAutoLODGeneration = false;
 	}
 
-	void ApplyShown(UPrimitiveComponent& Component, const EDreamCityShown Shown)
+	void ApplyShown(UPrimitiveComponent& Component, const EDreamCityShown Shown, const uint8 Rounds)
 	{
-		// A piece shown by its shop's hours is its material's to show (Life.md, Shutters).
-		if (!DreamCity::IsShownByDay(Shown))
+		// A piece shown by its shop's hours is its material's to show (Life.md, Shutters); in every round, every round.
+		if (!DreamCity::IsShownByDay(Shown) && DreamCity::Rounds::Normal(Rounds) == DreamCity::Rounds::Every)
 		{
 			return;
 		}
 		Component.bEnableAutoLODGeneration = false;
+		// What some rounds alone show is no part of the navigation baked: a round marks it as it shows it (Runtime.md, Rounds).
+		if (DreamCity::Rounds::Normal(Rounds) != DreamCity::Rounds::Every)
+		{
+			Component.SetCanEverAffectNavigation(false);
+		}
 		UWorld* World = Component.GetWorld();
 		if (UDreamCityShownSubsystem* Switch = World ? World->GetSubsystem<UDreamCityShownSubsystem>() : nullptr)
 		{
-			Switch->Add(Component, Shown);
+			Switch->Add(Component, Shown, Rounds);
 		}
 	}
 

@@ -2,11 +2,13 @@
 
 // The traffic in a world: a city's traffic component fills its lanes round the players at once and draws every vehicle with an
 // instance standing on its lane, the way it drives; vehicles that go hand their instances on; a city baked again makes its
-// traffic again; and roads of a higher class are driven faster.
+// traffic again; roads of a higher class are driven faster; and nobody pulls over by an unbroken yellow line but one sent
+// there.
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityData.h"
 #include "DreamCityLaneGraph.h"
+#include "DreamCityRoadSurface.h"
 #include "DreamCityTrafficComponent.h"
 #include "DreamCityVehicleSim.h"
 #include "Engine/World.h"
@@ -165,6 +167,62 @@ bool FDreamCityTrafficComponentLimitTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(FString::Printf(TEXT("the street is driven at about its 30 km/h: %.1f"), StreetTop * 0.036), StreetTop * 0.036 < 36.0 && StreetTop * 0.036 > 20.0);
 	TestTrue(FString::Printf(TEXT("the one-way street of rank 4 faster, up to 60 km/h: %.1f"), OnewayTop * 0.036), OnewayTop > StreetTop * 1.3);
+	Traffic->DestroyComponent();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrafficComponentNoParkingTest, "DreamCity.Traffic.Component.NobodyPullsOverByAnUnbrokenYellowLineButOneSentThere",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrafficComponentNoParkingTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentGrid(*this));
+	// The grid's streets with an unbroken yellow line by their kerbs, its one-way street with a broken one.
+	FDreamCityBakedRoadClass* Street = City->RoadClasses.FindByPredicate([](const FDreamCityBakedRoadClass& Class) { return Class.Name == TEXT("Street"); });
+	FDreamCityBakedRoadClass* Oneway = City->RoadClasses.FindByPredicate([](const FDreamCityBakedRoadClass& Class) { return Class.Name == TEXT("Oneway"); });
+	if (!TestTrue(TEXT("the asset keeps its classes"), Street && Oneway))
+	{
+		return true;
+	}
+	Street->NoParking = uint8(EDreamCityNoParking::Solid);
+	Oneway->NoParking = uint8(EDreamCityNoParking::Dashed);
+
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	AActor* Holder = World->SpawnActor<AActor>();
+	UDreamCityTrafficComponent* Traffic = NewObject<UDreamCityTrafficComponent>(Holder);
+	Traffic->City = City.Get();
+	Traffic->SetViewers({ ViewerAt(FVector(0.0, 0.0, 1000.0)) });
+	Holder->SetRootComponent(Traffic);
+	Traffic->RegisterComponent();
+	Traffic->TickComponent(1.0f / 30.0f, LEVELTICK_All, nullptr);
+	const FDreamCityVehicleSim* Sim = Traffic->GetSim();
+	if (!TestNotNull(TEXT("the traffic is made"), Sim))
+	{
+		Traffic->DestroyComponent();
+		return true;
+	}
+	// On each lane long enough, a place to stand halfway along it, for a car 4.5 m long.
+	int32 StreetLanes = 0, StreetPlaces = 0, StreetSent = 0, OnewayLanes = 0, OnewayPlaces = 0;
+	for (int32 Track = 0; Track < Sim->GetGraph().NumLanes(); ++Track)
+	{
+		const FDreamCityTrack& Lane = Sim->GetGraph().GetTrack(Track);
+		const int32 SubEdge = City->Network.FindSubEdge(City->Traffic.Lanes[Track].SubEdge);
+		if (SubEdge == INDEX_NONE || Lane.Length < 3000.0)
+		{
+			continue;
+		}
+		const bool bOneway = City->Network.SubEdges[SubEdge].Class == TEXT("Oneway");
+		double At = 0.0;
+		const bool bPlace = Sim->FindStoppingPlace(Track, Lane.Length * 0.5, 450.0, Lane.Length, At);
+		const bool bSent = Sim->FindStoppingPlace(Track, Lane.Length * 0.5, 450.0, Lane.Length, At, /*bWhereItMust*/ true);
+		(bOneway ? OnewayLanes : StreetLanes) += 1;
+		(bOneway ? OnewayPlaces : StreetPlaces) += bPlace ? 1 : 0;
+		StreetSent += !bOneway && bSent ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("by the streets' unbroken line nobody pulls over: %d places on %d lanes"), StreetPlaces, StreetLanes), StreetLanes > 0 && StreetPlaces == 0);
+	TestTrue(FString::Printf(TEXT("but one sent there stands there: on %d of them"), StreetSent), StreetSent > 0);
+	TestTrue(FString::Printf(TEXT("by the one-way street's broken line people stop: %d places on %d lanes"), OnewayPlaces, OnewayLanes), OnewayLanes > 0 && OnewayPlaces > 0);
 	Traffic->DestroyComponent();
 	return true;
 }

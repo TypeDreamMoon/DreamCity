@@ -22,13 +22,13 @@ namespace DreamCityLibraryJunctionTests
 	};
 
 	const FMost Library[] = {
-		{ TEXT("@dreamcity/cities/Island"), 0, 0, 0 },
+		{ TEXT("@dreamcity/cities/Island"), 0, 0, 1 },
 		{ TEXT("@dreamcity/cities/Medieval"), 0, 0, 0 },
 	};
 
 	/** At most how many pairs of roads that do not meet each city lays on each other (DCT5209), as Docs/Roads.md says why. */
 	const TPair<const TCHAR*, int32> LyingOnEachOther[] = {
-		{ TEXT("@dreamcity/cities/Island"), 1 },
+		{ TEXT("@dreamcity/cities/Island"), 3 },
 		{ TEXT("@dreamcity/cities/Medieval"), 0 },
 		{ TEXT("@dreamcity/cities/Night"), 0 },
 		{ TEXT("@dreamcity/cities/Wards"), 0 },

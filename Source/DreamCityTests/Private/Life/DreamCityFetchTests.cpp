@@ -8,6 +8,8 @@
 #include "DreamCityCrowdComponent.h"
 #include "DreamCityCrowdSim.h"
 #include "DreamCityData.h"
+#include "DreamCityLaneGraph.h"
+#include "DreamCityPlaces.h"
 #include "DreamCityProject.h"
 #include "DreamCityTrafficComponent.h"
 #include "Engine/World.h"
@@ -86,8 +88,23 @@ bool FDreamCityFetchTest::RunTest(const FString& Parameters)
 		Agents->Tell(MoveTemp(Event));
 	};
 
-	// A van 8 m out from the door, at the kerb.
-	const FVector Van = Way->Location + Way->Forward * 800.0;
+	// A van at the kerb out from the door, on its side of the road as a delivery stands: a third of the way over from the door's
+	// sidewalk to the one across the road.
+	const FDreamCityWalkGraph& Walks = Crowd->GetSim()->GetWalks();
+	int32 NearEdge = INDEX_NONE;
+	int32 FarEdge = INDEX_NONE;
+	double NearAt = 0.0;
+	double FarAt = 0.0;
+	if (!TestTrue(TEXT("the sidewalks either side of the road"), FDreamCityPlaces::FindWalk(Walks, Way->Location, 1000.0, NearEdge, NearAt)
+		&& FDreamCityPlaces::FindWalk(Walks, Way->Location + Way->Forward * 2500.0, 1500.0, FarEdge, FarAt) && NearEdge != FarEdge))
+	{
+		return false;
+	}
+	const FVector Near = Walks.PointAt(NearEdge, NearAt);
+	const FVector Across = Walks.PointAt(FarEdge, Walks.NearestAlong(FarEdge, Near));
+	FVector Van = Near + (Across - Near) / 3.0;
+	Van.Z = Way->Location.Z;
+	AddInfo(FString::Printf(TEXT("the van %.0f cm out from the door, the road %.0f cm over between the sidewalks"), FVector::Dist2D(Van, Way->Location), FVector::Dist2D(Near, Across)));
 	Tell(Van, false);
 	Run(0.2);
 	TestEqual(TEXT("someone comes out to it"), Crowd->NumFetching(), 1);

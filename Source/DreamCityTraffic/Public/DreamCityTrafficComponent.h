@@ -289,6 +289,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles", meta = (Units = "s", ClampMin = "1"))
 	float StuckTime = 60.0f;
 
+	/** New vehicles come only on the lanes the players' own reach, none past a closed blockade (Traffic.md, Where vehicles
+	 *  come), and one left beyond it out of sight is taken away: whatever the crowd's people may go through. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles")
+	bool bTrafficReachOnly = true;
+
+	/** Vehicles find their way round a closed blockade (Traffic.md, Roads closed): the lanes its line crosses closed to them,
+	 *  as to what SetClosedRoads closes; off, they drive through it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles")
+	bool bRouteRoundBlockades = true;
+
 	/** The limit on a road, km/h, by the rank of its class: the first for rank 0 and 1, the next for 2, and so on; the last
 	 *  for every rank beyond. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving")
@@ -640,6 +650,23 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	int32 NumVehicles() const;
 
+	/** How many vehicles have faded from sight in a fade-out and are gone (UDreamCityDirectionSubsystem::FadeOut), and how many
+	 *  fade now. */
+	int32 GetFadedAway() const
+	{
+		return FadedAway;
+	}
+
+	int32 NumFading() const
+	{
+		return Fading.Num();
+	}
+
+	/** Whether it slows vehicles near a stimulus now (Life.md, Reactions). */
+	bool IsSlowing() const
+	{
+		return bSlowing;
+	}
 	/** How many of the traffic's actors are what Mode says; Stored, how many are put away. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	int32 NumActors(EDreamCityVehicleMode Mode) const;
@@ -697,6 +724,17 @@ public:
 
 	/** What else is in the lanes, for the traffic to stop behind, until told again: people on a crossing, say. */
 	void SetOtherObstacles(TArray<FDreamCityObstacle> InObstacles);
+
+	/**
+	 * Roads closed to the traffic (Traffic.md, Roads closed), by who closes them, until it says again: each a road of the
+	 * city by its sub-edge (FDreamCityLane::SubEdge), its lanes both ways and the movements onto them. Every source's
+	 * together, and with them the closed blockades (bRouteRoundBlockades): no vehicle's way goes into them, each whose way
+	 * did finds another, one that has none goes nowhere in particular; one on them already drives off. None, cleared.
+	 */
+	void SetClosedRoads(const UObject* Source, TArray<FDreamCityId> SubEdges);
+
+	/** What each source closes (SetClosedRoads), together, by sub-edge. */
+	TArray<FDreamCityId> GetClosedRoads() const;
 
 	/** The traffic's vehicles that are actors, and those it let go of or a player took: where each is, its size, how fast
 	 *  it goes. */
@@ -895,14 +933,18 @@ private:
 	AActor* Acquire(int32 Kind);
 	void Store(AActor* Actor, int32 Kind);
 
-	/** Lets go of a slot's body: the traffic drives it no more. */
-	void Lose(int32 Slot);
+	/** Lets go of a slot's body: the traffic drives it no more. Stuck, up against what the traffic does not know of, it is not
+	 *  taken up again. */
+	void Lose(int32 Slot, bool bStuck = false);
 
 	/** The pawns the local players control that collide: one that collides with nothing the traffic goes through. */
 	TArray<APawn*> PlayerPawns() const;
 
 	/** The frame the traffic places a vehicle in -- its middle on the road, facing its way -- of an actor. */
 	static FTransform GroundOf(const AActor& Actor);
+
+	/** Whether there is ground to stand on -- static or moving, not a vehicle -- under a place on the road, its own body aside. */
+	bool HasGroundUnder(const FVector& Place, const AActor* Itself) const;
 
 	UFUNCTION()
 	void OnVehicleHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComponent, FVector NormalImpulse, const FHitResult& Hit);
@@ -1103,6 +1145,25 @@ private:
 	double SlowAt = -1.0;
 	bool bSlowing = false;
 
+	/** The stimuli's incidents not taken as they came, while the world had the traffic take none (Life.md, Profiles): never taken. */
+	TSet<int32> Untaken;
+
+	/** The vehicles in a fade-out that has them fade (FDreamCityFadeOut::bVehiclesToo), by number: since when, by the traffic's clock,
+	 *  and for how long; and how many faded and are gone. */
+	TMap<uint32, TPair<double, double>> Fading;
+	int32 FadedAway = 0;
+	void TendFades();
+
+	/** The lanes the closed blockades cross, told the vehicles each time the regions change: as shut (bTrafficReachOnly), and
+	 *  closed with the roads closed (bRouteRoundBlockades, SetClosedRoads). */
+	void TendShut();
+	uint32 ShutVersion = 0;
+	const void* ShutState = nullptr;
+	bool bShutTold = false;
+
+	/** The roads each source closes (SetClosedRoads), by its key. */
+	TMap<TObjectKey<UObject>, TArray<FDreamCityId>> ClosedRoads;
+
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Reactions", meta = (Units = "cm", ClampMin = "0"))
 	float SlowReach = 4000.0f;
@@ -1231,6 +1292,20 @@ private:
 
 		/** The lamps its actor was last given. */
 		uint16 Lamps = 0;
+
+		/** Seconds its body has been told to go on and gone nowhere. */
+		double Pressed = 0.0;
+
+		/** Seconds its body has been told to go on and only crawled. */
+		double Crawled = 0.0;
+
+		/** The throttle its body was last given. */
+		float Throttle = 0.0f;
+
+		/** The speed a bend held its body to, cm/s, and until when in the traffic's time: until all of it is round, not its
+		 *  front alone. */
+		double BendHeld = 0.0;
+		double BendHeldUntil = -1.0;
 	};
 	TArray<FNear> Near;
 
@@ -1244,6 +1319,9 @@ private:
 		double Settled = 0.0;
 
 		bool bTaken = false;
+
+		/** Let go of up against what the traffic does not know of: not taken up again. */
+		bool bStuck = false;
 	};
 	TArray<FLoose> Loose;
 

@@ -9,6 +9,7 @@
 #include "DreamCityBehaviour.h"
 #include "DreamCityCrowdPerson.h"
 #include "DreamCityCrowdSim.h"
+#include "DreamCityDirection.h"
 #include "DreamCityDoorLocks.h"
 #include "DreamCityNoWays.h"
 #include "DreamCityOccupancy.h"
@@ -60,9 +61,9 @@ struct DREAMCITYCROWD_API FDreamCityPersonType
 
 	/**
 	 * What they look like far off: one mesh, facing +X, standing on the bottom of its bounds; its width is the room they
-	 * take. Drawn by instances, each with three custom data floats -- how far they have walked, cm; how fast they walk, cm/s,
+	 * take. Drawn by instances, each with six custom data floats -- how far they have walked, cm; how fast they walk, cm/s,
 	 * 0 sitting, leaning or lying; and how they are, 0 walking or standing, 1 sitting, 2 leaning, 3 lying (4 to 6 and 8 on
-	 * kept for other ways of being) -- for a material that animates the mesh in step with them. At a point someone uses,
+	 * kept for other ways of being); then whitened, faded and dropping frames, a game's (Life.md, Profiles) -- for a material that animates the mesh in step with them. At a point someone uses,
 	 * sitting, leaning or lying, an instance stands at the point, the point's reference its origin: a material's frame of
 	 * that pose is the body so, its root there. A material that says it has fewer pose frames than that -- its scalar Poses,
 	 * as a baked walk's does -- has the mesh made to look so: a little lower sat, laid flat lying.
@@ -265,6 +266,11 @@ public:
 	/** Someone stood still this long where no player sees them is taken away. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People", meta = (Units = "s", ClampMin = "1"))
 	float StuckTime = 120.0f;
+
+	/** People come only where the players can walk to, past a way shut -- a closed blockade's, a stage kept clear (Crowd.md,
+	 *  Where people come) -- but this far along the walkways beyond it, in sight of it: 0 for none. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People", meta = (Units = "cm", ClampMin = "0"))
+	float SeenPastBlockade = 8000.0f;
 
 	/** How fast people like to walk. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (Units = "cm/s", ClampMin = "10"))
@@ -570,6 +576,27 @@ public:
 	void SetPolicy(TSharedPtr<IDreamCityCrowdPolicy> InPolicy);
 
 	/**
+	 * Shuts these walk edges -- of its city's walk graph as it is baked -- to its people for Source, in place of what Source shut
+	 * before (Crowd.md, Ways shut): a blockade's, a stage kept clear. What any source shuts is shut; none given, Source's opened.
+	 * Kept when the crowd is made again; a source tells its own again after a bake, whose edges are others.
+	 */
+	void SetClosedWalkEdges(const UObject* Source, TArray<FDreamCityShutEdge> Edges);
+
+	void ClearClosedWalkEdges(const UObject* Source)
+	{
+		SetClosedWalkEdges(Source, {});
+	}
+
+	/** Every walk edge shut now, by any source, by edge. */
+	const TBitArray<>& GetClosedWalkEdges() const
+	{
+		return ShutNow;
+	}
+
+	/** Told after the walk edges shut change. */
+	FSimpleMulticastDelegate OnClosedWalkEdgesChanged;
+
+	/**
 	 * How someone off the walkways near the players -- knocked into a park, run from a car -- finds the way back to the walkway
 	 * nearest them: the points of a way from From to To, To last; false where there is none. Unset, the world's navigation
 	 * mesh, where it has one; with neither, they walk straight back from no further than 30 m.
@@ -683,6 +710,47 @@ public:
 		return Meshes;
 	}
 
+	/** This crowd's people as Profile has them, over the world's (UDreamCityDirectionSubsystem::SetCrowdProfile; Life.md,
+	 *  Profiles): at once, as the world's would be. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Crowd")
+	void SetProfile(const FDreamCityCrowdProfile& Profile);
+
+	/** Back to the world's profile. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Crowd")
+	void ClearProfile();
+
+	/** The profile its people go by now: its own, else the world's, else as v3. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Crowd")
+	FDreamCityCrowdProfile GetProfile() const;
+
+	/** How many dropped frames have begun since the crowd was made (FDreamCityCrowdProfile::GlitchEvery), and how many of its
+	 *  people drop frames now, fade from sight now (UDreamCityDirectionSubsystem::FadeOut), and have faded and are gone. */
+	int32 GetGlitchesBegun() const
+	{
+		return GlitchesBegun;
+	}
+
+	int32 NumGlitching() const
+	{
+		return Glitching.Num();
+	}
+
+	int32 NumFading() const
+	{
+		return Fading.Num();
+	}
+
+	int32 GetFadedAway() const
+	{
+		return FadedAway;
+	}
+
+	/** Of someone by Number, how white and how faded they are drawn, 0 to 1 each; 0 for anyone not fading. */
+	FVector2f FadeOf(uint32 Number) const;
+
+	/** The shared walk clock with the gait synced: how far anyone walking has walked on it, cm; under 0 otherwise. */
+	double GaitDistance() const;
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
@@ -692,6 +760,69 @@ public:
 #endif
 
 private:
+	/** The profile given this crowd over the world's; what of the world's direction was last taken, by its revision. */
+	TOptional<FDreamCityCrowdProfile> OwnProfile;
+	int32 DirectionSeen = INDEX_NONE;
+	bool bProfileNew = false;
+
+	/** The profile as last taken, and whether the world had stimuli off then; whether the sim has players to go round. */
+	FDreamCityCrowdProfile ProfileNow;
+	bool bReactionsOff = false;
+	bool bPassersTold = false;
+
+	/** Takes the world's direction as it changes: the profile's pace, jaywalking and stimuli; where none is to come, and where
+	 *  people fade (TendFades). */
+	void TendDirection();
+
+	/** The stimuli's incidents not taken as they came, while the profile or the world had them off: never taken. */
+	TSet<int32> Untaken;
+
+	/** Whether the people take stimuli now, the profile's and the world's say. */
+	bool TakesStimuli() const;
+
+	/** Where none comes, by walk edge (UDreamCityDirectionSubsystem's areas and fade-outs). */
+	TBitArray<> NoneCome;
+	bool NoneComesOn(int32 Edge) const
+	{
+		return NoneCome.IsValidIndex(Edge) && NoneCome[Edge];
+	}
+
+	/** The fade-outs as told, and the areas cleared now as fade-outs of their own. */
+	TArray<FDreamCityFadeOut> FadeOuts;
+
+	/** Those fading, by number: since when, by the crowd's clock, as which fade-out had them. */
+	struct FFading
+	{
+		double From = 0.0;
+		float WhitenTime = 0.0f;
+		float FadeTime = 0.5f;
+	};
+	TMap<uint32, FFading> Fading;
+	int32 FadedAway = 0;
+
+	/** Those in a fade-out, fading, and those faded, gone: out of the crowd, nothing told of it. */
+	void TendFades();
+
+	/** Dropped frames (FDreamCityCrowdProfile::GlitchEvery): how many are owed, and those dropping now -- till when, by the
+	 *  crowd's clock, drawn where they were as they began. */
+	double GlitchOwed = 0.0;
+	int32 GlitchesBegun = 0;
+	struct FGlitch
+	{
+		double Until = 0.0;
+		FTransform At;
+	};
+	TMap<uint32, FGlitch> Glitching;
+	void TendGlitches(TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** The players as things to go round, with the profile's StepAround: told the sim each step. */
+	void TendPlayersMet();
+
+	/** With StepAround, the players' characters move through the crowd's actors, ignoring them, and nobody else does: the
+	 *  pairs told so, to tell them again once it is not so (APawn::MoveIgnoreActorAdd). */
+	TMap<TPair<TObjectKey<APawn>, TObjectKey<AActor>>, TPair<TWeakObjectPtr<APawn>, TWeakObjectPtr<AActor>>> PassingThrough;
+	void TendPassingThrough(TConstArrayView<APawn*> Players);
+
 	UDreamCityData* SourceCity() const;
 	UDreamCityTrafficComponent* FindTraffic() const;
 
@@ -738,6 +869,15 @@ private:
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> Meshes;
 
 	TUniquePtr<FDreamCityCrowdSim> Sim;
+
+	/** The walk edges each source shuts, and all of them; told to the crowd as it is made, and as they change. */
+	TMap<TObjectKey<UObject>, TArray<FDreamCityShutEdge>> ShutBySource;
+	TBitArray<> ShutNow;
+	void ApplyShut();
+
+	/** Its city's closed blockades' walk edges shut, for the world's zones (UDreamCityZonesSubsystem), as the regions change. */
+	void ShutBlockades();
+	FDelegateHandle RegionsHearing;
 	TSharedPtr<IDreamCityCrowdPolicy> Policy;
 	FDreamCityFixedStep Clock;
 	bool bPopulated = false;
@@ -1085,6 +1225,10 @@ private:
 		int32 Hop = 0;
 		EDreamCityStimulusSpread Spread = EDreamCityStimulusSpread::None;
 		uint32 TurnBack = 0;
+
+		/** Running: the walk edge they were on a step ago, to turn them back where they come onto one towards what they run
+		 *  from; not kept over a save. */
+		int32 OnEdge = INDEX_NONE;
 
 		/** Looking on: the walkway off the incident they go to, its way there found in a step of its own (GawkRoutesPerStep);
 		 *  not kept over a save, as by then it was. */

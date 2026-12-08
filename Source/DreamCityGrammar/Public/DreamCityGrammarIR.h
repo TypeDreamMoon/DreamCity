@@ -414,6 +414,10 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 	UPROPERTY()
 	EDreamCityShown Shown = EDreamCityShown::Always;
 
+	/** Mesh: the rounds what it lays is shown in, a bit each (DreamCity::Rounds); none, every round. */
+	UPROPERTY()
+	uint8 Rounds = 0;
+
 	/** Point: three expressions, the way it faces along the scope's axes; empty faces out of a side face, along Y on a level
 	 *  scope. */
 	UPROPERTY()

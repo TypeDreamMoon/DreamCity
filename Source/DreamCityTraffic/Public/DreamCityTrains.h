@@ -80,6 +80,20 @@ public:
 		return Settings;
 	}
 
+	/** Where a train standing still at Station -- of Transit's, on this line -- on Track would stand: its middle at the
+	 *  station's, as the timetable stops it, facing the way trains go on that track. False where the station is not of this
+	 *  line, the line has no such track, or it is too short for a train. */
+	bool StandingPlace(const FDreamCityTransit& Transit, int32 Station, int32 Track, FDreamCityTrainPlace& OutPlace) const;
+
+	/** Stands the line's trains still from now on, one at each of Places: what PlaceOf gives of them at any time, none of its
+	 *  timetable's left. */
+	void Stand(TArray<FDreamCityTrainPlace> Places);
+
+	bool IsStanding() const
+	{
+		return bStanding;
+	}
+
 private:
 	/** One way between two stops: from where the train's front leaves to where it stops, on a track, going one way, and how
 	 *  long it stands there. */
@@ -123,6 +137,10 @@ private:
 	double Length = 0.0;
 	FDreamCityTrainSettings Settings;
 	TArray<FRound> Rounds;
+
+	/** The trains standing still, where Stand put them. */
+	TArray<FDreamCityTrainPlace> Standing;
+	bool bStanding = false;
 };
 
 /** What a train is told, over its timetable: by its behaviour, say. */

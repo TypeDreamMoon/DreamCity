@@ -15,6 +15,7 @@
 #include "EngineUtils.h"
 #include "HAL/FileManager.h"
 #include "MeshDescription.h"
+#include "DreamCityFixtureFiles.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -62,7 +63,7 @@ bool FDreamCityCellAttributesTest::RunTest(const FString& Parameters)
 		Unload.bResetTransBuffer = false;
 		UPackageTools::UnloadPackages(Unload);
 		FPackageName::UnRegisterMountPoint(Mount, Directory);
-		TestTrue(TEXT("removed the exact private fixture directory"), IFileManager::Get().DeleteDirectory(*Directory, false, true));
+		TestTrue(TEXT("removed the exact private fixture directory"), DreamCityEditorTests::DeleteFixtureDirectory(Directory));
 	};
 
 	// A triangle lying flat that a mesh authored normals leaning towards +X for, tangents square to them, a red vertex

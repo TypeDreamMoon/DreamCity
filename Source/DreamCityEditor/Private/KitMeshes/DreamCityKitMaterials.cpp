@@ -4,11 +4,15 @@
 
 #include "DreamCityLife.h"
 #include "DreamCityNight.h"
+#include "DreamCityLog.h"
+#include "DreamCityRoundLook.h"
+#include "DreamCityRoundWear.h"
 #include "DreamCityTrails.h"
 #include "DreamCityTrailsShaders.h"
 #include "DreamCityWeather.h"
 #include "DreamCityVehicleLook.h"
 #include "DreamCityBuildings.h"
+#include "DreamCityDecals.h"
 #include "DreamCityWords.h"
 #include "DreamCityFarComponent.h"
 #include "DreamCityFarFacades.h"
@@ -16,6 +20,7 @@
 #include "DreamCityFarTraffic.h"
 #include "DreamCityGrammarVM.h"
 #include "MaterialEditingLibrary.h"
+#include "Misc/PackageName.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
@@ -103,6 +108,7 @@ namespace DreamCity::KitMeshes
 		const FName LedgeDustName(TEXT("LedgeDust"));
 		const FName DirtColourName(TEXT("DirtColour"));
 		const FName WeatheredName(TEXT("Weathered"));
+		const FName BareColourName(TEXT("BareColour"));
 
 		// How much of a piece's grime shows at a point (FDreamCityInstanceGroup::Grimes): none where it has none; else all of it
 		// at its foot, up to a fifth of GrimeHeight over the ground it stands on, then fading smoothly out by GrimeHeight --
@@ -1049,6 +1055,15 @@ namespace DreamCity::KitMeshes
 		TrailsNow.ParameterName = DreamCity::Trails::NowParameter;
 		TrailsNow.Id = DreamCity::Trails::ParameterId(DreamCity::Trails::NowParameter);
 		TrailsNow.DefaultValue = 0.0f;
+		// And how the game's round looks (DreamCity::RoundLook): as the first, none of it, unless a round sets it, the same identity
+		// every time too.
+		for (const FName Parameter : { DreamCity::RoundLook::Peel, DreamCity::RoundLook::Cracks, DreamCity::RoundLook::Glitch, DreamCity::RoundLook::Damage })
+		{
+			FCollectionScalarParameter& Round = Parameters->ScalarParameters.AddDefaulted_GetRef();
+			Round.ParameterName = Parameter;
+			Round.Id = DreamCity::RoundLook::ParameterId(Parameter);
+			Round.DefaultValue = 0.0f;
+		}
 		Parameters->PostEditChange();
 		return Parameters;
 	}
@@ -1996,6 +2011,24 @@ namespace DreamCity::KitMeshes
 		Connect(Scalar(RoughnessName, 0.8f), Rougher, TEXT("A"));
 		Rougher->ConstB = 1.0f;
 		Connect(Product(Grimed, Scalar(TEXT("GrimeRoughness"), 0.6f)), Rougher, TEXT("Alpha"));
+		UMaterialExpression* Rough = Rougher;
+		// Worn as the round says (DreamCity::RoundWear), on the colour before it is lit as grime is: peeled to what lies under
+		// its skin, rough, where it is gone; dark along a crack; greyed and dimmed by the damage. Nothing read in the first round.
+		UTexture* const WearNoise = LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("%s.%s"), DreamCity::RoundWear::NoisePath, *FPackageName::GetShortName(DreamCity::RoundWear::NoisePath)));
+		if (Parameters && WearNoise)
+		{
+			FExpressionInput Unworn;
+			Unworn.Connect(0, BaseColour);
+			FExpressionInput UnwornRough;
+			UnwornRough.Connect(0, Rougher);
+			const DreamCity::RoundWear::FWorn Worn = DreamCity::RoundWear::Add(*Material, Unworn, UnwornRough, *Parameters, *WearNoise);
+			BaseColour = Worn.Colour;
+			Rough = Worn.Roughness;
+		}
+		else if (Parameters)
+		{
+			UE_LOG(LogDreamCity, Warning, TEXT("%s: %s is not there, so it does not wear as the rounds go on"), *Name.ToString(), DreamCity::RoundWear::NoisePath);
+		}
 		UMaterialExpression* TileNormal = nullptr;
 		if (bRoofTiles)
 		{
@@ -2036,7 +2069,7 @@ namespace DreamCity::KitMeshes
 		// The weather (CreateWeatherFunction), on the colour before it is lit, a tiled roof's tiles smoothed under water or snow:
 		// how wet, how glossy and how snowy as the master's parameters say, how high the piece stands as its custom data 4 says.
 		// Nothing while the collection's weather is 0, so a surface under no weather is drawn as it was, to the pixel.
-		UMaterialExpression* Roughness = Rougher;
+		UMaterialExpression* Roughness = Rough;
 		FString ColourPin;
 		FString RoughnessPin;
 		FString NormalPin;
@@ -2062,7 +2095,7 @@ namespace DreamCity::KitMeshes
 			};
 			const TPair<FName, UMaterialExpression*> Inputs[] = {
 				{ TEXT("BaseColor"), BaseColour },
-				{ TEXT("Roughness"), Rougher },
+				{ TEXT("Roughness"), Rough },
 				{ TEXT("Normal"), TileNormal },
 				{ TEXT("Rel"), Rel },
 				{ TEXT("Rise"), Data(4, -100000.0f) },
@@ -2940,8 +2973,40 @@ namespace DreamCity::KitMeshes
 		Lit->DefaultValue = true;
 		Lit->A.Connect(0, Unfaced);
 		Lit->B.Connect(0, LiteWindows);
-		UMaterialEditingLibrary::ConnectMaterialProperty(Shown, FString(), MP_BaseColor);
-		UMaterialEditingLibrary::ConnectMaterialProperty(Lit, FString(), MP_EmissiveColor);
+		// Worn as the game's round says (MPC_DreamCity's RoundPeel and RoundDamage; DreamCityRoundLook.h), as the near masters wear
+		// their pieces, coarser: peeled to BareColour in patches 8 m across fixed over the world, more of them as Peel grows; greyed
+		// and dimmed by the damage, its lit windows dimmed too. A crack is too thin to see from far, a glitch too quick. Nothing in
+		// the first round, where all is 0.
+		UMaterialExpressionVectorParameter* Bare = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
+		Bare->ParameterName = BareColourName;
+		Bare->DefaultValue = FLinearColor(0.42f, 0.40f, 0.37f);
+		UMaterialExpression* const Peel = Collected(DreamCity::RoundLook::Peel, 0.0f);
+		UMaterialExpression* const Damage = Collected(DreamCity::RoundLook::Damage, 0.0f);
+		const TPair<FName, UMaterialExpression*> WornInputs[] = {
+			{ TEXT("Colour"), Shown },
+			{ TEXT("Bare"), Bare },
+			{ TEXT("WorldPos"), Where },
+			{ TEXT("Peel"), Peel },
+			{ TEXT("Damage"), Damage },
+		};
+		UMaterialExpressionCustom* Worn = Custom(TEXT("Far round wear"), CMOT_Float3, TEXT(
+			"float3 c = Colour;\n"
+			"if (Peel + Damage > 0.0)\n"
+			"{\n"
+			"    float3 Patch = floor(WorldPos / 800.0);\n"
+			"    float h = frac(sin(dot(Patch, float3(12.9898, 78.233, 37.719))) * 43758.5453);\n"
+			"    c = lerp(c, Bare, step(1.0 - saturate(Peel) * 0.75, h));\n"
+			"    float grey = dot(c, float3(0.3, 0.59, 0.11));\n"
+			"    c = lerp(c, grey.xxx, 0.5 * saturate(Damage)) * (1.0 - 0.3 * saturate(Damage));\n"
+			"}\n"
+			"return c;\n"), WornInputs);
+		const TPair<FName, UMaterialExpression*> DimInputs[] = {
+			{ TEXT("Lit"), Lit },
+			{ TEXT("Damage"), Damage },
+		};
+		UMaterialExpressionCustom* Dimmed = Custom(TEXT("Far round dim"), CMOT_Float3, TEXT("return Lit * (1.0 - 0.5 * saturate(Damage));\n"), DimInputs);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Worn, FString(), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Dimmed, FString(), MP_EmissiveColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.85f), FString(), MP_Roughness);
 		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
 
@@ -3456,6 +3521,76 @@ namespace DreamCity::KitMeshes
 		return Material;
 	}
 
+	UMaterial* CreateHologramMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	{
+		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		const auto Scalar = [&Make](const FName Parameter, const float Default)
+		{
+			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		};
+		UMaterialExpressionVectorParameter* Tint = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
+		Tint->ParameterName = TEXT("Tint");
+		Tint->DefaultValue = FLinearColor(0.22f, 0.72f, 1.0f);
+		UMaterialExpression* NightInput = Scalar(TEXT("NightValue"), 0.0f);
+		if (Parameters)
+		{
+			UMaterialExpressionCollectionParameter* Night = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+			Night->Collection = Parameters;
+			Night->ParameterName = DreamCity::Night::Parameter;
+			Night->ParameterId = Parameters->GetParameterId(DreamCity::Night::Parameter);
+			NightInput = Night;
+		}
+
+		// Its edge seen side on brightest, its middle a quarter of it; fine lines 6 cm apart climbing it, a band sweeping up a
+		// 2.4 m length of it in four seconds; one frame in a dozen or so a flicker down to two thirds.
+		UMaterialExpressionCustom* Light = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+		Light->OutputType = CMOT_Float3;
+		Light->Description = TEXT("Hologram light");
+		Light->Code = TEXT(
+			"float3 view = normalize(Camera - Pos);\n"
+			"float rim = pow(1.0 - saturate(abs(dot(normalize(Normal), view))), 2.0);\n"
+			"float lines = 0.55 + 0.45 * smoothstep(0.15, 0.35, abs(frac(Pos.z / 6.0 - Time * 0.6) - 0.5));\n"
+			"float band = smoothstep(0.42, 0.5, abs(frac(Pos.z / 240.0 - Time * 0.25 - Random * 3.1) - 0.5));\n"
+			"float n = frac(sin(floor(Time * 14.0) * 12.9898 + Random * 78.233) * 43758.5453);\n"
+			"float flicker = n < 0.08 ? 0.66 : 1.0;\n"
+			"float glow = Glow * ((0.25 + 0.75 * rim) * lines + 0.8 * band);\n"
+			"return Tint * glow * flicker * lerp(Day, AtNight, Night);\n");
+		Light->Inputs.Reset();
+		const TPair<FName, UMaterialExpression*> Inputs[] = {
+			{ TEXT("Pos"), Make(UMaterialExpressionWorldPosition::StaticClass()) },
+			{ TEXT("Camera"), Make(UMaterialExpressionCameraPositionWS::StaticClass()) },
+			{ TEXT("Normal"), Make(UMaterialExpressionVertexNormalWS::StaticClass()) },
+			{ TEXT("Time"), Make(UMaterialExpressionTime::StaticClass()) },
+			{ TEXT("Random"), Make(UMaterialExpressionPerInstanceRandom::StaticClass()) },
+			{ TEXT("Night"), NightInput },
+			{ TEXT("Tint"), Tint },
+			{ TEXT("Glow"), Scalar(TEXT("Glow"), 1.0f) },
+			{ TEXT("Day"), Scalar(TEXT("Day"), 0.8f) },
+			{ TEXT("AtNight"), Scalar(TEXT("AtNight"), 3.0f) },
+		};
+		for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+		{
+			FCustomInput& Each = Light->Inputs.AddDefaulted_GetRef();
+			Each.InputName = Input.Key;
+			Each.Input.Connect(0, Input.Value);
+		}
+		UMaterialEditingLibrary::ConnectMaterialProperty(Light, FString(), MP_EmissiveColor);
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+
+		// Light alone, added over what is behind, from either side; drawn by a city's instances, never Nanite.
+		Material->BlendMode = BLEND_Additive;
+		Material->SetShadingModel(MSM_Unlit);
+		Material->TwoSided = true;
+		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		return Material;
+	}
+
 	UMaterial* CreateAdMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Words, UTexture* NoWords)
 	{
 		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
@@ -3808,6 +3943,25 @@ namespace DreamCity::KitMeshes
 	UMaterial* CreateMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Season)
 	{
 		return MakeMaster(Outer, Name, false, Parameters, Weather, nullptr, nullptr, Season);
+	}
+
+	UMaterial* CreateFacesMaster(UObject* Outer, const FName Name, const bool bRoofTiles, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Season)
+	{
+		UMaterial* Material = MakeMaster(Outer, Name, bRoofTiles, Parameters, Weather, nullptr, nullptr, Season);
+		Material->MaterialDecalResponse = MDR_None;
+		Material->PostEditChange();
+		return Material;
+	}
+
+	bool IsFaceStreet(const FString& Path)
+	{
+		const FString Name = FPackageName::GetShortName(Path);
+		if (!Name.StartsWith(TEXT("MI_")))
+		{
+			return false;
+		}
+		const int64 Value = StaticEnum<EDreamCitySurfaceKind>()->GetValueByNameString(Name.RightChop(3));
+		return Value != INDEX_NONE && DreamCity::Decals::OfKind(static_cast<EDreamCitySurfaceKind>(Value)) == EDreamCityDecalTaking::Refuses;
 	}
 
 	UMaterial* CreateRoofMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Season)

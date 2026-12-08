@@ -160,9 +160,10 @@ What it lets through (`IsDoorLocked(City, Item, User, Side, OutSaidBy)`, `EDream
 
 1. what a game set for that door alone, `SetDoorAccess(City, Item, Access, Owner)` -- kept with how it stands, put back with
    its owner (`RestoreOwned`) or as a new round begins;
-2. the interiors' rule, and 3. the shops' rule, each an `IDreamCityDoorRule` registered with `SetDoorRule`: given the door, who
+2. the region its lot is of, shut (Regions shut, below): locked;
+3. the interiors' rule, and 4. the shops' rule, each an `IDreamCityDoorRule` registered with `SetDoorRule`: given the door, who
    would go through, from which side and the hour of the city's clock (`FDreamCityDoorQuery`), it says, or says nothing;
-4. the interaction's own: a shop's door open from outside from ten to ten (`ShopOpens`, `ShopCloses`), a home's to those who
+5. the interaction's own: a shop's door open from outside from ten to ten (`ShopOpens`, `ShopCloses`), a home's to those who
    live there -- as a city's life says first, where it registers who lives where (`SetHomeRule`, `IDreamCityHomeRule`), else
    as their crowd says (`IDreamCityResidents`) -- and, where neither says, to a game's characters and a story's people but
    not the players; any other open; every door from inside.
@@ -173,10 +174,41 @@ the city -- for the navigation to mark its doorways again; a rule whose answers 
 every door or of the doors of some ways out, and finds the door of a way out by `DoorItemOf`. All of it on the game thread. A player's interactor opens the door before them
 (Interact), or shuts it; a crowd's people near the players open a door for real as they go in through it (`Crowd.md`).
 
+## Regions shut
+
+A city's lots are each of a region (`FDreamCityLot::Region`, the region of its block; City.md, Regions), and a game opens them
+round by round: what keeps a world's regions -- a game's zones -- says which are open now (`IDreamCityRegionState`, set for the
+world by `DreamCity::Regions::SetState`, and telling `DreamCity::Regions::OnChanged` as they open or shut; `DreamCityRegionState.h`).
+With none set every region is open. While a lot's region is shut:
+
+- **Its doors are locked** (`EDreamCityDoorLayer::Region`, after a game's word for the door and before the interiors' rule):
+  to the player, to a game's characters and a story's people, and to the navigation, asking for nobody in particular -- so its
+  doorways are marked locked on it -- and to the city's crowd too unless the project lets the crowd by
+  (`UDreamCityRegionSettings::bBlockadesStopCrowd`, Project Settings, Dream City Regions; on by default). A door that swings or
+  slides is shut by itself.
+- **Its ways out that nothing closes are stopped up**, where the lot faces a road of a region open
+  (`FDreamCityLot::FacesRegions`): a door point of it whose door is walked through (`Kind = Pass`, a curtain) or that has no
+  door at all -- an open shop front into its room -- is closed by a box of its width, 2.5 m high, standing in its doorway, that
+  stops pawns and nothing else: no ray, no piece flung. `DreamCity::Interaction::ForEachBlockedOpening` gives them
+  (`FDreamCityBlockedOpening`: where on its threshold, which way out, how wide and high) for the navigation to mark them shut,
+  told by `DreamCity::Interaction::OnBlockedOpeningsChanged` once their boxes are made.
+
+A door that is one of a blockade's pieces (`FDreamCityBlockade::Pieces`) -- a station hall's fare gates, the flaps of its Gate
+blockade -- is locked the same way, by the same layer, while the region state keeps that blockade closed
+(`IDreamCityRegionState::IsBlockadeClosed`, `DreamCity::Regions::IsBlockadeClosed`), whatever its lot's region: no box stands in
+its way, the flap shut is the way stopped. A game's word for the door is over it still. The gates' pieces are named
+`DreamCity::Interaction::StationGates::Cabinet` and `Flap` (`FareGateCabinet`, `FareGateFlap`) until the kit they are in is
+settled (`DreamCity.Interact.Doors.AStationsGatesAreLockedWhileItsGateBlockadeIsClosed`).
+
+As the regions open or shut, or a blockade closes or opens, every door is asked of again (`OnDoorAccessChanged`) and the openings stopped up made again; a city
+drawn after has its own looked at as its first cell is. All of it on the game thread
+(`DreamCity.Interact.Doors.AShutRegionsDoorsAreLockedAndItsWaysOutStoppedUp`).
+
 ## Pieces changed
 
 How a city's pieces stand where they differ from how they were baked is kept in the world's interaction by their
-identities, a table a city (`FDreamCityPieceStates`), at most 4096 of them, each change numbered: there still but drawn with
+identities, a table a city (`FDreamCityPieceStates`), at most 4096 of them that may be put back besides those held to (an
+owner's, kept over rounds, carried: `IsHeldTo`, however many), each change numbered: there still but drawn with
 another mesh, moved, hidden, carried by someone or put away (`FDreamCityPieceState`). A piece so changed has its original instance scaled to nothing where
 its cell is drawn -- nothing drawn, nothing to hit -- and again as its cell is drawn again or first drawn, a baked cell, a cell
 grown as the game runs and a preview's square alike (`DreamCity::Drawn`, told by each as it draws a cell and as it goes); what
@@ -186,12 +218,18 @@ light -- and a hit there tells which piece it is, as a hit on a city's own insta
 
 Any piece -- not only one that is used -- is hidden, or drawn with another mesh in its place, by whoever owns the change, and
 put back by itself or with all its owner changed (`HidePiece`, `ReskinPiece`, `RestorePiece`, `RestoreOwned`, an owner a
-name, kept over a save): a shop's room hiding its window, say. A piece the city draws no instance of -- drawn as the triangles
+name, kept over a save): a shop's room hiding its window, say. Pieces a rule keeps out of sight rather than a change -- a
+blockade's props while it is open -- are withheld instead (`SetPiecesWithheld`, `IsPieceWithheld`): drawn as nothing and
+colliding with nothing in every cell drawn of them, now or later, as one hidden is, but no state of theirs is kept, saved or
+counted, a new round or a load leaves them so, and the cells drawn now are gone through once for each batch. A state of a
+piece's own goes on over it -- one hidden by its owner stays hidden as it is shown again; one changed by nobody who holds to
+it (knocked over, moved) is put back as baked as it is withheld; one let go of while withheld stays out of sight until it is
+shown. A piece the city draws no instance of -- drawn as the triangles
 of a bend or a cut -- is none to change (`DCI1011`). Each change is told as the box the piece stood in and the box it stands in
 now, either empty where it stood or stands nowhere (`OnAreaChanged`): what the navigation is made again round -- but for a
 door's, whose opening and lock are told as its access (`OnDoorAccessChanged`). What of the pieces that move stands in the
 way within a box now -- those that react or may be carried, no door: where they were baked, as baked or bent there, and
-those moved where they are now; none carried, going, put away or hidden -- is listed by `ForEachObstacle`, each piece once
+those moved where they are now; none carried, going, put away, hidden or withheld -- is listed by `ForEachObstacle`, each piece once
 with the box it stands in: what the navigation's obstacles are made of round what `OnAreaChanged` says. Who keeps something
 of each cell drawn -- the navigation does (`Navigation.md`, What moves) -- hears of it as the interaction takes it in, with
 the box its pieces are drawn in, and as it goes (`OnCellDrawn`, `OnCellGone`).
@@ -228,6 +266,12 @@ after it, less what the hit gave it: how it came, not how it bounced, whatever t
 bodies are made on another thread -- a cell streamed in -- and as a piece of theirs is taken up or put back: the engine, letting
 one instance's body go, would leave the rest of the mesh told of none. None of a city's pieces set going -- knocked over,
 kicked, flung as one broke, thrown from a hand -- knocks over another: no piece falls on the next and down the street they go.
+What hit it weighed counts, where it is a body (`Knock`'s `Mass` otherwise): of how fast it came, the piece feels as much as a
+thing so much heavier or lighter gives one of its own as the two bounce apart -- all of it at most -- and is set going as fast
+as the two would go on together. A thing far lighter knocks over nothing heavy however fast it comes; a car sets a lamp going a
+little slower than it came. Set going by one of the city's movers -- a car of its traffic, a player -- as fast as it says it
+goes; by another thing, no faster than that goes after the hit or, where that is slower, than knocks the piece over: the
+impulse a hit says has in it what the physics adds to push the two apart, and would fling a lamp twenty metres.
 
 Each is told among the agents' events (`DreamCity.Event.Piece.Knocked`, `.Kicked`, `.Bent`), with what did it, how fast and
 how it went (`FDreamCityPieceEvent`). A lamp knocked over, moved, bent or hidden has its own lights -- its item's links that
@@ -286,8 +330,11 @@ put down, thrown, put away or placed as asked is said (`DCI1015`), and nothing i
 A piece changed is put back as its state's `Restore` says: knocked, bent or broken, by default once nobody has seen it for ten
 minutes -- its react's `Restore = Unseen(...)` its own time, `Never` and `Round` as they say -- looked at every second: no
 player sees where it is or where it was, and all are 60 m off or more. An owner's change is put back by its owner alone. As a
-new round begins every piece is put back, its owner's too; and, too many changed, the one changed longest ago and seen by
-nobody lately, none carried (`DCI1009`). A piece carried, put away, put down, thrown, or fallen as what it stood on was taken,
+new round begins every piece is put back, its owner's too; and, more than 4096 changed that may be put back, the one changed
+longest ago and seen by nobody lately (`DCI1009`, with how many there are and how many are held to) -- none held to: no
+owner's, none kept over rounds, none carried, nor counted among them, so that a story's gates and a room's hidden pieces by
+the thousand leave the rest their room. One kept over rounds is left as it is by all of these (A story's pieces).
+A piece carried, put away, put down, thrown, or fallen as what it stood on was taken,
 is kept until a new round. Put back, a piece's points are on again as its state no longer puts them off; and taken back from a
 save, off again as the state the save kept says.
 
@@ -299,6 +346,72 @@ put away, put away. Taken back, they stand as they did; what the city draws no i
 again since -- is said and let go, each and how many (`DCI1008`), and the rest are put back. `SaveState` and `LoadState` write
 it to and read it from a game's own archive, meshes and materials by their names, bound to no save game; `ChangesSince` gives
 the changes after a numbered one and what was put back since -- what a game sends on to others.
+
+## Snapshots
+
+A game takes how the pieces of some of a city's blocks stand into memory, `CaptureBlocks(City, Blocks)` -- as a stretch of
+its story begins, say -- and puts them back so, `RestoreBlocks(City, Snapshot)`, as it falls apart: each block of the
+snapshot as it was taken, all in that frame, its pieces that stand otherwise and the snapshot had not put back; every other
+block left as it is. Or it puts some blocks back as baked, `ResetBlocks(City, Blocks)`. Each piece is of the block it was
+baked in, by where it was baked: a bench on a road's sidewalk of the block on that side of the road, and one knocked into
+the next block of its own still. Blocks given none, every block's and what stands on none; `NumChangedIn` counts a block's
+changed. Where pieces changed is told once as all are set, each place one box (`OnAreaChanged`, `IsTellingAreas` true as it
+is), then `OnAreasTold` once, and what stands in the way once: the navigation gathers the cells the places meet and makes
+each again once, not once for each piece or place there.
+
+Where setting many pieces in a frame would show, a game spreads it over frames, `SetBlockSpread` (`FDreamCityBlockSpread`,
+off as made): what is set is worked out in the frame asked and its pieces set at most so many a frame (`PiecesPerFrame`), or
+for so long a frame (`MillisecondsPerFrame`, at least one piece), the first share in that frame; where pieces changed and what
+stands in the way still told once, as the last is set, and `OnBlocksSet` said then. Spread, `RestoreBlocks` gives back what
+it worked out -- `PutBack` and `ResetBlocks`'s count what is to be put back, not what was. `IsSettingBlocks` says whether
+blocks are being set yet, `FinishBlocks` sets the rest at once, and `GetBlockSpreadStats` how the last were set: over how many
+frames, the longest frame's share and how long the telling took. Taking blocks, taking back or resetting others, taking back
+the whole city or some pieces, or a save of the crowd's, finishes those being set first; turned off, so does the switch. Off,
+it all happens in the frame asked as before.
+
+A snapshot (`FDreamCityBlockSnapshot`) keeps what a save keeps of each piece that stands other than baked -- knocked over,
+broken, bent, moved, a door open, a game's flags; one going where it is now, one carried put down where it is, taken from
+whoever carries it as the snapshot is taken back (`OnCarryLost`) -- and of each block its print: where its middle is, how
+large it is, its region, the roads round it and its corners -- where its boundary turns from one of them to another. What an
+owner hid or drew another in place of is the owner's, and a door's lock a game's to set as it goes: neither is taken, put
+back or reset. What was flung from a piece broken is not kept: a piece broken is taken back broken, nothing flung. A snapshot
+is kept in memory; every field is a save's, should a game write it.
+
+Baked anew, a block whose identity is no more is found again by its print (`DreamCity::Blocks::Follow`): the block of its
+region whose middle is within 8 m and whose area is from half to twice, sharing the most of its roads, then of its corners,
+then the nearest; a
+piece whose identity is no more, by its kit's slot within a metre of where it was baked, in its block. A block not found is
+left as the city has it, its pieces lost. `RestoreBlocks` gives back what it did block by block
+(`FDreamCityBlockRestoreReport`) and says it in a line (`DCI1025`), a warning where a block or a piece was not found.
+
+`DreamCity::Blocks` (`DreamCityBlockQuery.h`) asks of a city's blocks on any thread, by their shapes to the road centrelines,
+not their bounds: the block a point is in (`BlockAt`, none on a centreline or outside the city), those a circle or a polygon
+meets (`BlocksWithin`, `BlocksIn`, by identity), a block's region (`RegionOf`).
+
+A blueprint asks the same of a city (`UDreamCityBlocksLibrary`: `BlockAt`, `BlocksWithin`, `BlocksIn`, `FindBlock`,
+`RegionOfBlock`) and takes, puts back and resets blocks through the city's interaction component (`CaptureBlocks`,
+`RestoreBlocks`, `ResetBlocks`, `NumChangedIn`), each block named by its identity as text. A name that is no block's is said
+(`DCI1026`) and left out; of names none of which is a block's, nothing is taken or reset -- not the whole city, as none named
+is. How long taking back 200 pieces takes is timed by `CityPerf.Interact.Blocks`.
+
+## A story's pieces
+
+A piece a story changes for good -- a kiosk broken that stays broken -- is kept as it is over rounds, `SetPieceKept(City,
+Piece, true)`, whether it stands as baked yet or not: a new round, its block put back as baked (`ResetBlocks`), nobody having
+seen it for a while and too many pieces changed leave it as it is, however it is changed since. `RestorePiece` puts it back as
+baked and a snapshot taken back sets it as the snapshot had it, kept still either way; `SetPieceKept(City, Piece, false)` lets
+it go, as it stands, to be put back as any piece is. Being kept is a game's to set, as a door's lock is: no snapshot takes
+it; a save does.
+
+A gate a story opens and shuts is a door of a kit, its react `Knock = Fixed; Kick = Fixed;` where nothing should break it
+open: `SetGateOpen(City, Item, bOpen)` opens it -- the story's lock let go, opened as if forced -- or shuts it and locks it,
+`Owner` the story's (`"Story"` unsaid), so that nobody opens it, the navigation as a door locked, until the story opens it.
+The lock is let go as a new round begins, as every game's is: a story sets it each round.
+
+A game finds the pieces by the anchor and a tag a city's .dct and grammars give them (City.md, Story pieces):
+`UDreamCityStoryLibrary` finds the nearest, reskins it or keeps it, and opens or shuts every door tagged `gate` on an
+anchor's lot through `SetGateOpen`, `Owner` `Story`, each leaf kept over rounds (`SetPieceKept`) so that the city does not put
+it back as it puts back the oldest of the pieces it changed.
 
 ## Seen and counted
 
@@ -334,7 +447,7 @@ gives it back at once, a save and a load. What the doors, the points used and th
 | `DCI1006` | warning | a point component has a key another has already: what is held of it is not kept |
 | `DCI1007` | display | a crowd's people of a type have no pose for a kind of point near the players: they stand by it, holding it |
 | `DCI1008` | warning | a save taken back changed a piece the city draws no instance of now -- baked again since: let go, each said and how many |
-| `DCI1009` | display | a city has as many pieces changed as are kept: the oldest seen by nobody lately put back |
+| `DCI1009` | display | a city has more pieces changed that may be put back than are kept (how many, and how many held to): the oldest seen by nobody lately put back |
 | `DCI1010` | display | as many pieces have a body of their own as may: one more is not given one now |
 | `DCI1011` | warning | a piece to hide, draw with another mesh or set going is none the city draws as an instance |
 | `DCI1012` | warning | a point's `Event` names no registered gameplay tag: used is told without it, said once each |
@@ -350,6 +463,8 @@ gives it back at once, a save and a load. What the doors, the points used and th
 | `DCI1022` | display | more points come within reach of the players in a frame than are made a frame: the rest made the frames after |
 | `DCI1023` | warning | a slot claimed or taken into use through the Smart Objects that Dream City will not have them hold: put out of it |
 | `DCI1024` | warning | no Smart Object definitions named, or none of a kind of point: those points not made Smart Objects, said once each |
+| `DCI1025` | log, warning | a snapshot of blocks taken back: how many of its blocks and pieces by identity, found again and not found; a warning where any was not, or a block to take is none |
+| `DCI1026` | warning | a blueprint named a block of a city's that is none, to take, reset or count: left out |
 | `DCG5082` | warning | a piece of a slot that moves is bent onto a curve (`Fit = Deform`): drawn as triangles, it does not move and is no item |
 
 ## Not yet

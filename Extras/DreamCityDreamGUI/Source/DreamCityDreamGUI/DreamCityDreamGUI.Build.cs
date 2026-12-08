@@ -8,6 +8,6 @@ public class DreamCityDreamGUI : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "DeveloperSettings", "DreamCityCore", "DreamCityElements" });
-		PrivateDependencyModuleNames.AddRange(new string[] { "DreamGUI", "DreamCityGrammar" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "DreamGUI", "DreamCityGrammar", "DreamCityInteraction" });
 	}
 }

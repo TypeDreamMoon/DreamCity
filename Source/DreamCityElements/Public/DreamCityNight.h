@@ -130,8 +130,9 @@ namespace DreamCity::Night
 	 * - A shop's sign that keeps its shop's hours (Light.X 0, Light.Z its hours): lit while the shop is open, and half of them
 	 *   all night, by Light.Y.
 	 * - Any other window as the table has it.
+	 * With bShopsAlwaysOpen, every shop's sign and front that keeps its shop's hours as while it is open (Life.md, Ambience).
 	 */
-	DREAMCITYELEMENTS_API bool WindowLit(const FVector3f& Light, float Rise, double Hour);
+	DREAMCITYELEMENTS_API bool WindowLit(const FVector3f& Light, float Rise, double Hour, bool bShopsAlwaysOpen = false);
 
 	/** The library's routines' shares, Worker, Student, Idler, Staff, Nightowl, NightShift, as a home's windows go by them; and
 	 *  the share of the homes of each whose lights are on at Hour. */
@@ -144,8 +145,10 @@ namespace DreamCity::Night
 
 	/** The same as material code, for a Custom node: WindowLitCode with inputs Light (float3), Rise and Hour returns 1 where the
 	 *  window is lit, else 0, and -1 for no window; WindowColourCode with inputs Light and NightColour returns its colour, and
-	 *  NightColour for no window. */
-	DREAMCITYELEMENTS_API FString WindowLitCode();
+	 *  NightColour for no window. With bAlwaysOpenInput, WindowLitCode takes an input ShopsAlwaysOpen too -- the collection's
+	 *  DreamCity::Ambience::ShopsAlwaysOpenParameter -- and above 0.5 lights the shops' signs and fronts as WindowLit does with
+	 *  bShopsAlwaysOpen. */
+	DREAMCITYELEMENTS_API FString WindowLitCode(bool bAlwaysOpenInput = false);
 	DREAMCITYELEMENTS_API FString WindowColourCode();
 
 	/** A home's household's random as material code, for a Custom node (DreamCity::Windows::HouseholdRandom, the formula there):
@@ -190,6 +193,9 @@ namespace DreamCity::Night
  * with nothing while it is not. Night falls once the city's Night reaches NightFrom, and lifts once it is down to DayFrom,
  * so a dusk lingering between switches nothing back and forth. A world with no night component in it stays day. Meshes are
  * added as they are drawn (DreamCity::ApplyShown) and taken off as they go.
+ *
+ * And what a city shows in some of a game's rounds alone (DreamCity::Rounds; Runtime.md, Rounds): shown while the round is
+ * one of them, as well as while its time of day is; the first round till a game says another (SetRound).
  */
 UCLASS()
 class DREAMCITYELEMENTS_API UDreamCityShownSubsystem : public UWorldSubsystem
@@ -200,29 +206,51 @@ public:
 	static constexpr double NightFrom = 0.6;
 	static constexpr double DayFrom = 0.4;
 
-	/** Shows or hides Component as Shown and the time of day say, now and as the night falls and lifts. */
-	void Add(UPrimitiveComponent& Component, EDreamCityShown Shown);
+	/** Shows or hides Component as Shown and the time of day say, and Rounds and the round, now and as they change. */
+	void Add(UPrimitiveComponent& Component, EDreamCityShown Shown, uint8 Rounds = 0);
 	void Remove(const UPrimitiveComponent* Component);
+
+	/** Has Component collide so: now if it is shown, once it is shown again if it is hidden. */
+	void SetCollision(UPrimitiveComponent& Component, ECollisionEnabled::Type Collision);
 
 	/** How dark it is, 0 by day to 1 at night (UDreamCityNightComponent): switches what is shown when night falls or lifts. */
 	void SetNight(double Night);
 
 	bool IsNight() const { return bNight; }
 
+	/** The game's round: switches what is shown in some rounds alone. */
+	void SetRound(EDreamCityRound Round);
+
+	EDreamCityRound GetRound() const { return Round; }
+
+	/** How many components the last round's switch showed or hid. */
+	int32 SwitchedLast() const { return Switched; }
+
+	/** Changes whenever what is shown in some rounds alone does: one such added or taken off, or the round switched. */
+	uint32 RoundsRevision() const { return Revision; }
+
+	/** Each component shown in some rounds alone, and whether it is shown now. */
+	void ForEachInRounds(TFunctionRef<void(UPrimitiveComponent& Component, uint8 Rounds, bool bShown)> Visit) const;
+
 private:
 	struct FShownComponent
 	{
 		TWeakObjectPtr<UPrimitiveComponent> Component;
 		EDreamCityShown Shown = EDreamCityShown::Always;
+		uint8 Rounds = 0;
 		/** What it collided with while it was shown, to collide with again. */
 		ECollisionEnabled::Type Collision = ECollisionEnabled::NoCollision;
 		bool bHidden = false;
 	};
 
-	void Show(FShownComponent& Entry) const;
+	/** Shows or hides it as its time and round say; whether that changed it. */
+	bool Show(FShownComponent& Entry) const;
 
 	TArray<FShownComponent> Components;
 	bool bNight = false;
+	EDreamCityRound Round = EDreamCityRound::R1;
+	int32 Switched = 0;
+	uint32 Revision = 0;
 };
 
 /**

@@ -180,8 +180,22 @@ float DreamCity::Traffic::ChaosSteering::FSteering::Give(const float Asked, cons
 		OutWhy = EWhy::Share;
 		return Held;
 	}
-	// Past all it can be given, it is given all: its wheels turned as far as they turn at that speed.
+	// Past all it can be given, it is given all: its wheels turned as far as they turn at that speed (MostAt).
 	const double Given = FMath::Min(FMath::Abs(double(Held)) * Full / (Share * (Held > 0.0f ? Right : Left)), 1.0);
 	const double Magnitude = bSquared ? FMath::Sqrt(Given) : Given;
 	return float(Held > 0.0f ? Magnitude : -Magnitude);
+}
+
+double DreamCity::Traffic::ChaosSteering::FSteering::MostAt(const double Speed, const double Fallback) const
+{
+	if (Why != EWhy::None || !FMath::IsFinite(Speed))
+	{
+		return Fallback;
+	}
+	const double Share = Shares.EvaluateY(Chaos::CmSToMPH(float(FMath::Abs(Speed))));
+	if (!FMath::IsFinite(Share) || Share <= 0.0)
+	{
+		return Fallback;
+	}
+	return FMath::Min(Full, Share * FMath::Min(Right, Left));
 }

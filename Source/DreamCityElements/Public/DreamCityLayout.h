@@ -16,6 +16,7 @@
 #include "DreamCityLots.h"
 #include "DreamCityNamedStreets.h"
 #include "DreamCityPipeline.h"
+#include "DreamCityRegions.h"
 #include "DreamCitySkybridges.h"
 #include "DreamCityRoadEdits.h"
 #include "DreamCityRoadNetwork.h"
@@ -239,6 +240,22 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 
 	UPROPERTY()
 	TArray<FDreamCityLot> Lots;
+
+	/** Its regions, the region of each ground road's sub-edge, and the blockades between them (DreamCity::Regions; City.md,
+	 *  Regions): what the bake keeps (UDreamCityData::Regions, RoadRegions, Blockades). */
+	UPROPERTY()
+	TArray<FDreamCityRegion> Regions;
+
+	UPROPERTY()
+	TMap<FDreamCityId, FName> RoadRegions;
+
+	UPROPERTY()
+	TArray<FDreamCityBlockade> Blockades;
+
+	/** The round the ground of no region opens in, with the earliest of the regions beside it (DreamCity::Regions::Blockades):
+	 *  what the bake keeps (UDreamCityData::NoneOpens). INDEX_NONE where no region with a round is beside it. */
+	UPROPERTY()
+	int32 NoneOpens = INDEX_NONE;
 
 	/** Each block's land no lot holds, as its lots were cut (FDreamCityOpenLand): what its courtyards and spare land are laid on.
 	 *  Not kept in the asset. */

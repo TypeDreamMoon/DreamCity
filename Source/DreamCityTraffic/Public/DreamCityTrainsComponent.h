@@ -45,6 +45,24 @@ struct DREAMCITYTRAFFIC_API FDreamCityLineBehaviour
 	FStateTreeReference Behaviour;
 };
 
+/** A train standing still at a station's platform (UDreamCityTrainsComponent::bStatic): at the station of the city named
+ *  Station -- of the line named Line, or of the first line with one so named where Line is None -- on Track, 0 or 1 (0 to the
+ *  right of the line as it is drawn, 1 to the left; a single track's is 0), facing the way trains go on it. */
+USTRUCT(BlueprintType)
+struct DREAMCITYTRAFFIC_API FDreamCityTrainStand
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	FName Station;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (ClampMin = "0", ClampMax = "1"))
+	int32 Track = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	FName Line;
+};
+
 /** What trains keep over a save: how late each runs, and how fast through its timetable, by Number. And who goes by them. */
 USTRUCT()
 struct DREAMCITYTRAFFIC_API FDreamCityTrainsSaved
@@ -155,6 +173,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Passengers", meta = (Units = "cm", ClampMin = "0"))
 	float RiderRadius = 20000.0f;
 
+	/**
+	 * Whether the trains stand still: only those StandAt names, each at its station's platform with its middle at the
+	 * station's, as long as it is set. None of them goes, none of their behaviours runs, no level crossing closes and nobody
+	 * boards (Board says no); their cars near the players are actors that collide all the same. The clock runs on: set back
+	 * (SetStatic), the trains are where their timetable has them at its time, and go on by it. A setting, not kept over a save.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Static")
+	bool bStatic = false;
+
+	/** The trains standing still while bStatic is: a station named that no line of the city has is warned of and passed by. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Static")
+	TArray<FDreamCityTrainStand> StandAt;
+
+	/** Stands the trains still at StandAt, or sets them going by their timetable again from the clock's time: made again as
+	 *  they are next ticked. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	void SetStatic(bool bInStatic);
+
 	/** How many trains there are, on every line. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	int32 NumTrains() const;
@@ -262,6 +298,15 @@ private:
 	UDreamCityData* SourceCity() const;
 	bool Prepare();
 	void Discard();
+
+	/** Stands each line's trains still where StandAt says, warning of those it cannot (bStatic). */
+	void StandStill(const UDreamCityData& Data);
+
+	/** Of Data's stations, the one Stand names; INDEX_NONE where none is. */
+	static int32 StationOf(const UDreamCityData& Data, const FDreamCityTrainStand& Stand);
+
+	/** The clock's time the trains are made again at, set going or stood still (SetStatic). */
+	TOptional<double> ResumeAt;
 
 	/** Every car where the timetable has it now: an instance, or an actor near the players. */
 	void Place(TConstArrayView<FDreamCityViewer> Viewers, bool bTeleport);

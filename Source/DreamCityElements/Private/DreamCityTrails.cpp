@@ -4,6 +4,7 @@
 
 #include "Components/CapsuleComponent.h"
 #include "Debug/DebugDrawService.h"
+#include "DreamCityAmbience.h"
 #include "DreamCityLog.h"
 #include "DreamCityNight.h"
 #include "Engine/Canvas.h"
@@ -747,8 +748,10 @@ void UDreamCityTrailsSubsystem::Tick(const float DeltaTime)
 	}
 	const float Was = Now;
 	Now = static_cast<float>(World->GetTimeSeconds());
-	if (DreamCityTrailsPrivate::CVarTrails.GetValueOnGameThread() == 0 || !Ready())
+	// Off by the console or where the ambience keeps the trodden ground off: nothing stamped, nothing drawn.
+	if (DreamCityTrailsPrivate::CVarTrails.GetValueOnGameThread() == 0 || !DreamCity::Ambience::Of(World).bTrails || !Ready())
 	{
+		LastStamps.Reset();
 		SetCollection(false);
 		return;
 	}
@@ -838,6 +841,7 @@ void UDreamCityTrailWriterComponent::OnRegister()
 	}
 	WriterName = FName(*FString::Printf(TEXT("Writer_%u"), GetUniqueID()));
 	bWas = false;
+	SaidFrame = MAX_uint64;
 	const TWeakObjectPtr<UDreamCityTrailWriterComponent> Weak(this);
 	DreamCity::Trails::AddWriter(World, WriterName, [Weak](const UWorld&, const FVector2D&, double, TArray<FDreamCityTrailStamp>& Out)
 	{
@@ -856,6 +860,27 @@ void UDreamCityTrailWriterComponent::OnUnregister()
 }
 
 bool UDreamCityTrailWriterComponent::Stamp(FDreamCityTrailStamp& Out)
+{
+	const AActor* Owner = GetOwner();
+	if (!Owner || !GetWorld())
+	{
+		return false;
+	}
+	const FVector At = Owner->GetActorLocation();
+	if (SaidFrame != GFrameCounter || SaidAt != At)
+	{
+		bSaid = Tread(Said);
+		SaidFrame = GFrameCounter;
+		SaidAt = At;
+	}
+	if (bSaid)
+	{
+		Out = Said;
+	}
+	return bSaid;
+}
+
+bool UDreamCityTrailWriterComponent::Tread(FDreamCityTrailStamp& Out)
 {
 	const AActor* Owner = GetOwner();
 	const UWorld* World = GetWorld();

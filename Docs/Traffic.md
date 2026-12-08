@@ -62,7 +62,8 @@ Of the vehicles it makes, the traffic sends `TripShare` somewhere (0.5): where a
 (`Life.md`, Routines) -- to work in the morning, home in the evening, the shops between -- from
 `MinTripDistance` to `TripDistance` away (100 m, 1.5 km), by the shortest way; come there, a vehicle parks in a free spot within
 `ParkReach` (60 m) -- where no player is within `ActorRadius` at once, gone from the road; near a player in a spot by a lane of
-its way, as below -- else drives on until no player sees it, and goes (`Agents.md`, Places).
+its way, as below -- else drives on until no player sees it, and goes (`Agents.md`, Places); out of the active areas it looks
+for no spot, but drives on and goes (`Agents.md`, Active areas).
 
 `DensityRules` say how many vehicles come where and when, and of what types (`Agents.md`, Where and when); with
 `bLifeDensity` (on) the tide of the city's routines by the hour on top (`DreamCity::Life::TideAt`). Its parking spots are taken
@@ -134,14 +135,17 @@ in a game. Each step:
 - **Junctions without lights.** Where no lights run a junction its rule says how each road comes in -- on its way, giving
   way, or stopping first -- and the first vehicle of a lane holds at its stop line, or where none is drawn the lane's end:
   coming by a stop sign until it has stood there `StopTime` (1 s); for whoever is on a way through the junction that
-  crosses its own, or ends on the lane its own ends on; for whoever comes up to such a way with the way over its own --
+  crosses its own, or ends on the lane its own ends on -- on where it crosses, within 2.5 m of it, or coming on to it; not
+  one past it, nor one that has stood 3 s short of it, held in the junction by a jam --; for whoever comes up to such a way with the way over its own --
   a road on its way over one giving way or stopping, however either turns; of two on their way, the one not turning across
   the other's -- and would be there before it or within `YieldTime` (3 s) after; and, of those with no more way than its
   own, for one that came to wait at its line first -- however it has crept on since -- or is there sooner, or was made
-  first. A vehicle from a stop sign that has still to stop comes after. Who waits for whom is so an order -- the road,
+  first. A vehicle from a stop sign that has still to stop comes after; one that has stood at its line 8 s, its turn come,
+  goes nowhere for something else -- no room on its way out, a jam past it -- and is waited for no more. Who waits for whom is so an order -- the road,
   then the turn, then who came first -- and nobody waits round in a circle. One that has waited at its line
   `YieldPatience` (12 s) is let go: whoever has the way over it and can still stop comfortably stops at its own line for
-  it, and it goes past one with the way standing so. A stream of traffic never keeps one turning across it, or one on a
+  it, and it goes past one with the way standing so -- unless its way out has no room for it: let go, it would go nowhere,
+  and the junction would be held for it as long. A stream of traffic never keeps one turning across it, or one on a
   side street, waiting for ever.
 - **Following.** Every vehicle's acceleration is the intelligent driver model's, from where everything was at the step's
   start: what is ahead -- the vehicle in front on its lane, the back of one still coming off it into the junction,
@@ -155,8 +159,11 @@ in a game. Each step:
 - **Crossings kept clear.** No vehicle stops on a crossing, so that people may cross. The traffic is given the crossings'
   places on its tracks (`SetKeepClear`; the Dream City Traffic gives it the city's, `FDreamCityCrossings::KeepClear`,
   whether a crowd walks them or not), each as wide as its crossing and half a metre beyond either edge. A vehicle whose way
-  ahead stands -- slower than 2 m/s -- too near past one for it to get over waits a metre short of it; and it goes into a
-  junction only with room for it beyond the one where its way out begins, unless nobody is on the way out.
+  ahead stands, or will -- slower than 5 m/s, where what is ahead of it will have stopped braking from its speed -- too near
+  past one for it to get over waits a metre short of it; and it goes into a
+  junction only with room for it beyond the one where its way out begins, unless nobody is on the way out. Room is its
+  length and `MinGap`, or the whole way out where that is shorter -- a long van onto a short lane between two junctions
+  near each other goes on along it when it is empty.
 - **The way on.** A vehicle coming onto a lane chooses the movement it will take at its end: straight on four times as
   often as a turn, back the way it came only at a dead end, and a lane that leads nowhere hardly ever.
 - **Bus lanes.** A lane for buses alone (`BusLane`, `City.md`) is driven by a bus alone: no car moves over into one, comes
@@ -172,33 +179,52 @@ in a game. Each step:
   room. It eases across over three seconds, signalling all the way, heading over as it goes, and is still half in the lane
   it left for the first half of it, so that nothing behind there closes up on it.
 - **Coming and going.** A vehicle driving off the end of a lane through the boundary is gone; so is one beyond
-  `DespawnRadius` of every player, or stood still a minute, where none sees it. New ones come, two a step at most, onto
+  `DespawnRadius` of every player, or stood still a minute, where none sees it -- one on its way to pull over as any;
+  not one standing pulled over, or pulling back out after: it stands as long as it was told. New ones come, two a step at most, onto
   lanes round the players, where none sees them, never within `MinSpawnDistance`, with room on the lane. When the
   traffic is first made, or made again, the lanes fill at once, seen or not.
 
 - **Pulling over.** A vehicle told to (`FDreamCityVehicleOrders::PullOver`: a lane, how far along it, how far over, how long)
-  drives up to its place as to a stop line, easing over towards the kerb over its last 30 m, signalling to the kerb, and stands
+  drives up to its place as to a stop line, easing over towards the kerb over its last 30 m -- not while one stands pulled over
+  ahead of it in its lane short of its place: it keeps out in its lane, goes by that one as it can, and eases in past it --, signalling to the kerb, and stands
   there `Dwell` seconds; then it signals away from the kerb, waits for room behind it -- whoever comes there need brake no
-  harder than is safe; one standing or creeping close behind it, waiting on it, it goes ahead of -- and eases back into its lane. It changes lanes of its own choosing no more until it is back. It goes
+  harder than is safe; one standing or creeping close behind it, waiting on it, it goes ahead of -- and eases back into its lane. It changes lanes of its own choosing no more until it is back -- but one
+  more than 50 m short of its place along its way, that comes up behind one standing or creeping there -- with as much road
+  left on its lane, or its place on a lane its way goes on to past the junction -- goes round it in the lane beside, as any
+  vehicle moves over, and back into its own once it is past it and that lane has room; or, where no more than 50 m of its own
+  lane is left once it is over and its place is past the junction, on through the junction from the lane beside onto its
+  place's lane or one beside it there, and over to its place (`FDreamCityVehicle::bPassing`; not written, as a vehicle that passed
+  nothing yet would go on as one). It goes
   as far over as its lane leaves room: half the lane's width less half its own, and 40 cm into the gutter -- beside a row of
   parking, no nearer the cars parked in it than 15 cm, so that a body in the physics scene never touches them. One told to keep
   over (`Side`, cm towards the kerb) keeps there as it drives. One coming up behind a vehicle so far over that there is 30 cm
   between them passes it beside it at 15 km/h at most; else it follows it, or moves over. Where it may pull over the traffic
   says (`FDreamCityVehicleSim::FindStoppingPlace`): on a lane, not in its last 10 m before its stop line, not within 3 m of a
-  crossing, and not in the box of a line's stop -- its `StopBox`, or a bus's length back from where its front stands. One sent
+  crossing, not in the box of a line's stop -- its `StopBox`, or a bus's length back from where its front stands -- and not
+  along a kerb its road's class gives an unbroken yellow line (`NoParking` Solid, `Roads.md`; baked into the city's data from
+  version 66, a city baked before has none and says so). A broken line is only no parking: a stop there is not parking. One sent
   somewhere (Duties) that finds no such place near it -- a short stretch of road between a crossing and a junction has none --
-  stands where it must: off the crossings and short of the line, without the room the others leave before them, its back 60
+  stands where it must -- by an unbroken yellow line as anywhere --: off the crossings and short of the line, without the room the others leave before them, its back 60
   cm clear of what is behind it -- as far short of its place as it may stand. Driving up to its place it goes by the same
   distances: it stops there, not short of the crossing past it, nor first for the line it is to stand short of, red light or
   not.
 - **Making way.** A vehicle with the way (`bPriority`, an emergency vehicle with its siren on) is made way for by those on its
-  way ahead of it, as far as 120 m: one in its lane moves over to the lane by the kerb where there is one, and slows to 30
+  way ahead of it, as far as 120 m -- any but another with the way; one on duty standing pulled over, its siren off, is gone
+  by as any --: one in its lane moves over to the lane by the kerb where there is one, and slows to 30
   km/h; one beside its way slows; one in a lane with none to move over to pulls aside and slows, stopping once the one with the
-  way comes on behind it in the same lane within 30 m, and the one with the way goes by on the far side -- where the lane is
-  too narrow for that, it goes on ahead of it at 30 km/h rather than stand where it cannot be passed. They keep to it until it
-  has gone by, or stood ten seconds. At a junction it comes to within six seconds, the first coming up to any way across its
+  way comes on behind it in the same lane within 30 m, and the one with the way goes by on the far side, as far over the
+  centre as its lane goes whatever is parked along the kerb -- where the lane is too narrow for that, it goes on ahead of it
+  at 30 km/h rather than stand where it cannot be passed; one standing at its call, which cannot go on, it goes by further
+  over into the other lane, up to 1.2 m more, while nothing comes the other way there (or beside it already). They keep to it until it
+  has gone by, or stood ten seconds; stood longer, it still goes by over the centre those it can, once it may. Through a
+  junction it goes on onto the lane past one standing pulled over at the back of it, and by it there -- its side eased
+  nowhere on a movement: held short of the crossing past the junction, it would wait in the junction till that one went. At a junction it comes to within six seconds, the first coming up to any way across its
   own stops, green or not, on a road with the way over the others as on any; it waits only for what is in the junction across
-  it or about to be -- not for room on the way out, where those make way for it -- and goes through a red light at 15 km/h.
+  it or about to be -- on where its way is crossed or within 2.5 m of it, or coming on to it; not one past it, nor one standing
+  short of it, held in a jammed junction; and not for room on the way out, where those make way for it -- and goes through a
+  red light at 15 km/h.
+  Where no lights stand, the first come is first through as ever, but not one stopped for it: one ahead of it on its own way
+  waits for nobody stopped for it, and goes, so that the one with the way can follow it.
   Lanes and lights apart, it drives as any other; pulling over near where it was sent, it keeps off the kerb while one made
   way by stands beside it. Whether it can go by one ahead goes by the side it is really to be on: up to 30 m from its place
   the far side, and from there the side it was told to stand at, as far as the lane has room -- or where it is, while one
@@ -207,7 +233,7 @@ in a game. Each step:
   it can, it cannot go by one pulled aside there, however wide the lane, unless so kept from it. That goes for those ahead in
   the lanes further along its way as well, not only those in its own; one with a lane by the kerb to move over to still does.
   Two things it does not do: it goes round no one waiting at a junction ahead of it -- it waits behind -- ; and it does not
-  free vehicles waiting for each other at a junction, itself among them.
+  free vehicles waiting for each other at a junction, itself among them, other than the one ahead of it (above).
 
 The same seed and the same players make the same traffic: everything is done in slot order, from one random stream.
 Written (`FDreamCityVehicleSim::Serialize`) -- every vehicle in its slot, the stream where it is -- and read back into traffic
@@ -223,18 +249,39 @@ further one, the nearest first within each budget).
 - **Within `ActorRadius`**, an actor: the kind's `Actor`, or a Dream City Vehicle (`ADreamCityVehicle`) wearing its mesh.
   The traffic moves it along its lane each frame, its body kinematic: it pushes what it meets and is not pushed.
 - **Within `PhysicsRadius`**, **hit by something moving** -- a body, a pawn -- for ten seconds after, or **with a player at
-  its side**, a body of its own in the physics scene. The traffic still says where it should be and how fast, and drives
+  its side**, a body of its own in the physics scene -- only over ground there is (static or moving, 1.5 m above to 2.5 m
+  below its place): where the cell under it has not come in yet it stays on its lane as above until it has, rather than
+  drop through and be let go as off its way. The traffic still says where it should be and how fast, and drives
   it there: pure pursuit of its way a look-ahead off, a speed controller on throttle and brake (`DreamCityDriving.h`). Its
   way lies as far across its lane as the traffic draws it -- over towards the kerb, making way, moving over from another
   lane -- so the body goes over too (`FDreamCityVehicleSim::WayAhead`; a point of a lane's middle is no longer what it
-  gives). The body tells the traffic where it got to, and the vehicles behind keep their distance from it. Pulling over, it
+  gives). Pulling in to its place, or aside for one with the way, its lane's edge is a kerb's face to a body, not a gutter: it goes over no further than
+  10 cm short of the edge, and towards the kerb no steeper than 8 degrees for how fast it goes (as at 1 m/s at least while it moves; standing, no further over), else its front corner meets
+  the kerb, cannot be steered off it and, pressed there, is let go of. The one with the way going by a body pulled aside on
+  the far side takes the room it does not give over the centre line instead -- as far again as the body is kept from its
+  gutter, 90 cm over the line at most -- so the room beside is as it was. Not while something comes the other way there,
+  heading against it ahead of it as near as 30 m and as far again as both go in 4 s, beside the centre where it would go:
+  then it goes no further over than its gutter, as a vehicle does, and where the room beside is too little for that the one
+  ahead goes on, slowly, and is followed till the other is by (`FDreamCityVehicleSim::IsOncomingBeside`). Beside it already,
+  it keeps the room it took; the one coming the other way is not told to make way for it. The body tells the traffic where it got to, and the vehicles behind keep their distance from it. It moves over to
+  another lane as any vehicle does -- of its own choosing, because its way says, to make way -- once its body is within 60
+  cm across of where the traffic draws it, and the traffic eases it over no faster than the body follows: while the body is
+  more than 80 cm behind across, the lane change waits for it. Pulling over, it
   stands once its body is within 30 cm of the side it goes for, or has stood still 3 s there, as a body standing still goes
   over no further; one pulling into a parking spot slides in from where its body is. Going by one ahead, it goes by where
   the bodies are, of either that has one: 30 cm between them to begin, any room at all once beside it; else it keeps behind
   it, its throttle off as it comes up close, and never pushes it along. Told to stop for one with the way, it keeps going
-  aside, slowly, until its body is within 15 cm of the side it goes for -- half the room to go by it, the other half the one
-  with the way's -- or has stood still 3 s, and stops then: a body goes over only as it drives on.
-- **Off its way** -- further than `LoseDistance` from where the traffic draws it, turned more than 60 degrees from it, or on
+  aside, slowly -- unless it would stop on a crossing so, where it goes on aside instead -- until its body is within 15 cm of the side it goes for -- half the room to go by it, the other half the one
+  with the way's, and no more than half the room there is beyond the 30 cm -- or has stood still 3 s, and stops then: a
+  body goes over only as it drives on. Nor does it stop before the body of the one with the way behind it, going by on the
+  far side, is as near the side it goes for: stopped first, that one would stand behind it where it is. Where the bodies would leave less than 5 cm over the 30 cm, it does not pull aside
+  but goes on slowly ahead of it, as where there is no room at all.
+  Into a bend tighter than its wheels turn at its speed it slows first, braking at 3 m/s² to the speed it can turn it at
+  (no less than 1.5 m/s for one tighter than they turn at all), and stays that slow until all of it is round
+  (`DreamCity::Traffic::BendSpeed`). How far they turn at a speed the vehicle says (`GetTrafficSteerAngleAt`): a Chaos
+  vehicle by its `SteeringCurve`, which takes most cars' steering back well below its full lock.
+- **Off its way** -- its rear axle further than `LoseDistance` from where the traffic draws it (a long car's front swings
+  wide of a tight corner as it should), turned more than 60 degrees from it, or on
   its side -- a body is let go of: the traffic drives it no more and the vehicles in its lane stop behind it. Once it has
   stood still `RejoinTime` upright in a lane, facing along it, with room, it takes the lane up again; where no player sees
   it, beyond `ActorRadius`, it is put away.
@@ -243,7 +290,10 @@ The traffic keeps off only what it is told of: its own vehicles, those it let go
 (`SetOtherObstacles`, and what the world's agents say stands in the way, above) and the trains' crossings. A pole, a wall or
 anything else of the level's that only collides it knows nothing of, and drives a vehicle on its way as if it were not
 there: a body in the physics scene runs into it, as a body would, and, knocked off its way or turned from it so, is let go
-of as above.
+of as above. One that runs up against it and stands -- told to go at 1 m/s or more, its throttle half open or more, and
+going slower than 10 cm/s for 2 s -- is let go of then, before it turns on it, and stands where it is: not taken up again, nor driven on into it.
+So is one that only crawls, scraping along it or against another body: so driven, slower than 30 cm/s and than a quarter of
+what it is told, for 5 s -- over a kerb it is over in less.
 
 A body goes back to being moved along its lane, or to an instance, only on its way and facing along it, and never to an
 instance where a player sees it: nothing jumps in front of a player. Actors are kept when put away, hidden and colliding
@@ -300,7 +350,9 @@ brake and steering; it gives the body its hits are told by, where it stands in t
 and it is told when a player takes it and gives it back (`SetTaken`), to be driven as the player drives it meanwhile.
 Its steering, -1 to 1, right more than 0, is an angle: the part of `GetTrafficMaxSteerAngle` its front wheels are to be
 turned by, the mean of them where they turn by different angles. The driver works out that angle from the way and the
-wheelbase, so a vehicle whose physics makes something else of what it is given is to take that back.
+wheelbase, so a vehicle whose physics makes something else of what it is given is to take that back. One whose wheels turn
+less the faster it goes says how far at a speed (`GetTrafficSteerAngleAt`, its full lock unless overridden), and is slowed
+for a bend to where it can turn it.
 `ADreamCityVehicle` is one that needs nothing but a mesh: a box gliding on the road, driven by forces -- sped up and braked
 along it, held across it by its grip, turned as its wheels' angle and its speed say -- so that hit hard it slides and
 spins. A player drives it by `SetInputs`. As a body it is driven each step of the physics scene, on whichever thread that
@@ -352,10 +404,45 @@ the actor stands from the car's middle on the road, for a mesh whose origin is e
   `TG_StartPhysics` or `TG_DuringPhysics` group, or its `TG_EndPhysics` one before the step is done -- it does as it is
   asked and logs an error saying so: what may crash in the engine's vehicle code now and then is told at once (Outside
   the physics step, above).
+- What its wheels stand on is forgotten whenever a body leaves the physics scene. The engine's suspension keeps the body
+  each wheel last stood on, and finds it again only while the vehicle simulates and is awake: one put away, moved along
+  its lane or asleep keeps it, and a body taken from under it -- the ground a level streams out as the camera goes far --
+  is read back once it is in the scene again, which crashes the physics thread. Each body unregistered, every one of these
+  vehicles in that world is told it stands on nothing until it finds its ground again.
 
 The tier of a vehicle, and so whether it is an actor, depends on the players. What is far off -- the lanes, the lights,
 the vehicles as numbers -- is the same every run for the same seed and players; what is near them is decided on the same
 steps, and is the same at any frame rate up to what the physics scene does with its bodies (Near the players, above).
+
+## Blockades closed
+
+A blockade between regions closed (City.md, Regions: `DreamCity::Regions::IsBlockadeClosed`) shuts the lanes its line crosses
+(`FDreamCityLaneGraph::TracksAcross`), as the traffic sees each time the regions change, with `bTrafficReachOnly` (the
+default): vehicles come only on the lanes the players can drive to without crossing one, and on those it cuts off beyond
+only where none could drive anyway; one left there out of sight is taken away (`FDreamCityVehicleSim::SetShut`, `MayBeOn`).
+A vehicle comes on no shut lane; one on it already drives on.
+
+## Roads closed
+
+What is closed to the traffic the vehicles find their way round: with `bRouteRoundBlockades` (the default), the lanes a
+closed blockade crosses, as the regions change; and the roads a game closes, by who closes them,
+`SetClosedRoads(Source, SubEdges)` -- each road by its sub-edge (`FDreamCityLane::SubEdge`), its lanes both ways and the
+movements onto them; every source's together, until each says again, an empty list clearing its; kept as the traffic is
+made again.
+
+- No way is found into what is closed (`FDreamCityLaneGraph::FindRoute`, its `Closed`), but off the track it starts on.
+- A track whose every way on is closed is closed with them, back as far as that holds: nothing leads a vehicle into a
+  corner it can only drive out of through what is closed.
+- As what is closed changes, each vehicle whose way left goes into it finds another; one that can get there no more goes
+  nowhere in particular -- its goal cleared, as when a goal is given that cannot be reached, for whoever sent it to send
+  it again. One going nowhere in particular turns at the junction ahead onto none closed where it has another way, chosen
+  again where it was to; where every way is closed it goes on as ever.
+- A vehicle on a closed track already drives off it as ever; no new vehicle comes on one.
+- What is chosen by whether a vehicle can drive there -- a spot to park, a place to pull over, where one made out of sight
+  to drive somewhere comes on -- is chosen by the ways open.
+
+The crowd's people keep to the walk edges what is shut leaves open as before (Crowd.md, Where people come): their routes
+are found again as the ways shut change.
 
 ## Drawing
 

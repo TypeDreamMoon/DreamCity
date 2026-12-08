@@ -131,6 +131,11 @@ struct DREAMCITYINTERACTION_API FDreamCityPieceState
 	UPROPERTY(SaveGame)
 	uint32 Flags = 0;
 
+	/** Kept as it is over rounds, a game's to put back (UDreamCityInteractionSubsystem::SetPieceKept): a new round, a block put
+	 *  back as baked and nobody having seen it leave it as it is. Kept even as it stands as baked. */
+	UPROPERTY(SaveGame)
+	bool bKept = false;
+
 	/** On the world's clock: when it last changed, and when it was last seen -- by any player -- so far as the interaction
 	 *  looked. */
 	double ChangedAt = 0.0;
@@ -153,10 +158,10 @@ struct DREAMCITYINTERACTION_API FDreamCityPieceState
 	}
 
 	/** Whether it says nothing other than as the piece was baked: shown where it was, nothing of it off, no game's flags, no
-	 *  door's lock or opening of its own -- a state let go of. */
+	 *  door's lock or opening of its own, not kept over rounds -- a state let go of. */
 	bool IsAsBaked() const
 	{
-		return !HidesOriginal() && Off == 0 && Flags == 0 && DoorAccess == 0 && DoorOpen == 0.0f;
+		return !HidesOriginal() && Off == 0 && Flags == 0 && DoorAccess == 0 && DoorOpen == 0.0f && !bKept;
 	}
 };
 
@@ -181,12 +186,30 @@ struct DREAMCITYINTERACTION_API FDreamCityPieceStateSaved
 
 /**
  * The pieces of one city that stand other than as they were baked, by identity, each change numbered: at most Capacity of
- * them. Pure: what is drawn of them is the world's interaction's. Game thread.
+ * them that may be put back, besides those that may not (IsHeldTo) -- as many as their owners keep. Pure: what is drawn of
+ * them is the world's interaction's. Game thread.
  */
 class DREAMCITYINTERACTION_API FDreamCityPieceStates
 {
 public:
 	static constexpr int32 Capacity = 4096;
+
+	/** Whether a state is held to, never put back to make room: its owner's to put back, kept over rounds, or in someone's hands. */
+	static bool IsHeldTo(const FDreamCityPieceState& State)
+	{
+		return State.Restore == EDreamCityPieceRestore::Owner || State.bKept || State.Where == EDreamCityPieceWhere::Held;
+	}
+
+	/** How many of them are held to (IsHeldTo), and how many may be put back. */
+	int32 NumHeldTo() const
+	{
+		return HeldTo;
+	}
+
+	int32 NumMayGo() const
+	{
+		return States.Num() - HeldTo;
+	}
 
 	/** The piece's state; null where it stands as it was baked. */
 	const FDreamCityPieceState* Find(const FDreamCityId& Piece) const
@@ -237,4 +260,5 @@ private:
 	/** Put back, by when: the serial of the change that put each back, for ChangedSince. */
 	TMap<FDreamCityId, uint64> Removed;
 	uint64 Serial = 0;
+	int32 HeldTo = 0;
 };

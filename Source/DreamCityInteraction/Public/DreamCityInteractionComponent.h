@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "DreamCityAgentsState.h"
+#include "DreamCityBlockSnapshot.h"
 #include "DreamCityId.h"
 #include "DreamCityPieceStates.h"
 #include "DreamCitySpotUser.h"
@@ -89,6 +90,46 @@ public:
 	bool SaveState(FArchive& Ar) const;
 	bool LoadState(FArchive& Ar);
 	uint64 ChangesSince(uint64 Serial, TArray<TPair<FDreamCityId, FDreamCityPieceState>>& OutChanged, TArray<FDreamCityId>& OutPutBack) const;
+
+	/**
+	 * How the pieces of the blocks of its city named Blocks -- by identity as text (UDreamCityBlocksLibrary) -- stand now: a
+	 * snapshot to take back later, kept by a game, in memory or in its save (UDreamCityInteractionSubsystem::CaptureBlocks).
+	 * With none named, of the whole city; a name that is no block's is said (DCI1026) and left out, and with none of them a
+	 * block's the snapshot holds nothing.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Blocks")
+	FDreamCityBlockSnapshot CaptureBlocks(const TArray<FString>& Blocks) const;
+
+	/** Its city's blocks put back as Snapshot has them, the rest left as they are, in the frame; what it did, block by block
+	 *  (UDreamCityInteractionSubsystem::RestoreBlocks). */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Blocks")
+	FDreamCityBlockRestoreReport RestoreBlocks(const FDreamCityBlockSnapshot& Snapshot);
+
+	/** Every piece of the blocks of its city named Blocks put back as baked but those a story keeps, in the frame -- with none named, the
+	 *  whole city's -- how many (UDreamCityInteractionSubsystem::ResetBlocks). */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Blocks")
+	int32 ResetBlocks(const TArray<FString>& Blocks);
+
+	/** How many pieces of the block of its city named Block stand other than baked. */
+	UFUNCTION(BlueprintPure, Category = "Dream City|Blocks")
+	int32 NumChangedIn(const FString& Block) const;
+
+	/** Whether the world's blocks taken back or put back are set over frames, and how much a frame; off unless set
+	 *  (UDreamCityInteractionSubsystem::SetBlockSpread). */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Blocks")
+	void SetBlockSpread(const FDreamCityBlockSpread& Spread);
+
+	/** Whether blocks taken back or put back over frames are being set still. */
+	UFUNCTION(BlueprintPure, Category = "Dream City|Blocks")
+	bool IsSettingBlocks() const;
+
+	/** What is left of blocks being set over frames set now. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Blocks")
+	void FinishBlocks();
+
+	/** How the last blocks taken back or put back were set: over how many frames, the longest frame's share. */
+	UFUNCTION(BlueprintPure, Category = "Dream City|Blocks")
+	FDreamCityBlockSpreadStats GetBlockSpreadStats() const;
 
 	virtual void OnRegister() override;
 	virtual void OnUnregister() override;

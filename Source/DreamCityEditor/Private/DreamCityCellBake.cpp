@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Containers/Ticker.h"
 #include "DreamCityActor.h"
 #include "DreamCityCellActor.h"
 #include "DreamCityData.h"
@@ -20,7 +21,10 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "Hash/xxhash.h"
+#include "ISourceControlModule.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshDescription.h"
@@ -161,6 +165,16 @@ namespace DreamCityCellBakePrivate
 				// Taken away again with the module (StopListening): the delegate outlives code that is unloaded.
 				UndoListener = FEditorDelegates::PostUndoRedo.AddLambda([]() { Get().Reconcile(); });
 			}
+			if (GIsEditor && !DeleteListener.IsValid())
+			{
+				DeleteListener = FEditorDelegates::OnPackageDeleted.AddLambda([](UPackage* Deleted)
+				{
+					if (Deleted)
+					{
+						Get().Deleting(*Deleted);
+					}
+				});
+			}
 		}
 
 		void StopListening()
@@ -170,7 +184,53 @@ namespace DreamCityCellBakePrivate
 				FEditorDelegates::PostUndoRedo.Remove(UndoListener);
 				UndoListener.Reset();
 			}
+			if (DeleteListener.IsValid())
+			{
+				FEditorDelegates::OnPackageDeleted.Remove(DeleteListener);
+				DeleteListener.Reset();
+			}
+			if (LingerTicker.IsValid())
+			{
+				FTSTicker::RemoveTicker(LingerTicker);
+				LingerTicker.Reset();
+			}
+			Lingering.Reset();
 		}
+
+		/**
+		 * A retired mesh's package saved, so deleted: its file deleted here, before the engine tries it once and leaves it on
+		 * disk where something still reads it -- a file just written is read a moment by whatever watches the disk, and
+		 * Windows lets none delete it then (a sharing violation). Tried again for a second; then on the editor's ticks for
+		 * half a minute; then said. Under source control the engine's own way: marked for delete there.
+		 */
+		void Deleting(UPackage& Package)
+		{
+			const FEntry* Entry = Pending.FindByPredicate([&Package](const FEntry& Each) { return Each.Package == &Package; });
+			FString File;
+			if (!Entry || !Entry->bRetired || ISourceControlModule::Get().IsEnabled() || !FPackageName::DoesPackageExist(Package.GetName(), &File))
+			{
+				return;
+			}
+			// What loaded it from disk let go of first, as the engine does before it deletes.
+			ResetLoaders(&Package);
+			for (int32 Try = 0; Try < DeleteTries; ++Try)
+			{
+				if (TryDelete(File))
+				{
+					return;
+				}
+				FPlatformProcess::Sleep(DeleteWait);
+			}
+			Lingering.Add({ File, FPlatformTime::Seconds() + LingerFor });
+			if (!LingerTicker.IsValid())
+			{
+				LingerTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float)
+				{
+					return Get().TendLingering();
+				}), 0.5f);
+			}
+		}
+
 
 		bool IsListening() const
 		{
@@ -315,8 +375,53 @@ namespace DreamCityCellBakePrivate
 			Entry.bRetired = bRetired;
 		}
 
+		/** Deleted, or not there: true. Something that reads it still: false, quietly. */
+		static bool TryDelete(const FString& File)
+		{
+			IFileManager& Files = IFileManager::Get();
+			return !Files.FileExists(*File) || Files.Delete(*File, /*RequireExists*/ false, /*EvenReadOnly*/ false, /*Quiet*/ true);
+		}
+
+		bool TendLingering()
+		{
+			const double Now = FPlatformTime::Seconds();
+			Lingering.RemoveAll([Now](const FLingering& Each)
+			{
+				if (TryDelete(Each.File))
+				{
+					return true;
+				}
+				if (Now < Each.Until)
+				{
+					return false;
+				}
+				UE_LOG(LogDreamCity, Warning, TEXT("Could not delete %s, the file of a cell mesh a bake retired, saved so deleted: something reads it still. The next bake of its city deletes it once nothing does."),
+					*Each.File);
+				return true;
+			});
+			if (Lingering.IsEmpty())
+			{
+				LingerTicker.Reset();
+				return false;
+			}
+			return true;
+		}
+
+		static constexpr int32 DeleteTries = 20;
+		static constexpr float DeleteWait = 0.05f;
+		static constexpr double LingerFor = 30.0;
+
+		struct FLingering
+		{
+			FString File;
+			double Until = 0.0;
+		};
+
 		TArray<FEntry> Pending;
 		FDelegateHandle UndoListener;
+		FDelegateHandle DeleteListener;
+		TArray<FLingering> Lingering;
+		FTSTicker::FDelegateHandle LingerTicker;
 	};
 
 	/**
@@ -650,7 +755,7 @@ namespace DreamCityCellBakePrivate
 			}
 			const int32 Reused = Old.IndexOfByPredicate([&Group, bMoves, Mode](const FDreamCityCellPieces& Pieces)
 			{
-				return Pieces.Mesh == Group.Mesh && Pieces.Materials == Group.Materials && Pieces.bDecal == Group.bDecal && Pieces.Shown == Group.Shown && Pieces.CullDistance == Group.CullDistance
+				return Pieces.Mesh == Group.Mesh && Pieces.Materials == Group.Materials && Pieces.bDecal == Group.bDecal && Pieces.Shown == Group.Shown && Pieces.Rounds == Group.Rounds && Pieces.CullDistance == Group.CullDistance
 					&& Pieces.bMoves == bMoves && Pieces.Collision == Mode && Pieces.Component;
 			});
 			UInstancedStaticMeshComponent* Component = nullptr;
@@ -684,7 +789,7 @@ namespace DreamCityCellBakePrivate
 			MarkForInstancing(*Component);
 			Component->AddInstances(Group.Transforms, false, true);
 			DreamCity::ApplyCustomData(*Component, 0, Group.Tints, Group.Grimes, Group.Lights);
-			DreamCity::ApplyShown(*Component, Group.Shown);
+			DreamCity::ApplyShown(*Component, Group.Shown, Group.Rounds);
 			FDreamCityCellPieces& Added = Pieces.AddDefaulted_GetRef();
 			Added.Component = Component;
 			Added.Mesh = Group.Mesh;
@@ -697,6 +802,7 @@ namespace DreamCityCellBakePrivate
 			Added.Lights = Group.Lights;
 			Added.bDecal = Group.bDecal;
 			Added.Shown = Group.Shown;
+			Added.Rounds = Group.Rounds;
 			Added.bMoves = bMoves;
 			Added.Collision = Mode;
 			Added.CullDistance = Group.CullDistance;

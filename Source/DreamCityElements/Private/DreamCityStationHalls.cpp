@@ -4,6 +4,7 @@
 
 #include "Algo/Reverse.h"
 #include "DreamCityCity.h"
+#include "DreamCityData.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityTransit.h"
 
@@ -13,6 +14,12 @@ namespace DreamCityStationHallsPrivate
 
 	/** How far apart the points of a hall's ground are along its line, cm. */
 	constexpr double Step = 200.0;
+
+	/** What the names of a station's halls start with, their number after it. */
+	FString HallPrefix(const FDreamCityRail& Line, const FDreamCityStation& Station)
+	{
+		return FString::Printf(TEXT("hall %s %s "), *Line.Name.ToString(), *Station.Name.ToString());
+	}
 
 	TArray<FVector2D> CounterClockwise(TArray<FVector2D> Ring)
 	{
@@ -111,7 +118,7 @@ namespace DreamCity
 			for (int32 Index = 0; Index < Kept.Num(); ++Index)
 			{
 				FDreamCityLandmark& Hall = Out.AddDefaulted_GetRef();
-				Hall.Name = FName(*FString::Printf(TEXT("hall %s %s %d"), *Line.Name.ToString(), *Station.Name.ToString(), Index));
+				Hall.Name = FName(*FString::Printf(TEXT("%s%d"), *HallPrefix(Line, Station), Index));
 				Hall.DisplayName = FString::Printf(TEXT("the hall of station %s"), *Station.Name.ToString());
 				Hall.Footprint = MoveTemp(Kept[Index].Value);
 				Hall.bUnderLine = true;
@@ -119,5 +126,69 @@ namespace DreamCity
 			}
 		}
 		return Out;
+	}
+
+	bool IsHallOf(const FName Landmark, const FDreamCityRail& Line, const FDreamCityStation& Station)
+	{
+		const FString Name = Landmark.ToString();
+		const FString Prefix = DreamCityStationHallsPrivate::HallPrefix(Line, Station);
+		return Name.StartsWith(Prefix, ESearchCase::CaseSensitive) && Name.Len() > Prefix.Len() && Name.RightChop(Prefix.Len()).IsNumeric();
+	}
+
+	void StationHallLots(FDreamCityTransit& Transit, const FDreamCityId& City, const TConstArrayView<FDreamCityLandmark> Landmarks,
+		const TConstArrayView<FDreamCityLot> Lots)
+	{
+		TSet<FDreamCityId> Standing;
+		Standing.Reserve(Lots.Num());
+		for (const FDreamCityLot& Lot : Lots)
+		{
+			Standing.Add(Lot.Id);
+		}
+		for (FDreamCityStation& Station : Transit.Stations)
+		{
+			Station.HallLots.Reset();
+			if (!Transit.Lines.IsValidIndex(Station.Line))
+			{
+				continue;
+			}
+			for (const FDreamCityLandmark& Landmark : Landmarks)
+			{
+				if (Landmark.bUnderLine && IsHallOf(Landmark.Name, Transit.Lines[Station.Line], Station))
+				{
+					const FDreamCityId Id = LandmarkId(City, Landmark.Name);
+					if (Standing.Contains(Id))
+					{
+						Station.HallLots.Add(Id);
+					}
+				}
+			}
+		}
+	}
+
+	void StationGates(FDreamCityTransit& Transit, const TConstArrayView<FDreamCityPoint> Points)
+	{
+		TMap<FDreamCityId, int32> StationOfLot;
+		for (int32 Index = 0; Index < Transit.Stations.Num(); ++Index)
+		{
+			Transit.Stations[Index].Gates.Reset();
+			for (const FDreamCityId& Lot : Transit.Stations[Index].HallLots)
+			{
+				StationOfLot.Add(Lot, Index);
+			}
+		}
+		for (const FDreamCityPoint& Point : Points)
+		{
+			const int32* Station = Point.HasTag(PointTags::Gate) ? StationOfLot.Find(Point.Lot) : nullptr;
+			if (!Station)
+			{
+				continue;
+			}
+			FDreamCityStationGate& Gate = Transit.Stations[*Station].Gates.AddDefaulted_GetRef();
+			Gate.Location = Point.Location;
+			Gate.Facing = FVector(FVector2D(Point.Forward).GetSafeNormal(), 0.0);
+			Gate.Width = float(Point.Size.X > 0.0 ? Point.Size.X : GateWidth);
+			Gate.Point = Point.Id;
+			Gate.Lot = Point.Lot;
+		}
 	}
 }

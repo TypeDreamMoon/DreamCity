@@ -432,6 +432,72 @@ bool FDreamCityChaosVehicleStepTest::RunTest(const FString& Parameters)
 	Ask(true, TG_DuringPhysics, [Vehicle] { Vehicle->Destroy(); });
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityChaosVehicleGroundGoneTest, "DreamCity.Traffic.Chaos.TheGroundUnderItTakenAwayItIsLeftStandingOnNothingNotOnWhatWasThere",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityChaosVehicleGroundGoneTest::RunTest(const FString& Parameters)
+{
+	DreamCityTests::FPhysicsWorld World(/*bPlayed*/ true);
+	UWorld& Played = World.Get();
+	// A slab a metre over the floor, 40 m square: what a cell's road is, gone as the cell is.
+	AStaticMeshActor* Slab = Played.SpawnActor<AStaticMeshActor>(FVector(0.0, 0.0, 50.0), FRotator::ZeroRotator);
+	Slab->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+	Slab->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	Slab->SetActorScale3D(FVector(40.0, 40.0, 1.0));
+	// Three cars on it: one moved along kinematically, one put away, one a body held still.
+	ADreamCityChaosVehicle* Moved = CitySampleCar(Played, FTransform(FVector(-800.0, 0.0, 160.0)));
+	ADreamCityChaosVehicle* Away = CitySampleCar(Played, FTransform(FVector(0.0, 0.0, 160.0)));
+	ADreamCityChaosVehicle* Held = CitySampleCar(Played, FTransform(FVector(800.0, 0.0, 160.0)));
+	if (!Moved || !Away || !Held)
+	{
+		AddInfo(TEXT("City Sample's cars are not in this project: nothing to stand"));
+		return true;
+	}
+	// Each a body come to rest on the slab, its wheels on it: the slab what its suspension stands on.
+	FDreamCityDriveInputs Brake;
+	Brake.Brake = 1.0f;
+	for (ADreamCityChaosVehicle* Vehicle : { Moved, Away, Held })
+	{
+		Vehicle->SetTrafficMode(EDreamCityVehicleMode::Physics, FVector::ZeroVector);
+	}
+	for (int32 Tick = 0; Tick < 120; ++Tick)
+	{
+		for (ADreamCityChaosVehicle* Vehicle : { Moved, Away, Held })
+		{
+			Vehicle->SetDriveInputs(Brake);
+		}
+		World.Tick(Frame);
+	}
+	TestTrue(FString::Printf(TEXT("they stand on the slab: the held one at %.0f cm"), Held->GetActorLocation().Z), FMath::Abs(Held->GetActorLocation().Z - 100.0) < 60.0);
+	// No more bodies, but the one held: nothing of the engine's goes on with the other two, nor tells their suspension of
+	// what is under them now.
+	Moved->SetTrafficMode(EDreamCityVehicleMode::Kinematic, FVector::ZeroVector);
+	Away->SetTrafficMode(EDreamCityVehicleMode::Stored, FVector::ZeroVector);
+	for (int32 Tick = 0; Tick < 10; ++Tick)
+	{
+		Held->SetDriveInputs(Brake);
+		World.Tick(Frame);
+	}
+	// The slab gone, as a cell streamed out is: its body taken out of the physics scene.
+	Slab->Destroy();
+	for (int32 Tick = 0; Tick < 60; ++Tick)
+	{
+		Held->SetDriveInputs(Brake);
+		World.Tick(Frame);
+	}
+	// Still stepping, its physics never reading the slab's body that is no more.
+	TestTrue(FString::Printf(TEXT("the slab gone, the held one fell to the floor: at %.0f cm"), Held->GetActorLocation().Z), Held->GetActorLocation().Z < 60.0);
+	Moved->SetTrafficMode(EDreamCityVehicleMode::Physics, FVector::ZeroVector);
+	Away->SetTrafficMode(EDreamCityVehicleMode::Physics, FVector::ZeroVector);
+	for (int32 Tick = 0; Tick < 60; ++Tick)
+	{
+		World.Tick(Frame);
+	}
+	TestTrue(FString::Printf(TEXT("bodies again, the other two fell to the floor too: at %.0f and %.0f cm"), Moved->GetActorLocation().Z, Away->GetActorLocation().Z),
+		Moved->GetActorLocation().Z < 60.0 && Away->GetActorLocation().Z < 60.0);
+	return true;
+}
 }
 
 #endif

@@ -16,6 +16,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/FileManager.h"
+#include "DreamCityFixtureFiles.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -75,7 +76,7 @@ namespace DreamCityCellTracedRaysTests
 			Unload.bResetTransBuffer = false;
 			UPackageTools::UnloadPackages(Unload);
 			FPackageName::UnRegisterMountPoint(Mount, Directory);
-			Test.TestTrue(TEXT("removed the exact private fixture directory"), IFileManager::Get().DeleteDirectory(*Directory, false, true));
+			Test.TestTrue(TEXT("removed the exact private fixture directory"), DreamCityEditorTests::DeleteFixtureDirectory(Directory));
 		}
 
 		/** The cell's mesh, with a section for each surface; null, reported, if there is none or it has not. */

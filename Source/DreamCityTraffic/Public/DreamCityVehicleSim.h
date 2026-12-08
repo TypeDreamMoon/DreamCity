@@ -268,6 +268,9 @@ struct FDreamCityVehicle
 	/** Which vehicle this is, counted from the first the traffic made. */
 	uint32 Number = 0;
 
+	/** How many steps it drives once in, where it is (FDreamCityActiveArea): 1 in an active area or with none set. */
+	int32 Every = 1;
+
 	/** Its place is told from outside, where its body is in the physics scene: the traffic moves it no further itself, but
 	 *  works out the speed it should go, as for any other, and others keep their distance from it. */
 	bool bExternal = false;
@@ -359,11 +362,19 @@ struct FDreamCityVehicle
 	bool bMayMerge = false;
 	bool bPullDone = false;
 
+	/** Pulling over, gone into the lane beside to go by what held it up: its way goes back over into the lane it left, once
+	 *  nothing stands between it and its place there. Not saved: one loaded goes back over as soon as there is room. */
+	bool bPassing = false;
+
 	/** Making way for one with the way, as this step has it: how, and into which lane moving over. And of one with the way,
 	 *  whether those ahead of it pulled aside in their lane leave it to go by on the far side. */
 	EDreamCityYield Yield = EDreamCityYield::None;
 	int32 YieldOnto = INDEX_NONE;
 	bool bByCentre = false;
+
+	/** Of one with the way going by on the far side, how much further over the centre than a vehicle's gutter it goes, cm: the
+	 *  room a body pulled aside before it cannot take by its kerb (MaxSide). As this step has it. */
+	double ByCentreFar = 0.0;
 };
 
 namespace DreamCity::Traffic
@@ -512,6 +523,10 @@ public:
 	/** The stretches of lane nobody stops on besides (Traffic.md, Pulling over): a stop's box, the lines' buses and trams'. */
 	void SetNoStopping(TConstArrayView<FDreamCityTrackSpan> Spans);
 
+	/** The stretches of lane by a kerb with an unbroken yellow line along it (FDreamCityBakedRoadClass::NoParking): nobody pulls
+	 *  over there, but one that has to stand there (FindStoppingPlace, bWhereItMust) -- sent to it, an ambulance. */
+	void SetNoStoppingLines(TConstArrayView<FDreamCityTrackSpan> Spans);
+
 	/** How far over towards its kerb there is room on a lane beside a row of parking, cm from its middle to the row's near edge,
 	 *  until told again: one pulling over there keeps clear of the cars parked in the row. */
 	void SetKerbRooms(TMap<int32, double> Rooms)
@@ -536,6 +551,53 @@ public:
 	 *  for it as they come up to it as they do for a turn; none, none. And whether one is so now. */
 	void SetSlowSpans(TConstArrayView<FDreamCityTrackSpan> Spans, double Speed);
 	bool IsSlowAt(int32 Track, double Distance) const;
+
+	/**
+	 * The tracks a closed blockade crosses (Traffic.md, Where vehicles come): new vehicles come only on the lanes the viewers'
+	 * own reach -- the tracks joined to the nearest open to them, none of these between -- and one out of sight on any other is
+	 * taken away; those the lanes reach that nothing shut parts from the viewers', as ever. None given, none shut.
+	 */
+	void SetShut(TBitArray<> InShut);
+
+	/** Whether a vehicle comes on Track, and stays on it where none sees it, as the viewers stood when last gathered. */
+	bool MayBeOn(int32 Track) const;
+
+	/**
+	 * The tracks closed to traffic (Traffic.md, Roads closed): no vehicle's way goes into one, nor one choosing its own way
+	 * turns onto one where it has another; a track whose every way on is closed is closed with them. As they change, each
+	 * whose way left goes into one finds another, and one that has none goes nowhere in particular; one on a closed track
+	 * already drives off it as ever. None given, none closed.
+	 */
+	void SetClosed(TBitArray<> InClosed);
+
+	/** Whether Track is closed (SetClosed), as worked out: those given, and those that lead into nothing but them. */
+	bool IsClosed(int32 Track) const
+	{
+		return Closed.IsValidIndex(Track) && Closed[Track];
+	}
+
+	/** The tracks closed as worked out (SetClosed); null while none is, for FDreamCityLaneGraph::FindRoute. */
+	const TBitArray<>* GetClosed() const
+	{
+		return Closed.IsEmpty() ? nullptr : &Closed;
+	}
+
+	/** Where vehicles drive every step (Agents.md, Active areas): out of all of them, each driving once every OutsideEvery
+	 *  steps, by turns by its number, as far as those steps take it and never into what is ahead, changing lanes no more; one
+	 *  whose body is told from outside, every step. None, all every step. Not written with the traffic. */
+	void SetActiveAreas(TArray<FDreamCityActiveArea> InAreas);
+
+	/** How many steps the traffic has taken. */
+	uint32 GetSteps() const
+	{
+		return Steps;
+	}
+
+	/** None spawned whose middle Where says so of -- where a game fades the city from sight (Life.md, Profiles); unset, anywhere. */
+	void SetNoneSpawnAt(TFunction<bool(const FVector&)> Where)
+	{
+		NoneSpawnAt = MoveTemp(Where);
+	}
 
 	const TDreamCityAgentPool<FDreamCityVehicle>& GetVehicles() const
 	{
@@ -648,8 +710,19 @@ private:
 	/** What a vehicle has ahead of it, from where everything was at the step's start. */
 	FAhead Ahead(int32 Slot) const;
 
-	/** How far over towards the kerb a vehicle can be in the lane it is on, cm: as the lane's width and its own leave room. */
+	/** How far over towards the kerb a vehicle can be in the lane it is on, cm: as the lane's width and its own leave room -- a
+	 *  body short of the lane's edge, a kerb there and not a gutter, whether it pulls in to its place or aside for one with the
+	 *  way. */
 	double MaxSide(const FDreamCityVehicle& Vehicle) const;
+
+	/** How far over towards the centre a vehicle can be in the lane it is on, cm: as far as towards a gutter, and one with the way
+	 *  going by a body pulled aside as far again as the body is kept from its gutter (ByCentreFar). */
+	double MaxCentreSide(const FDreamCityVehicle& Vehicle) const;
+
+	/** Whether something comes the other way, beside the centre of the lane the one with the way in Slot is on and ahead of it,
+	 *  near enough that going over the centre further than its gutter would bring the two side by side too close. As this step
+	 *  has them. */
+	bool IsOncomingBeside(int32 Slot) const;
 
 	/** Whether Passing has room to go by Ahead, in the same lane, beside it. Of the two, one whose body has told where it is goes
 	 *  by where its body is (SideNow): room enough to begin going by, PassRoom; already beside it, any at all. */
@@ -659,9 +732,9 @@ private:
 	 *  side in the lane. */
 	double SideNow(const FDreamCityVehicle& Vehicle) const;
 
-	/** Whether one told to make way has its body over at the side it goes for, so it may stand: one with no body told, or none
-	 *  at all, is over as it is drawn; one whose body stands still, as over as it will go. */
-	bool IsBodyAside(int32 Slot) const;
+	/** Whether one told to make way has its body over at the side it goes for, within Within, cm, so it may stand: one with no
+	 *  body told, or none at all, is over as it is drawn; one whose body stands still, as over as it will go. */
+	bool IsBodyAside(int32 Slot, double Within) const;
 
 	/** How far on along its way a vehicle's front is from Distance along Track, cm: false where Track is not on it, near. */
 	bool DistanceOnWay(const FDreamCityVehicle& Vehicle, int32 Track, double Distance, double& OutDistance) const;
@@ -703,12 +776,21 @@ private:
 	/** Whether one with the way has to stop for what is in, or about to be in, the junction it comes to. */
 	bool PriorityWaits(int32 Slot, double ToLine) const;
 
+	/** Whether Vehicle, without the way, is to take a way through a junction that crosses one a vehicle with the way is about
+	 *  to take: stopped short of it for that one, as long as it comes. */
+	bool HeldForPriority(const FDreamCityVehicle& Vehicle) const;
+
+	/** Whether Vehicle, braking as it means to from where it is, would come to stand on a place to keep clear on its way -- a
+	 *  crossing -- or stands on one now. */
+	bool StopsOnKeepClear(const FDreamCityVehicle& Vehicle) const;
+
 	/** Whether the vehicle in Slot, first of its lane and ToLine short of its stop line, waits there where no lights stand: for
 	 *  a stop sign, until it has stood at the line; for whoever is on a way through the junction that crosses its own; for
 	 *  whoever comes up to such a way with the way over its own, as YieldTime asks -- unless that one stands at its line, and
 	 *  this has waited YieldPatience; for one without the way over it that has waited YieldPatience, where it can still stop
 	 *  comfortably; and for one with no more way than its own that came to wait first -- an order none can wait round in a
-	 *  circle in. */
+	 *  circle in. Not for one held for a vehicle with the way (HeldForPriority): it goes nowhere till that one has come
+	 *  through, which may be waiting behind this. */
 	bool WaitsForWay(int32 Slot, double ToLine) const;
 
 	/** What a vehicle would have ahead on Track at Here, other than Skip: whatever is in front on the track, and what is in
@@ -743,11 +825,22 @@ private:
 	/** How free the start of a track is: from its start to the back of the last vehicle on it, or its length. */
 	double FreeAtStart(int32 Track) const;
 
+	/** Whether the lane a movement goes out onto has room for one Length long, with its gap, as the vehicles are now. */
+	bool HasRoomOut(int32 Movement, double Length) const;
+
 	/** The movement Vehicle takes at the end of Lane, as the policy says: drawn by how traffic tends to go on, by its own. */
 	int32 ChooseMovement(int32 Lane, const FDreamCityVehicle& Vehicle);
 
 	/** The movement a vehicle takes at the end of Lane: on its way, where it is going somewhere, else as it chooses. */
 	int32 ChooseNext(int32 Lane, FDreamCityVehicle& Vehicle);
+
+	/** Whether a way, past the track it starts on, goes into any track closed (SetClosed). */
+	bool GoesIntoClosed(TConstArrayView<int32> Route) const;
+
+	/** Vehicle on its way again as what is closed changed (SetClosed): by another way where its way left goes into what is
+	 *  closed, nowhere in particular where none goes there; the way it turns at the junction ahead chosen again where that is
+	 *  closed. */
+	void FindWayRound(FDreamCityVehicle& Vehicle);
 
 	/** Whether Other is a lane beside the lane Lane, going the same way. */
 	bool IsBeside(int32 Lane, int32 Other) const;
@@ -823,6 +916,10 @@ private:
 	uint32 Made = 0;
 	double Time = 0.0;
 
+	/** The active areas (SetActiveAreas), and the steps taken: whose turn it is out of them. */
+	TArray<FDreamCityActiveArea> Areas;
+	uint32 Steps = 0;
+
 	/** The movements that give way, merging onto a freeway, by track. */
 	TArray<bool> Yields;
 
@@ -833,8 +930,14 @@ private:
 	TArray<bool> TurnsAcross;
 	TArray<TArray<int32>> Conflicts;
 
+	/** Of each of those, how far along the other way it is crossed -- that way's end where the two end on one lane, cm. */
+	TArray<TArray<double>> ConflictsAt;
+
 	/** The same, of every junction, lights or not: what one with the way waits for, and who stops for it. */
 	TArray<TArray<int32>> Crossings;
+
+	/** Of each of those, how far along the other way it is crossed -- that way's end where the two end on one lane, cm. */
+	TArray<TArray<double>> CrossingsAt;
 
 	/** Signalled junctions: their roads in, in turn; the turn each movement's road has; each junction's offset in the cycle. */
 	TMap<int32, TArray<int32>> Legs;
@@ -854,9 +957,22 @@ private:
 	/** The places to keep clear, by track, nearest its start first: from and to, cm along it. */
 	TMap<int32, TArray<TPair<double, double>>> KeepClear;
 	TMap<int32, TArray<TPair<double, double>>> NoStopping;
+	TMap<int32, TArray<TPair<double, double>>> NoStoppingLines;
 	TMap<int32, double> KerbRooms;
 	TMap<int32, TArray<TPair<double, double>>> Slow;
 	double SlowSpeed = 0.0;
+	TFunction<bool(const FVector&)> NoneSpawnAt;
+
+	/** The tracks shut (SetShut); which piece of the tracks each is of, whole and without them -- INDEX_NONE for one shut --
+	 *  worked out while any is; and the pieces the viewers stood in, whole and open, as last gathered. */
+	TBitArray<> Shut;
+	TArray<int32> WholePieces;
+	TArray<int32> OpenPieces;
+	TArray<int32> ViewerWhole;
+	TArray<int32> ViewerOpen;
+
+	/** The tracks closed (SetClosed), as worked out; empty while none is. */
+	TBitArray<> Closed;
 
 	/** Where vehicles moving over still are, half in the lane they left, by track, front first: made with the step's order. */
 	TMap<int32, TArray<FDreamCityObstacle>> Ghosts;

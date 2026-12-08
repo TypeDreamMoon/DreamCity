@@ -161,6 +161,22 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Dream City")
 	UAnimSequenceBase* GetUmbrellaPose() const;
 
+	virtual void SetCrowdGait(double Distance) override;
+	virtual void SetCrowdFade(float Whiten, float Fade) override;
+	virtual void SetCrowdGlitch(bool bGlitch) override;
+
+	/** With the crowd's gait synced, how far anyone walking has walked by its shared clock, cm; under 0 otherwise. */
+	UFUNCTION(BlueprintPure, Category = "Dream City")
+	float GetGaitDistance() const
+	{
+		return float(GaitDistance);
+	}
+
+	/** With the crowd's gait synced, how far into a walk cycle CycleLength cm long anyone walking is, 0 to 1, all of them the
+	 *  same: for an animation blueprint to play its walk at; under 0 otherwise. */
+	UFUNCTION(BlueprintPure, Category = "Dream City")
+	float GetGaitPhase(float CycleLength = 150.0f) const;
+
 	virtual void PostInitializeComponents() override;
 	virtual void Tick(float DeltaSeconds) override;
 
@@ -236,4 +252,13 @@ private:
 	TObjectPtr<UAnimSequenceBase> Posed;
 
 	bool bPosedLoops = true;
+
+	/** The crowd's shared walk clock, cm, under 0 for none (SetCrowdGait); how white and faded it is drawn; whether it drops
+	 *  frames. */
+	double GaitDistance = -1.0;
+	FVector2f Faded = FVector2f::ZeroVector;
+	bool bGlitch = false;
+
+	/** Its meshes' custom primitive data at Index, Value. */
+	void SetDrawnData(int32 Index, float Value);
 };

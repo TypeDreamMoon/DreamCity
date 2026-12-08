@@ -178,6 +178,17 @@ crossing is closed, down across the lanes coming up to it, and over it two red l
 while it is closed. The traffic of the same city (`Traffic.md`) holds the road's
 lanes a metre short of the walls while it is closed; what is past that line when it closes goes on over.
 
+### Standing still
+
+With `bStatic` set the trains stand still: only those `StandAt` names (`FDreamCityTrainStand`), each at the station of the
+city of its `Station` name -- of the line named `Line`, or the first line with a station so named -- on its `Track` (0 to the
+right of the line as it is drawn, 1 to the left; a single track's is 0), its middle at the station's as the timetable stops
+it, facing the way trains go on that track. One the city has no station for is warned of (`DCL1018`, in the log and as it is
+edited) and passed by. Standing, none of them moves, their behaviours do not run, no level crossing closes and nobody boards
+(`Board` says no); their cars near the players are actors that collide as ever. The clock runs on: `SetStatic(false)` (or
+`true`) makes the trains again as they are next ticked, set going on their timetable where it has them at the clock's time.
+It is a setting, not kept over a save: a save made while they stand keeps nobody on them.
+
 ## Stations' stairs
 
 A line whose class names `Stairs = StationStair` -- `class StationStair { Width = 2.4m; Sidewalk = 0m; Foot = true; }` in the
@@ -266,8 +277,19 @@ A raised line whose class names `Hall = StationHall` -- a grammar an import hold
 ground there, their sidewalks and 1 m more (`HallStreetGap`); each piece of 40 m² or more is a landmark under the line,
 named `hall <line> <station> <k>` along it, drawn by the class's grammar. It stands up to the underside of the line's deck
 less 50 cm (`HallUnderDeck`): its `lot.height`. A station over an avenue has a hall either side of it. The library's
-`StationHall` fronts it round with the tower kit's ground floor, the concourse's windows over them where it is tall enough,
-an aluminium fascia and a flat roof.
+`StationHall`, of the transit kit (`kits/Transit.dck`), fronts it round with a tower's ground floor fronts, the concourse's
+windows over them where it is tall enough, an aluminium fascia and a flat roof; and behind each front facing a street, 4 m in,
+a row of fare gates across the middle of it -- four ways through between five cabinets, each way's flap sliding shut a
+moment after someone goes through (`Interaction.md`), each way a `point("gate")` 60 cm wide. A front too narrow for the row
+and 2 m more, or a hall less than 7 m deep, has none.
+
+What a station keeps for the game and the city's people (`FDreamCityStation`): `HallLots`, the lots of its halls that stand,
+in their order along the line (`DreamCity::StationHallLots`); `Exits`, a way out for each of its stairs, escalators and lifts
+(`FDreamCityStationExit`, `DreamCity::StationExits`) -- its `Kind`, the `Side` of the line whose platform it leaves, `Top`
+where it leaves the platform, `Ground` where it lands on the street, a lift's door there, and `Facing` the way off it onto
+the street; and `Gates`, its fare gates (`FDreamCityStationGate`, `DreamCity::StationGates`), the points tagged `gate` on its
+hall lots when baked -- where each way through stands on the floor, the way through it, out of the hall, and how wide it is,
+the point's `Size`, 60 cm (`GateWidth`) where it gives none (`DreamCity.Transit.Stations.*`).
 
 ## People going by train
 

@@ -174,7 +174,7 @@ recipe does; the sidecar's `parent` is the thing an identity belongs to, recorde
 | Node, three or more | `node({edges})` | k appended when two junctions share the set, counted along the smallest |
 | Node, road crossing itself | `node(edge, edge, k)` | |
 | Sub-edge | `edge(parent edge, smaller node, larger node)` | k appended when one parent edge has two sub-edges between the same nodes (a closed road met twice), counted along it |
-| Block | `face({boundary parent edges})` | spikes left out, holes' roads in; k appended to every block sharing a set, by centroid quantised to 1 m: position-anchored, `DCT5105` |
+| Block | `face({boundary parent edges})` | spikes left out, holes' roads in; where blocks share a set, each one's corners go in too -- where its boundary turns from one parent edge to another, each as the set of its own parent edges meeting there and how many nodes where they all meet come before it along the smallest of them -- which no move of a road that keeps which roads meet changes, nor a road from beyond ending at a corner, nor a change at another block of the set; only where two share the corners as well is k appended, by centroid quantised to 1 m: position-anchored, `DCT5105` |
 | Landmark lot | `lot("landmark", name)` | a plot drawn in the level (`City.md`, Plots) is named `Plot-<its PlotId>`, so that moving or reshaping it keeps its lot |
 | Lot | `lot(face, frontage edge, k)` | frontage edge = the smallest street the lot faces; k counts along it in its direction |
 | Inner lot | `lot(face, "inner", k)` | k by centroid quantised to 1 m: position-anchored |
@@ -458,7 +458,7 @@ that the file makes (`Project.md`, Compiling).
 | `DCT5102` | Error | a fused edge lies on no authored segment and was left out |
 | `DCT5103` | Error | two things share an identity |
 | `DCT5104` | Error | a road with too few points was left out |
-| `DCT5105` | Info | blocks share their parent edges and are told apart by position |
+| `DCT5105` | Info | blocks share their parent edges and their corners, and are told apart by position |
 | `DCT5401` | Warning | roads drawn by hand leave a node closer together than `Fuse`'s `MinAngle`, and are left as drawn |
 | `DCT5402` | Warning | junctions are nearer each other than `JunctionSpacing`'s `Min`, and no side street a fill laid is there to leave out -- nor, told `Hand`, room to slide either |
 | `DCT5403` | Warning | `Straighten`, `Smooth` or `Realign` left a node, a run or a road where it was: moving it would have made a road cross another |

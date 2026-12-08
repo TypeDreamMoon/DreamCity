@@ -70,6 +70,11 @@ struct DREAMCITYELEMENTS_API FDreamCityParentEdge
 	UPROPERTY()
 	bool bHeld = false;
 
+	/** A small road drawn new by hand that a fill laid (FDreamCityRoad::bDrawnNew): it wins a stretch it shares with a road a
+	 *  fill laid, and the pipeline never leaves it out, as a road drawn by hand. */
+	UPROPERTY()
+	bool bDrawnNew = false;
+
 	/** The authored polyline, heights kept. Positions along a parent edge are given as a parameter: the index
 	 *  of the authored segment plus the fraction along it, so 0 is the road's start and the point count less
 	 *  one (the segment count, for a closed road) is its end. */

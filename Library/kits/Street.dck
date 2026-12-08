@@ -74,6 +74,23 @@ kit "@dreamcity/kits/Street"
                                    "/DreamCity/Kits/Street/SM_BusShelter_Glass3", "/DreamCity/Kits/Street/SM_BusShelter_Glass4"); } }
     // A poster column, its four faces each a 4-sheet poster's, marked point("ad") 58 cm out and 142.5 cm up.
     AdColumn { Mesh = "/DreamCity/Kits/Street/SM_AdColumn"; Size = (120cm, 120cm, 300cm); Pivot = (60cm, 60cm, 0); Up = Y; Material = Paint; Tags = "column"; }
+    // A round column of light, a screen wrapped all round its shaft from 35 cm to 3.45 m; a hologram's projector, and its light
+    // over it, nothing but light (not Nanite, nothing collides with it), standing on the same spot.
+    AdCylinder { Mesh = "/DreamCity/Kits/Street/SM_AdCylinder"; Size = (160cm, 160cm, 400cm); Pivot = (80cm, 80cm, 0); Up = Y; Material = Paint; Tags = "column"; }
+    HoloBase   { Mesh = "/DreamCity/Kits/Street/SM_HoloBase";   Size = (120cm, 120cm, 31cm);  Pivot = (60cm, 60cm, 0); Up = Y; Material = Paint; }
+    Hologram   { Mesh = "/DreamCity/Kits/Street/SM_Hologram";   Size = (240cm, 240cm, 400cm); Pivot = (120cm, 120cm, 0); Up = Y; }
+    // A news kiosk for a square, its counter on its front, and the same kiosk wrecked, as big: a round's pieces (Rounds) show
+    // one or the other. Broken by what drives into it, its body and back left, its roof, glass, counter and signs flung.
+    Kiosk         { Mesh = "/DreamCity/Kits/Street/SM_Kiosk";         Size = (240cm, 160cm, 260cm); Pivot = (120cm, 80cm, 0); Up = Y; Material = Paint; Tags = "kiosk";
+                    react { Knock = Break; Kick = Fixed; Mass = 400kg; Speed = 20km/h; Broken = "/DreamCity/Kits/Street/SM_Kiosk_Broken";
+                            Pieces = ("/DreamCity/Kits/Street/SM_Kiosk_Piece1", "/DreamCity/Kits/Street/SM_Kiosk_Piece2", "/DreamCity/Kits/Street/SM_Kiosk_Piece3",
+                                      "/DreamCity/Kits/Street/SM_Kiosk_Piece4", "/DreamCity/Kits/Street/SM_Kiosk_Piece5", "/DreamCity/Kits/Street/SM_Kiosk_Piece6"); } }
+    KioskWrecked  { Mesh = "/DreamCity/Kits/Street/SM_Kiosk_Wrecked"; Size = (240cm, 160cm, 260cm); Pivot = (120cm, 80cm, 0); Up = Y; Material = Paint; Tags = "kiosk"; }
+
+    // A leaf of a wide sliding gate in a wall, 6 m by 4 m, stretched to the half of its gateway it shuts and slid open towards
+    // its start; it does not shut of itself and nothing drives through it.
+    GateLeaf      { Mesh = "/DreamCity/Kits/Street/SM_GateLeaf"; Size = (600cm, 400cm, 20cm); Pivot = (0, 0, 10cm); Material = Paint; Tags = "gate";
+                    door { Kind = Slide; Time = 8s; Close = 0s; } react { Knock = Fixed; Kick = Fixed; } }
 
     // A guard rail along a kerb: its span, 1 m along Y, and the post at either end of one; a litter bin; and litter scattered
     // over a metre of the ground.

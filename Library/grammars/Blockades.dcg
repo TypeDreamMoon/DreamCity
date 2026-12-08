@@ -1,0 +1,53 @@
+// The blockades' profiles (City.md, Regions), a city naming them for each kind of blockade -- RoadBlockade = RoadBlockade;
+// WalkwayBlockade = RoadBlockade; FenceBlockade = FenceBlockade; GateBlockade = GateBlockade. Each is laid across its way where
+// it is stopped up: X across it, as wide as the blockade, from its right to its left as one goes out; Y along it, 1 m, from
+// the region open first. A row of barriers leaves a gap a person wide in its middle, for the crowd to go through where a city
+// lets them (bBlockadesStopCrowd off); the blockade's own box stops the player there all the same.
+
+// Across a road or a walkway: barriers kerb to kerb and over the sidewalks, the gap in the middle, and on the open side a
+// board saying the way is shut; across a way narrower than 2.5 m, no gap.
+profile RoadBlockade(Kit = "@dreamcity/kits/Blockade")
+{
+    // A way too narrow for the gap and a barrier either side of it: barriers all across.
+    Section when road.width < 2.5m -> Barriers Notice
+    Section -> split(X) "[RightBarriers][Gap][LeftBarriers]"
+    Gap(Size = 1m) -> nil
+    RightBarriers(Size = 10cm, Scalable) -> Barriers Notice
+    LeftBarriers(Size = 10cm, Scalable) -> Barriers
+    Barriers -> split(X) "[Barrier]+"
+    Barrier(Size = Kit.Barrier.Size.x, Scalable) -> mesh(Kit.Barrier, Fit = Center)
+    Notice -> split(Y) "[Board][Space]"
+    Board(Size = 10cm) -> mesh(Kit.Board, Fit = Center)
+    Space(Size = 1cm, Scalable) -> nil
+}
+
+// Along a fence: a low rail the length of it, in the middle of the section; one shorter than a rail, one rail cut to it.
+profile FenceBlockade(Kit = "@dreamcity/kits/Blockade")
+{
+    Section when road.width < 2m -> split(Y) "[Space][Short][Space]"
+    Section -> split(Y) "[Space][Line][Space]"
+    Short(Size = 10cm) -> mesh(Kit.Rail)
+    Line(Size = 10cm) -> split(X) "[Rail]+"
+    Rail(Size = Kit.Rail.Size.x, Scalable) -> mesh(Kit.Rail, Fit = Center)
+    Space(Size = 1cm, Scalable) -> nil
+}
+
+// A station's: on a row of fare gates (road.lanes, its ways through) a board on the middle cabinet, over the gates; at the
+// foot of a way out of a station with none, barriers across it as across a road.
+profile GateBlockade(Kit = "@dreamcity/kits/Blockade")
+{
+    Section when road.lanes > 0 -> split(X) "[Space][OnCabinet][Space]"
+    // A way too narrow for the gap and a barrier either side of it: barriers all across.
+    Section when road.width < 2.5m -> Barriers Notice
+    Section -> split(X) "[RightBarriers][Gap][LeftBarriers]"
+    OnCabinet(Size = Kit.GateBoard.Size.x) -> split(Y) "[Space][Plate][Space]"
+    Plate(Size = Kit.GateBoard.Size.y) -> translate(0, 0, 1m) mesh(Kit.GateBoard, Fit = Center)
+    Gap(Size = 1m) -> nil
+    RightBarriers(Size = 10cm, Scalable) -> Barriers Notice
+    LeftBarriers(Size = 10cm, Scalable) -> Barriers
+    Barriers -> split(X) "[Barrier]+"
+    Barrier(Size = Kit.Barrier.Size.x, Scalable) -> mesh(Kit.Barrier, Fit = Center)
+    Notice -> split(Y) "[Board][Space]"
+    Board(Size = 10cm) -> mesh(Kit.Board, Fit = Center)
+    Space(Size = 1cm, Scalable) -> nil
+}

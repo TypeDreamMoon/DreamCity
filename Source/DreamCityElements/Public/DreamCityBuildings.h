@@ -54,6 +54,8 @@ struct FDreamCityPlacedPiece
 
 	/** When it is drawn (FDreamCityGrammarInstance::Shown), its group switched by the time of day. */
 	EDreamCityShown Shown = EDreamCityShown::Always;
+	/** The rounds it is drawn in (FDreamCityGrammarInstance::Rounds), its group switched as the game's round changes. */
+	uint8 Rounds = 0;
 	/** How it collides, as its slot says (FDreamCityKitSlot::Collision), its group gathered apart where it says. */
 	EDreamCityCollision Collision = EDreamCityCollision::Unsaid;
 
@@ -215,7 +217,7 @@ struct DREAMCITYELEMENTS_API FDreamCityBuildingTarget
 
 private:
 	FDreamCitySurfaceMesh& SurfaceFor(const FString& Material, const FDreamCitySurfaceLayout& Layout = FDreamCitySurfaceLayout(), bool bLetters = false);
-	FDreamCityInstanceGroup& GroupFor(const FString& Mesh, TConstArrayView<FString> Materials, bool bDecal, EDreamCityShown Shown, EDreamCityCollision Collision, float CullDistance = 0.0f);
+	FDreamCityInstanceGroup& GroupFor(const FString& Mesh, TConstArrayView<FString> Materials, bool bDecal, EDreamCityShown Shown, EDreamCityCollision Collision, float CullDistance = 0.0f, uint8 Rounds = 0);
 
 	TMap<FString, int32> SurfaceOf;
 	TMap<FString, int32> GroupOf;

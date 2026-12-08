@@ -380,6 +380,179 @@ namespace DreamCity::KitMeshes
 			B.Box(FVector(6, 2, 60), FVector(114, 4, 225), ESurface::Aluminium, 0);
 		}
 
+		/** The sides of a round shape narrowing or widening from Radius0 at Z0 to Radius1 at Z1 round (X, Y), with no ends. */
+		void Frustum(FPieceBuilder& B, const double X, const double Y, const double Radius0, const double Radius1, const double Z0, const double Z1, const int32 Sides, const ESurface Surface)
+		{
+			const TArray<FVector2D> Low = Ring(X, Y, Radius0, Sides);
+			const TArray<FVector2D> High = Ring(X, Y, Radius1, Sides);
+			for (int32 Side = 0; Side < Sides; ++Side)
+			{
+				const int32 Next = (Side + 1) % Sides;
+				const FVector Corners[] = { FVector(Low[Side], Z0), FVector(Low[Next], Z0), FVector(High[Next], Z1), FVector(High[Side], Z1) };
+				const FVector2D Middle = (Low[Side] + Low[Next]) / 2.0;
+				B.Polygon(Corners, FVector(Middle.X - X, Middle.Y - Y, 0.0).GetSafeNormal(), Surface);
+			}
+		}
+
+		/** A drum of Sides round (X, Y), Radius out, from Z0 to Z1, both ends capped. */
+		void Drum(FPieceBuilder& B, const double X, const double Y, const double Radius, const double Z0, const double Z1, const int32 Sides, const ESurface Surface)
+		{
+			B.Prism(Ring(X, Y, Radius, Sides), FVector::XAxisVector, FVector::YAxisVector, FVector::ZAxisVector, Z0, Z1, Surface);
+		}
+
+		/**
+		 * A round column of light for a shop street or a plaza, 160 cm across and 4 m high: a dark plinth 25 cm high, a shaft
+		 * 140 cm across wrapped all round in a screen from 35 cm to 3.45 m, a satin ring 2 cm proud at either end of it, and a
+		 * cap as wide as the plinth.
+		 */
+		void AdCylinder(FPieceBuilder& B)
+		{
+			Drum(B, 80, 80, 80, 0, 25, 24, ESurface::Paint);
+			Drum(B, 80, 80, 72, 25, 35, 24, ESurface::Aluminium);
+			Drum(B, 80, 80, 70, 35, 345, 24, ESurface::LedWrap);
+			Drum(B, 80, 80, 72, 345, 355, 24, ESurface::Aluminium);
+			Drum(B, 80, 80, 80, 355, 400, 24, ESurface::Paint);
+		}
+
+		/**
+		 * A news kiosk for a square, 240 cm wide, 160 cm deep and 2.6 m high, its counter on its front (-Y): a dark body to 1 m
+		 * with a lit poster across its front, a wooden counter over it, glass sides and a back between two posts, a roof
+		 * 12 cm thick at 2.36 m with its sign lit along its front edge, and a name board standing on it.
+		 */
+		void Kiosk(FPieceBuilder& B)
+		{
+			B.Box(FVector(10, 20, 0), FVector(230, 160, 100), ESurface::Paint, 0);
+			B.Box(FVector(20, 19.5, 15), FVector(220, 20, 90), ESurface::Lightbox, 0);
+			B.Box(FVector(0, 0, 100), FVector(240, 40, 106), ESurface::Wood, 0);
+			for (const double X0 : { 10.0, 224.0 })
+			{
+				B.Box(FVector(X0, 20, 106), FVector(X0 + 6, 26, 236), ESurface::Paint, 0);
+			}
+			B.Box(FVector(10, 150, 106), FVector(230, 160, 236), ESurface::Paint, 0);
+			B.Box(FVector(10, 26, 106), FVector(12, 150, 236), ESurface::Pane, 0);
+			B.Box(FVector(228, 26, 106), FVector(230, 150, 236), ESurface::Pane, 0);
+			B.Box(FVector(0, 1, 236), FVector(240, 160, 248), ESurface::Paint, 0);
+			B.Box(FVector(4, 0, 237), FVector(236, 1, 247), ESurface::Lightbox, 0);
+			B.Box(FVector(60, 74, 248), FVector(180, 86, 260), ESurface::Paint, 0);
+		}
+
+		/** A slab of Thickness standing straight up over the quad Corners, bottom first, in order round it: a roof fallen askew. */
+		void Askew(FPieceBuilder& B, const FVector (&Corners)[4], const double Thickness, const ESurface Surface)
+		{
+			const FVector Up(0, 0, Thickness);
+			const FVector Middle = (Corners[0] + Corners[1] + Corners[2] + Corners[3]) / 4.0 + Up / 2.0;
+			const FVector Top[] = { Corners[0] + Up, Corners[1] + Up, Corners[2] + Up, Corners[3] + Up };
+			const FVector Facing = FVector::CrossProduct(Corners[1] - Corners[0], Corners[2] - Corners[0]).GetSafeNormal();
+			const FVector Lifted = Facing.Z >= 0.0 ? Facing : -Facing;
+			B.Polygon(Top, Lifted, Surface);
+			B.Polygon(Corners, -Lifted, Surface);
+			for (int32 Side = 0; Side < 4; ++Side)
+			{
+				const int32 Next = (Side + 1) % 4;
+				const FVector Edge[] = { Corners[Side], Corners[Next], Top[Next], Top[Side] };
+				const FVector Mid = (Corners[Side] + Corners[Next]) / 2.0 + Up / 2.0;
+				B.Polygon(Edge, (Mid - Middle).GetSafeNormal2D(), Surface);
+			}
+		}
+
+		/** The kiosk wrecked: its front stove in and its counter half gone, its glass out, a post snapped, its roof fallen onto
+		 *  the stump from 2.6 m at one end to 1.7 m at the other, and its sign on the ground before it. As big as the kiosk. */
+		void KioskWrecked(FPieceBuilder& B)
+		{
+			B.Box(FVector(10, 40, 0), FVector(230, 160, 100), ESurface::Paint, 0);
+			B.Box(FVector(0, 0, 100), FVector(120, 40, 106), ESurface::Wood, 0);
+			B.Box(FVector(10, 20, 106), FVector(16, 26, 248), ESurface::Paint, 0);
+			B.Box(FVector(224, 20, 106), FVector(230, 26, 160), ESurface::Paint, 0);
+			B.Box(FVector(10, 150, 106), FVector(230, 160, 236), ESurface::Paint, 0);
+			const FVector Roof[] = { FVector(0, 1, 248), FVector(240, 1, 160), FVector(240, 160, 160), FVector(0, 160, 248) };
+			Askew(B, Roof, 12.0, ESurface::Paint);
+			B.Box(FVector(30, 2, 0), FVector(240, 14, 10), ESurface::Lightbox, 0);
+		}
+
+
+		/** What is left of the kiosk where it stood once it is broken (Kiosk's react Broken): its body, stove in at its front, its
+		 *  back wall and the stump of a post. */
+		void KioskBroken(FPieceBuilder& B)
+		{
+			B.Box(FVector(10, 40, 0), FVector(230, 160, 100), ESurface::Paint, 0);
+			B.Box(FVector(10, 150, 100), FVector(230, 160, 200), ESurface::Paint, 0);
+			B.Box(FVector(10, 20, 100), FVector(16, 26, 150), ESurface::Paint, 0);
+		}
+
+		/** The six pieces the kiosk breaks into, each where it stood in it: its roof; its two glass sides; its counter; its sign;
+		 *  and the name board off its roof. */
+		void KioskPiece1(FPieceBuilder& B)
+		{
+			B.Box(FVector(0, 1, 236), FVector(240, 160, 248), ESurface::Paint, 0);
+		}
+
+		void KioskPiece2(FPieceBuilder& B)
+		{
+			B.Box(FVector(10, 26, 106), FVector(12, 150, 236), ESurface::Pane, 0);
+		}
+
+		void KioskPiece3(FPieceBuilder& B)
+		{
+			B.Box(FVector(228, 26, 106), FVector(230, 150, 236), ESurface::Pane, 0);
+		}
+
+		void KioskPiece4(FPieceBuilder& B)
+		{
+			B.Box(FVector(0, 0, 100), FVector(240, 40, 106), ESurface::Wood, 0);
+		}
+
+		void KioskPiece5(FPieceBuilder& B)
+		{
+			B.Box(FVector(4, 0, 237), FVector(236, 1, 247), ESurface::Lightbox, 0);
+		}
+
+		void KioskPiece6(FPieceBuilder& B)
+		{
+			B.Box(FVector(60, 74, 248), FVector(180, 86, 260), ESurface::Paint, 0);
+		}
+
+		/**
+		 * A leaf of a wide sliding gate, modelled as a wall's piece is -- X along it, Y up, Z through it -- 6 m wide, 4 m high and
+		 * 20 cm thick, stretched to the half of its gateway it shuts: a dark steel frame, a rail along its middle, and bars every
+		 * 30 cm between, 4 cm square.
+		 */
+		void GateLeaf(FPieceBuilder& B)
+		{
+			B.Box(FVector(0, 0, 0), FVector(600, 20, 20), ESurface::Paint, 0);
+			B.Box(FVector(0, 380, 0), FVector(600, 400, 20), ESurface::Paint, 0);
+			B.Box(FVector(0, 190, 2), FVector(600, 204, 18), ESurface::Paint, 0);
+			B.Box(FVector(0, 20, 0), FVector(14, 380, 20), ESurface::Paint, 0);
+			B.Box(FVector(586, 20, 0), FVector(600, 380, 20), ESurface::Paint, 0);
+			for (double X = 44.0; X < 580.0; X += 30.0)
+			{
+				B.Box(FVector(X - 2, 20, 8), FVector(X + 2, 380, 12), ESurface::Metal, 0);
+			}
+		}
+
+		/** A hologram's projector on the ground, 120 cm across and 31 cm high: a dark drum, a satin rim, and its lens, a pale disc
+		 *  70 cm across standing a centimetre proud of the top. */
+		void HoloBase(FPieceBuilder& B)
+		{
+			Drum(B, 60, 60, 60, 0, 26, 16, ESurface::Paint);
+			Drum(B, 60, 60, 60, 26, 30, 16, ESurface::Aluminium);
+			Drum(B, 60, 60, 35, 30, 31, 16, ESurface::Lens);
+		}
+
+		/**
+		 * A hologram's light over its projector (HoloBase), 240 cm across and 4 m high, nothing but light: a beam widening from
+		 * the projector's middle, 70 cm across, to 180 cm at 1.5 m; a halo 2.4 m across round its top; and over it two panes
+		 * crossed at its middle, 2.4 m wide, from 1.5 m to 4 m.
+		 */
+		void Hologram(FPieceBuilder& B)
+		{
+			Frustum(B, 120, 120, 35, 90, 0, 150, 16, ESurface::Hologram);
+			Frustum(B, 120, 120, 120, 120, 150, 158, 24, ESurface::Hologram);
+			const FVector AlongX[] = { FVector(0, 120, 150), FVector(240, 120, 150), FVector(240, 120, 400), FVector(0, 120, 400) };
+			B.Polygon(AlongX, FVector(0, -1, 0), ESurface::Hologram);
+			const FVector AlongY[] = { FVector(120, 0, 150), FVector(120, 240, 150), FVector(120, 240, 400), FVector(120, 0, 400) };
+			B.Polygon(AlongY, FVector(1, 0, 0), ESurface::Hologram);
+		}
+
 		/** A decal on the ground: a flat square a metre across, a centimetre up, facing up and nothing else; its decal material
 		 *  draws the stain, the patch or the puddle on what lies under it, and nothing at its edges. */
 		void Stain(FPieceBuilder& B)
@@ -745,11 +918,29 @@ namespace DreamCity::KitMeshes
 			Out.bDecal = true;
 			return Out;
 		}
+
+		/** Light alone standing on the ground, as a piece standing on it is modelled. */
+		FKitPiece LightPiece(const TCHAR* Slot, const FVector& Size, const FVector& Pivot, void (*Build)(FPieceBuilder&))
+		{
+			FKitPiece Out = StreetPiece(Slot, Size, Pivot, Build);
+			Out.bLightOnly = true;
+			return Out;
+		}
+
+		/** A piece standing in a wall's face, modelled as a wall's piece is: X along it, Y up, Z through it. */
+		FKitPiece FacePiece(const TCHAR* Slot, const FVector& Size, const FVector& Pivot, void (*Build)(FPieceBuilder&))
+		{
+			FKitPiece Out = StreetPiece(Slot, Size, Pivot, Build);
+			Out.Up = FVector::ZAxisVector;
+			return Out;
+		}
 	}
 
 	TArray<FKitPiece> StreetPieces()
 	{
 		using StreetMeshes::DecalPiece;
+		using StreetMeshes::FacePiece;
+		using StreetMeshes::LightPiece;
 		using StreetMeshes::StreetPiece;
 		return {
 			StreetPiece(TEXT("Lamp"), FVector(180, 40, 870), FVector(20, 20, 0), &StreetMeshes::Lamp),
@@ -779,6 +970,19 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("BusShelter_Glass3"), FVector(150, 400, 260), FVector(75, 200, 0), &StreetMeshes::BusShelterGlass3),
 			StreetPiece(TEXT("BusShelter_Glass4"), FVector(150, 400, 260), FVector(75, 200, 0), &StreetMeshes::BusShelterGlass4),
 			StreetPiece(TEXT("AdColumn"), FVector(120, 120, 300), FVector(60, 60, 0), &StreetMeshes::AdColumn),
+			StreetPiece(TEXT("AdCylinder"), FVector(160, 160, 400), FVector(80, 80, 0), &StreetMeshes::AdCylinder),
+			StreetPiece(TEXT("Kiosk"), FVector(240, 160, 260), FVector(120, 80, 0), &StreetMeshes::Kiosk),
+			StreetPiece(TEXT("Kiosk_Wrecked"), FVector(240, 160, 260), FVector(120, 80, 0), &StreetMeshes::KioskWrecked),
+			StreetPiece(TEXT("Kiosk_Broken"), FVector(240, 160, 260), FVector(120, 80, 0), &StreetMeshes::KioskBroken),
+			StreetPiece(TEXT("Kiosk_Piece1"), FVector(240, 160, 260), FVector(120, 80, 0), &StreetMeshes::KioskPiece1),
+			StreetPiece(TEXT("Kiosk_Piece2"), FVector(240, 160, 260), FVector(120, 80, 0), &StreetMeshes::KioskPiece2),
+			StreetPiece(TEXT("Kiosk_Piece3"), FVector(240, 160, 260), FVector(120, 80, 0), &StreetMeshes::KioskPiece3),
+			StreetPiece(TEXT("Kiosk_Piece4"), FVector(240, 160, 260), FVector(120, 80, 0), &StreetMeshes::KioskPiece4),
+			StreetPiece(TEXT("Kiosk_Piece5"), FVector(240, 160, 260), FVector(120, 80, 0), &StreetMeshes::KioskPiece5),
+			StreetPiece(TEXT("Kiosk_Piece6"), FVector(240, 160, 260), FVector(120, 80, 0), &StreetMeshes::KioskPiece6),
+			FacePiece(TEXT("GateLeaf"), FVector(600, 400, 20), FVector(0, 0, 10), &StreetMeshes::GateLeaf),
+			StreetPiece(TEXT("HoloBase"), FVector(120, 120, 31), FVector(60, 60, 0), &StreetMeshes::HoloBase),
+			LightPiece(TEXT("Hologram"), FVector(240, 240, 400), FVector(120, 120, 0), &StreetMeshes::Hologram),
 			StreetPiece(TEXT("Rail"), FVector(10, 100, 90), FVector(5, 0, 0), &StreetMeshes::Rail),
 			StreetPiece(TEXT("Rail_Broken"), FVector(10, 100, 90), FVector(5, 0, 0), &StreetMeshes::RailBroken),
 			StreetPiece(TEXT("Rail_Piece1"), FVector(10, 100, 90), FVector(5, 0, 0), &StreetMeshes::RailPiece1),

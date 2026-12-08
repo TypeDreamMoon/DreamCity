@@ -271,7 +271,15 @@ namespace DreamCityCityPrivate
 		bool DirectionOf(const FName Name, const FVector2D& Point, FVector2D& OutDirection) const
 		{
 			double Best = TNumericLimits<double>::Max();
-			const auto Look = [&Point, &Best, &OutDirection](const TArray<FVector2D>& Line, const bool bClosed)
+			// Of two segments of different lines as near -- two roads' ends at one junction, nearest it --, the one whose ends,
+			// each pair taken in one order, come first: never the one the roads happen to be visited in first. Of one line's
+			// own, the first along it, as its points give.
+			int32 BestLine = INDEX_NONE;
+			FVector2D BestLow = FVector2D::ZeroVector;
+			FVector2D BestHigh = FVector2D::ZeroVector;
+			const auto Before = [](const FVector2D& P, const FVector2D& Q) { return P.X != Q.X ? P.X < Q.X : P.Y < Q.Y; };
+			const auto Look = [&Point, &Best, &OutDirection, &BestLine, &BestLow, &BestHigh, &Before](const TArray<FVector2D>& Line, const bool bClosed,
+				const int32 LineIndex)
 			{
 				const int32 Segments = bClosed ? Line.Num() : Line.Num() - 1;
 				for (int32 Index = 0; Index < Segments; ++Index)
@@ -286,23 +294,30 @@ namespace DreamCityCityPrivate
 					}
 					const double T = FMath::Clamp(FVector2D::DotProduct(Point - A, Along) / Length2, 0.0, 1.0);
 					const double Distance = FVector2D::DistSquared(Point, A + Along * T);
-					if (Distance < Best)
+					const FVector2D Low = Before(A, B) ? A : B;
+					const FVector2D High = Before(A, B) ? B : A;
+					const bool bTieWon = Distance == Best && LineIndex != BestLine
+						&& (Before(Low, BestLow) || (Low == BestLow && Before(High, BestHigh)));
+					if (Distance < Best || bTieWon)
 					{
 						Best = Distance;
 						OutDirection = Along.GetSafeNormal();
+						BestLine = LineIndex;
+						BestLow = Low;
+						BestHigh = High;
 					}
 				}
 			};
 			if (const TArray<FVector2D>* Area = Areas ? Areas->Find(Name) : nullptr)
 			{
-				Look(*Area, true);
+				Look(*Area, true, -2);
 			}
 			const TArray<TArray<FVector2D>>* Named = Lines ? Lines->Find(Name) : nullptr;
 			if (const TArray<TArray<FVector2D>>* Roads = Named ? Named : RoadsByClass.Find(Name))
 			{
-				for (const TArray<FVector2D>& Line : *Roads)
+				for (int32 LineIndex = 0; LineIndex < Roads->Num(); ++LineIndex)
 				{
-					Look(Line, false);
+					Look((*Roads)[LineIndex], false, LineIndex);
 				}
 			}
 			return Best < TNumericLimits<double>::Max();
@@ -377,6 +392,44 @@ namespace DreamCityCityPrivate
 		/** The axis of the fill's frame a Turn or an Orient is asked for: what follow() turns from. */
 		FVector2D FrameAxis = FVector2D(1, 0);
 
+		/** The block asked about, where touches() measures from its shape: a region's Where. */
+		const FDreamCityBlock* Shape = nullptr;
+
+		/** How far the block's shape comes to a named thing at its nearest: its middle and every ReachStep along its rings.
+		 *  A point inside a named area is no distance from it. */
+		double ReachOf(const FName Name) const
+		{
+			constexpr double ReachStep = 500.0;
+			const bool bArea = City.Areas && City.Areas->Contains(Name);
+			const auto Measure = [this, Name, bArea](const FVector2D& Point)
+			{
+				return bArea && City.Inside(Name, Point) ? 0.0 : City.DistanceTo(Name, Point);
+			};
+			double Least = Measure(Position);
+			const auto Along = [&Measure, &Least](const TArray<FVector2D>& Ring)
+			{
+				for (int32 Index = 0; Index < Ring.Num() && Least > 0.0; ++Index)
+				{
+					const FVector2D& A = Ring[Index];
+					const FVector2D& B = Ring[(Index + 1) % Ring.Num()];
+					const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(A, B) / ReachStep));
+					for (int32 Step = 0; Step < Steps; ++Step)
+					{
+						Least = FMath::Min(Least, Measure(FMath::Lerp(A, B, double(Step) / Steps)));
+					}
+				}
+			};
+			for (const FDreamCityArea& Area : Shape->Shape)
+			{
+				Along(Area.Outer.Points);
+				for (const FDreamCityRing& Hole : Area.Holes)
+				{
+					Along(Hole.Points);
+				}
+			}
+			return Least;
+		}
+
 		FHost(const FMeasures& InCity, const FVector2D& InPosition, const double InBlockArea, const FDreamCityLot* InLot, const uint64 Seed)
 			: City(InCity)
 			, Position(InPosition)
@@ -408,6 +461,8 @@ namespace DreamCityCityPrivate
 			}
 			case EDreamCityExprOp::Distance:
 				return City.DistanceTo(Node.Name, Position);
+			case EDreamCityExprOp::Reach:
+				return Shape ? ReachOf(Node.Name) : City.DistanceTo(Node.Name, Position);
 			case EDreamCityExprOp::Inside:
 				return City.Inside(Node.Name, Position) ? 1.0 : 0.0;
 			case EDreamCityExprOp::East:
@@ -628,12 +683,25 @@ namespace DreamCityCityPrivate
 	 * by its chord from junction to junction -- and 0 where the axis runs within SquareSlack of that already. A grid's
 	 * streets then meet the road the block is on square, not slantwise.
 	 */
-	double SquareTurn(const FDreamCityBlock& Block, const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Streets, const FVector2D& Axis)
+	double SquareTurn(const FDreamCityBlock& Block, const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Streets, const FDreamCityFillFrame& Frame)
 	{
+		const FVector2D& Axis = Frame.Axis;
+		// Of a block with a hole or of several parts, the roads along the outline of the part filled alone: a ring round a square
+		// in it turns no grid round it, however large it grows.
+		const bool bOutlineOnly = (Block.Shape.Num() > 1 || (Block.Shape.Num() == 1 && !Block.Shape[0].Holes.IsEmpty())) && Frame.Polygon.Num() >= 3;
 		TArray<TPair<double, double>> Stretches;
 		for (const FDreamCityBlockSide& Side : Block.Sides)
 		{
 			const FDreamCitySubEdge& Edge = Network.SubEdges[Side.SubEdge];
+			if (bOutlineOnly && Edge.Points.Num() >= 2)
+			{
+				const int32 Middle = (Edge.Points.Num() - 1) / 2;
+				const FVector2D Probe = (FVector2D(Edge.Points[Middle]) + FVector2D(Edge.Points[Middle + 1])) * 0.5;
+				if (DreamCityGeometry::ClosestOnPolyline(Probe, Frame.Polygon, /*bClosed=*/true).Distance > 10.0)
+				{
+					continue;
+				}
+			}
 			const FDreamCityStreetClass* Class = Streets.Classes.Find(Edge.Class);
 			const double Wide = Class && Class->bFoot ? 0.0 : Edge.Width + 2.0 * FMath::Max(Edge.Sidewalk, 0.0);
 			// A road a hand bent, or whose junction a hand moved, runs for the block from its junction to its next: the stretches
@@ -1445,9 +1513,10 @@ namespace DreamCityCityPrivate
 
 	/**
 	 * Blocks of a district that came out with no lot -- paved over by their streets, or too small to cut -- each give
-	 * up one side a fill laid, so they join a neighbour: the side of the lowest class, the longest of those. Blocks a
-	 * landmark stands in keep theirs, and so do those under a deck, their ground left open for its columns and the people
-	 * under it -- a megastructure's, whose streets run under its podium. The sides given up go into Drops.
+	 * up one side a fill laid, so they join a neighbour: the side of the lowest class, the longest of those -- never a small
+	 * road a hand drew new (FDreamCityRoad::bDrawnNew). Blocks a landmark stands in keep theirs, and so do those under a
+	 * deck, their ground left open for its columns and the people under it -- a megastructure's, whose streets run under its
+	 * podium. The sides given up go into Drops.
 	 */
 	void UnbuiltBlockDrops(const FDreamCityLayout& Layout, const TArray<int32>& DistrictOfBlock, const TArray<FDreamCityRoad>& Roads, TFunctionRef<int32(FName)> RankOf,
 		TConstArrayView<FKeepClear> Clears, TConstArrayView<FDreamCityDeck> Decks, FRoadDrops& Drops)
@@ -1491,7 +1560,7 @@ namespace DreamCityCityPrivate
 				}
 				const FDreamCitySubEdge& SubEdge = Network.SubEdges[Side.SubEdge];
 				const FDreamCityParentEdge& Parent = Network.ParentEdges[SubEdge.ParentIndex];
-				if (Parent.Kind != EDreamCityRoadKind::Road || !Roads.IsValidIndex(Parent.Road) || !Roads[Parent.Road].ParentEdge.IsValid())
+				if (Parent.Kind != EDreamCityRoadKind::Road || !Roads.IsValidIndex(Parent.Road) || !Roads[Parent.Road].ParentEdge.IsValid() || Roads[Parent.Road].bDrawnNew)
 				{
 					continue;
 				}
@@ -1631,9 +1700,12 @@ namespace DreamCityCityPrivate
 	/**
 	 * A landmark's lot: its footprint, starting at its front anchor. An edge is a front when a ground road's
 	 * centreline lies outward of its middle within the setback, the road's half width and sidewalk, and two metres
-	 * more; the anchor is the front facing the road with the smallest identity, the longest of those if several do.
+	 * more; the anchor is the front facing the road with the smallest identity, the longest of those if several do. Of fronts
+	 * as long as each other facing that one road -- a square in a ring round it -- the anchor is the one facing where the road
+	 * of the highest rank (Ranks, by class) meets it, the one with the smallest identity of those; and where the landmark says
+	 * which way it faces (FacingLines, FacingDirection), the anchor is the edge facing most nearly that way, whatever it faces.
 	 */
-	FDreamCityLot LandmarkLot(const FDreamCityLayout& Layout, const FDreamCityLandmark& Landmark, const FDreamCityId& Id)
+	FDreamCityLot LandmarkLot(const FDreamCityLayout& Layout, const FDreamCityLandmark& Landmark, const FDreamCityId& Id, const TMap<FName, int32>& Ranks)
 	{
 		constexpr double FrontReach = 200.0;
 		const double BackCos = FMath::Cos(FMath::DegreesToRadians(45.0));
@@ -1696,6 +1768,99 @@ namespace DreamCityCityPrivate
 				|| (Faces[Edge] == Faces[Anchor] && Length > FVector2D::Distance(Ring[Anchor], Ring[(Anchor + 1) % Count])))
 			{
 				Anchor = Edge;
+			}
+		}
+		const FVector2D Middle = DreamCityGeometry::Centroid(Ring);
+		const auto OutwardOf = [&Ring, Count](const int32 Edge)
+		{
+			const FVector2D Along = (Ring[(Edge + 1) % Count] - Ring[Edge]).GetSafeNormal();
+			return FVector2D(Along.Y, -Along.X);
+		};
+		// The edge whose outward way is nearest Way: of edges as near, the first in the ring.
+		const auto MostNearly = [&](const FVector2D& Way, const TArray<int32>& Edges)
+		{
+			int32 Best = INDEX_NONE;
+			double BestDot = -TNumericLimits<double>::Max();
+			for (const int32 Edge : Edges)
+			{
+				const double Dot = FVector2D::DotProduct(OutwardOf(Edge), Way);
+				if (Dot > BestDot + UE_KINDA_SMALL_NUMBER)
+				{
+					Best = Edge;
+					BestDot = Dot;
+				}
+			}
+			return Best;
+		};
+		FVector2D Way = Landmark.FacingDirection;
+		if (!Landmark.FacingLines.IsEmpty())
+		{
+			double Nearest = TNumericLimits<double>::Max();
+			for (const TArray<FVector2D>& Line : Landmark.FacingLines)
+			{
+				for (int32 Point = 0; Point + 1 < Line.Num(); ++Point)
+				{
+					const FVector2D Closest = FMath::ClosestPointOnSegment2D(Middle, Line[Point], Line[Point + 1]);
+					if (FVector2D::DistSquared(Closest, Middle) < Nearest)
+					{
+						Nearest = FVector2D::DistSquared(Closest, Middle);
+						Way = Closest - Middle;
+					}
+				}
+			}
+		}
+		if (!Way.IsNearlyZero())
+		{
+			TArray<int32> Every;
+			for (int32 Edge = 0; Edge < Count; ++Edge)
+			{
+				Every.Add(Edge);
+			}
+			Anchor = MostNearly(Way.GetSafeNormal(), Every);
+		}
+		else if (Anchor != INDEX_NONE)
+		{
+			// Fronts as long as the anchor facing the road it faces: an even tie, settled by where the road of the highest rank
+			// meeting that road comes in.
+			const double Longest = FVector2D::Distance(Ring[Anchor], Ring[(Anchor + 1) % Count]);
+			TArray<int32> Tied;
+			for (int32 Edge = 0; Edge < Count; ++Edge)
+			{
+				if (Faces[Edge] == Faces[Anchor] && FVector2D::Distance(Ring[Edge], Ring[(Edge + 1) % Count]) >= Longest - 1.0)
+				{
+					Tied.Add(Edge);
+				}
+			}
+			const FDreamCityNode* Meeting = nullptr;
+			int32 MeetingRank = 0;
+			FDreamCityId MeetingRoad;
+			for (const FDreamCityNode& Node : Tied.Num() >= 2 ? TConstArrayView<FDreamCityNode>(Network.Nodes) : TConstArrayView<FDreamCityNode>())
+			{
+				if (Node.Layer != 0 || !Node.Parents.Contains(Faces[Anchor]))
+				{
+					continue;
+				}
+				for (const FDreamCityId& Parent : Node.Parents)
+				{
+					const int32 Index = Network.FindParentEdge(Parent);
+					if (Parent == Faces[Anchor] || Index == INDEX_NONE || Network.ParentEdges[Index].Kind != EDreamCityRoadKind::Road)
+					{
+						continue;
+					}
+					const int32* Found = Ranks.Find(Network.ParentEdges[Index].Class);
+					const int32 Rank = Found ? *Found : 0;
+					const bool bNearer = Meeting && FVector2D::DistSquared(FVector2D(Node.Position), Middle) < FVector2D::DistSquared(FVector2D(Meeting->Position), Middle);
+					if (!Meeting || Rank > MeetingRank || (Rank == MeetingRank && (Parent < MeetingRoad || (Parent == MeetingRoad && bNearer))))
+					{
+						Meeting = &Node;
+						MeetingRank = Rank;
+						MeetingRoad = Parent;
+					}
+				}
+			}
+			if (Meeting)
+			{
+				Anchor = MostNearly((FVector2D(Meeting->Position) - Middle).GetSafeNormal(), Tied);
 			}
 		}
 		if (Anchor == INDEX_NONE)
@@ -2149,6 +2314,7 @@ namespace DreamCity
 			Road.ParentEdge = Fill.ParentEdge;
 			Road.ParentRecipe = Fill.Recipe;
 			Road.bHeld = Fill.bHeld;
+			Road.bDrawnNew = Fill.bDrawnNew;
 			Road.Class = Fill.Class;
 			Road.bClosed = Fill.bClosed;
 			Road.Width = 800;
@@ -2683,10 +2849,11 @@ namespace DreamCity
 					}
 				}
 			}
-			// A turn or an orientation asked of each block, at its centre, from a stream of the block's own.
-			const auto Ask = [&Definition, &Measures, &Frame, &Block](const int32 Expr, const TCHAR* What)
+			// A turn or an orientation asked of each block, at its centre -- its outline's, which no hole in it moves -- from a stream
+			// of the block's own.
+			const auto Ask = [&Definition, &Measures, &Frame](const int32 Expr, const TCHAR* What)
 			{
-				FHost Host(Measures, Block.Centroid, Block.Area, nullptr, SeedFor(SeedFor(Frame.Seed, Frame.Face), What));
+				FHost Host(Measures, Frame.Centroid, Frame.Area, nullptr, SeedFor(SeedFor(Frame.Seed, Frame.Face), What));
 				Host.FrameAxis = Frame.Axis.GetSafeNormal();
 				return FMath::DegreesToRadians(DreamCity::Evaluate(Definition.Expressions, Expr, Host));
 			};
@@ -2708,7 +2875,7 @@ namespace DreamCity
 				if (Rules.Grid.TurnExpr != INDEX_NONE || Rules.Grid.bSquare)
 				{
 					FDreamCityGridSettings Grid = Rules.Grid;
-					Grid.Turn = Grid.TurnExpr != INDEX_NONE ? Ask(Grid.TurnExpr, TEXT("fill/turn")) : SquareTurn(Block, Network, Streets, Frame.Axis);
+					Grid.Turn = Grid.TurnExpr != INDEX_NONE ? Ask(Grid.TurnExpr, TEXT("fill/turn")) : SquareTurn(Block, Network, Streets, Frame);
 					Result = FillGrid(Frame, Grid);
 					break;
 				}
@@ -2915,10 +3082,17 @@ namespace DreamCity
 			}
 			const FDreamCityDistrictRules& Rules = Definition.Districts[District];
 			const FDreamCityBlock& Block = PrimaryBlocks.Blocks[Index];
-			FDreamCityFillResult Patchwork;
-			Fill(District, Rules.Fill, 0, FillFrameOf(Primary.Network, Block, Ids[District], Seeds[District], Definition.bRecordRecipes), Primary.Network, Block, Filled,
-				&Patchwork);
-			for (const FDreamCityPatch& Patch : Patchwork.Patches)
+			// Each part of a block apart from the rest -- what a road crossing it alone, or touching it at a corner, cuts off -- filled
+			// in its own frame.
+			TArray<FDreamCityPatch> BlockPatches;
+			for (int32 Part = 0; Part < FMath::Max(1, Block.Shape.Num()); ++Part)
+			{
+				FDreamCityFillResult Patchwork;
+				Fill(District, Rules.Fill, 0, FillFrameOf(Primary.Network, Block, Ids[District], Seeds[District], Definition.bRecordRecipes, Part), Primary.Network, Block,
+					Filled, &Patchwork);
+				BlockPatches.Append(MoveTemp(Patchwork.Patches));
+			}
+			for (const FDreamCityPatch& Patch : BlockPatches)
 			{
 				FPatchOf& Of = Patches.AddDefaulted_GetRef();
 				Of.Patch = Patch;
@@ -2946,6 +3120,21 @@ namespace DreamCity
 					Of.District = Zoned;
 				}
 			}
+		}
+
+		{
+			int32 InParts = 0;
+			int32 Holed = 0;
+			for (int32 Index = 0; Index < PrimaryBlocks.Blocks.Num(); ++Index)
+			{
+				const FDreamCityBlock& Block = PrimaryBlocks.Blocks[Index];
+				if (DistrictOfPrimary[Index] != INDEX_NONE)
+				{
+					InParts += Block.Shape.Num() > 1 ? 1 : 0;
+					Holed += Block.Shape.ContainsByPredicate([](const FDreamCityArea& Part) { return !Part.Holes.IsEmpty(); }) ? 1 : 0;
+				}
+			}
+			UE_LOG(LogDreamCity, Display, TEXT("Filled the districts' blocks: %d in several parts, %d round a hole"), InParts, Holed);
 		}
 
 		// A district whose Where holds in none of the city's blocks, and that no zone names, is never chosen, and nothing of it
@@ -3036,8 +3225,11 @@ namespace DreamCity
 				const FPatchOf* Of = PatchOf(ContainingBlock(PrimaryBlocks.Blocks, Block), Block.Centroid);
 				if (Of && Of->District != DistrictOfPrimary[Of->Primary])
 				{
-					Fill(Of->District, Definition.Districts[Of->District].Fill, 1, FillFrameOf(Middle.Network, Block, Of->Patch.Id, Of->Patch.Seed, Definition.bRecordRecipes),
-						Middle.Network, Block, Streets2, nullptr);
+					for (int32 Part = 0; Part < FMath::Max(1, Block.Shape.Num()); ++Part)
+					{
+						Fill(Of->District, Definition.Districts[Of->District].Fill, 1, FillFrameOf(Middle.Network, Block, Of->Patch.Id, Of->Patch.Seed,
+							Definition.bRecordRecipes, Part), Middle.Network, Block, Streets2, nullptr);
+					}
 				}
 			}
 			Filled.Append(Streets2);
@@ -3053,6 +3245,7 @@ namespace DreamCity
 			const FDreamCityBlocksResult ClosedBlocks = FindBlocks(Closed.Network);
 			TArray<FDreamCityRoad> Lanes;
 			int32 Infilled = 0;
+			int32 InParts = 0;
 			for (const FDreamCityBlock& Block : ClosedBlocks.Blocks)
 			{
 				const int32 PrimaryIndex = ContainingBlock(PrimaryBlocks.Blocks, Block);
@@ -3068,11 +3261,16 @@ namespace DreamCity
 					continue;
 				}
 				const FDreamCityId Id = FDreamCityIdBuilder(EDreamCityIdKind::District, Of ? Of->Patch.Id : Ids[District]).Text(TEXT("infill")).Build();
-				Fill(District, Infill, 2, FillFrameOf(Closed.Network, Block, Id, SeedFor(Of ? Of->Patch.Seed : Seeds[District], TEXT("infill")), Definition.bRecordRecipes),
-					Closed.Network, Block, Lanes, nullptr);
+				for (int32 Part = 0; Part < FMath::Max(1, Block.Shape.Num()); ++Part)
+				{
+					Fill(District, Infill, 2, FillFrameOf(Closed.Network, Block, Id, SeedFor(Of ? Of->Patch.Seed : Seeds[District], TEXT("infill")),
+						Definition.bRecordRecipes, Part), Closed.Network, Block, Lanes, nullptr);
+				}
 				++Infilled;
+				InParts += Block.Shape.Num() > 1 ? 1 : 0;
 			}
-			UE_LOG(LogDreamCity, Display, TEXT("Laid the districts' infills: %d roads in %d of %d blocks"), Lanes.Num(), Infilled, ClosedBlocks.Blocks.Num());
+			UE_LOG(LogDreamCity, Display, TEXT("Laid the districts' infills: %d roads in %d of %d blocks, %d of them in several parts"), Lanes.Num(), Infilled,
+				ClosedBlocks.Blocks.Num(), InParts);
 			Filled.Append(Lanes);
 		}
 		// Every fill laid: what a hand moved of a road none of them laid is said.
@@ -3456,6 +3654,7 @@ namespace DreamCity
 		// come to and the platforms.
 		const bool bStairsInTheWay = LeaveOutStairsInTheWay(Input.Roads) > 0;
 		const TArray<FDreamCityStationStair> StationStairs = DreamCity::StationStairs(Transit.Transit, Definition.RailClasses, Definition.Classes, Input.Roads, Definition.Kerb);
+		DreamCity::StationExits(Transit.Transit, StationStairs);
 		if (!StationStairs.IsEmpty())
 		{
 			int32 Highest = 0;
@@ -3691,6 +3890,11 @@ namespace DreamCity
 		TArray<double> LandmarkArches;
 		TArray<bool> LandmarkUnderDeck;
 		TArray<bool> LandmarkUnderLine;
+		TMap<FName, int32> ClassRanks;
+		for (const FDreamCityRoadClass& Class : Definition.Classes)
+		{
+			ClassRanks.Add(Class.Name, Class.Street.Rank);
+		}
 		for (int32 Index = 0; Index < AllLandmarks.Num(); ++Index)
 		{
 			const FDreamCityLandmark& Landmark = AllLandmarks[Index];
@@ -3700,7 +3904,7 @@ namespace DreamCity
 			}
 			FString Recipe;
 			const FDreamCityId Id = LandmarkId(City, Landmark.Name, Definition.bRecordRecipes, &Recipe);
-			FDreamCityLot& Lot = Landmarks.Add_GetRef(LandmarkLot(Layout, Landmark, Id));
+			FDreamCityLot& Lot = Landmarks.Add_GetRef(LandmarkLot(Layout, Landmark, Id, ClassRanks));
 			Lot.Use = Landmark.Use;
 			Lot.Story = Landmark.Story;
 			Lot.Yard = Landmark.Yard;
@@ -4201,6 +4405,31 @@ namespace DreamCity
 		// Where the roads on the ground cross the lines on the ground.
 		Transit.Transit.Crossings = DreamCity::Transit::LevelCrossings(Transit.Transit, Layout.Network, FieldAt);
 		Transit.Diagnostics.Append(DreamCity::Transit::CrossingsAtStations(Transit.Transit));
+		// The lots of the stations' halls that stand.
+		DreamCity::StationHallLots(Transit.Transit, City, AllLandmarks, Layout.Lots);
+		// The region each block is of: the first whose Where holds at its middle, or whose Outline its middle lies in.
+		if (!Definition.Regions.IsEmpty())
+		{
+			TArray<int32> RegionOfBlock;
+			RegionOfBlock.Reserve(Layout.Blocks.Num());
+			for (const FDreamCityBlock& Block : Layout.Blocks)
+			{
+				int32& Chosen = RegionOfBlock.Add_GetRef(INDEX_NONE);
+				const FVector2D Middle = DreamCity::Regions::MiddleOf(Block);
+				for (int32 Region = 0; Region < Definition.Regions.Num() && Chosen == INDEX_NONE; ++Region)
+				{
+					const FDreamCityRegionDefinition& Each = Definition.Regions[Region];
+					FHost Host(Measures, Middle, Block.Area, nullptr, SeedFor(Root, Block.Id));
+					Host.Shape = &Block;
+					if (Each.Where != INDEX_NONE ? Holds(Expressions, Each.Where, Host) : Each.Outline.Num() >= 3 && DreamCityGeometry::PointInRing(Middle, Each.Outline))
+					{
+						Chosen = Region;
+					}
+				}
+			}
+			DreamCity::Regions::Assign(Layout, Definition.Regions, RegionOfBlock, Layout.Diagnostics);
+			DreamCity::Regions::Blockades(Layout, Definition.Regions, Definition.Classes);
+		}
 		Layout.Transit = MoveTemp(Transit.Transit);
 		Layout.Diagnostics.Append(MoveTemp(Transit.Diagnostics));
 

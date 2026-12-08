@@ -8,10 +8,12 @@
 #include "DreamCityInteractionComponent.h"
 #include "DreamCityInteractionFixture.h"
 #include "DreamCityInteractionSubsystem.h"
+#include "DreamCitySpotUser.h"
 #include "Engine/World.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/Class.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -72,7 +74,7 @@ bool FDreamCityInteractSaveTest::RunTest(const FString& Parameters)
 	}));
 	TestTrue(TEXT("a reservation with what was left of it"), Saved->Held.ContainsByPredicate([&](const FDreamCityHeldSpotSaved& Each)
 	{
-		return Each.Kind == EDreamCitySpotUserKind::Cast && Each.Name == TEXT("Aiko") && !Each.bUsed && FMath::IsNearlyEqual(Each.Left, 17.5, 0.01);
+		return Each.Kind == EDreamCitySpotUserKind::CastMember && Each.Name == TEXT("Aiko") && !Each.bUsed && FMath::IsNearlyEqual(Each.Left, 17.5, 0.01);
 	}));
 
 	// Things move on: all let go, someone of the crowd sat where the player was. Taken back, as it was saved -- the crowd's to
@@ -99,6 +101,19 @@ bool FDreamCityInteractSaveTest::RunTest(const FString& Parameters)
 	Agents->RestoreState(Changed);
 	TestEqual(TEXT("the rest taken back"), Interaction->GetOccupancy().Num(), 1);
 	Component->DestroyComponent();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractSaveOldKindTest, "DreamCity.Interact.Save.OldCastKindStillReads",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractSaveOldKindTest::RunTest(const FString& Parameters)
+{
+	// A save keeps a user's kind by its name: one written while a cast member was still Cast reads as CastMember.
+	const UEnum* Kind = StaticEnum<EDreamCitySpotUserKind>();
+	const int64 CastMember = static_cast<int64>(EDreamCitySpotUserKind::CastMember);
+	TestEqual(TEXT("the old short name"), Kind->GetValueByNameString(TEXT("Cast")), CastMember);
+	TestEqual(TEXT("the old full name"), Kind->GetValueByName(FName(TEXT("EDreamCitySpotUserKind::Cast"))), CastMember);
 	return true;
 }
 

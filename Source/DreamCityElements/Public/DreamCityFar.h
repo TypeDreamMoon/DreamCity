@@ -4,11 +4,13 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityId.h"
+#include "DreamCityKit.h"
 #include "DreamCityFar.generated.h"
 
 class UDreamCityData;
 enum class EDreamCitySurfaceKind : uint8;
 struct FDreamCityGrammarMass;
+struct FDreamCityRail;
 struct FDreamCitySurfaceMesh;
 
 // A city's far view (Far.md): out past the cells it draws, each building as a few upright boxes, its masses as its grammar
@@ -152,6 +154,11 @@ struct DREAMCITYELEMENTS_API FDreamCityFarMass
 	/** Its faces, as its windows say; none, of a box of no window or a city baked before they were kept. */
 	UPROPERTY()
 	FDreamCityFarFacade Facade;
+
+	/** The rounds of a game it stands in (DreamCity::Rounds; Far.md, Rounds): none, every round. A building of pieces some of
+	 *  which stand in some rounds alone is a box for each set of rounds it stands the same in. */
+	UPROPERTY()
+	uint8 Rounds = 0;
 };
 
 /** What a city's ground is, a square of it, as its far view draws it: nothing there, a road, a way people walk, green,
@@ -222,6 +229,10 @@ namespace DreamCity::Far
 	 *  deck over the road under it. A corner with none is as high as the nearest that has some. */
 	DREAMCITYELEMENTS_API FDreamCityFarGround GroundOf(TConstArrayView<FDreamCitySurfaceMesh> Surfaces, const FBox2D& Bounds, double Step = GroundStep);
 
+	/** The same, what is of a raised line of RaisedLines -- its deck, its piers, its platforms (DreamCity::Far::FRaisedLines) --
+	 *  no ground: the far view draws it as it is (DreamCityFarResident.h), over the land under it. */
+	DREAMCITYELEMENTS_API FDreamCityFarGround GroundOf(TConstArrayView<FDreamCitySurfaceMesh> Surfaces, const FBox2D& Bounds, double Step, TConstArrayView<FDreamCityRail> RaisedLines);
+
 	/** An upright box's footprint: its middle, half its size along its own X and Y, and how far its X is turned, degrees. */
 	struct FFootprintBox
 	{
@@ -272,11 +283,19 @@ namespace DreamCity::Far
 
 	/**
 	 * Each lot's building that has pieces as one box round them, turned as the lot's smallest box is, from its base to its
-	 * highest piece: what a city baked before its masses were kept is drawn with -- no setback, no tower. MeshBoxes: each of
+	 * highest piece: what a city baked before its masses were kept is drawn with -- no setback, no tower. A building whose pieces
+	 * stand in some of a game's rounds alone (FDreamCityInstanceGroup::Rounds) is a box for each set of rounds it stands the
+	 * same in (FDreamCityFarMass::Rounds). MeshBoxes: each of
 	 * City's groups' mesh's bounds, by the group's index; a group with none there is taken by its pieces' places alone. Reads
 	 * City and nothing else, on any thread.
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityFarMass> MassesRoundPieces(const UDreamCityData& City, TConstArrayView<FBox> MeshBoxes, double CellSize);
+
+	/** Whether any of Masses stands in some of a game's rounds alone (FDreamCityFarMass::Rounds). */
+	DREAMCITYELEMENTS_API bool AnyByRound(TConstArrayView<FDreamCityFarMass> Masses);
+
+	/** Those of Masses standing in Round. */
+	DREAMCITYELEMENTS_API TArray<FDreamCityFarMass> MassesIn(TConstArrayView<FDreamCityFarMass> Masses, EDreamCityRound Round);
 
 	/** A lot's building's masses as its grammar left them, each as the boxes of its bottom (BoxesOf) -- a pitched roof's ridge
 	 *  along each box's longer side, as steep as the mass's roof over its narrower side, no higher than it; none on a box

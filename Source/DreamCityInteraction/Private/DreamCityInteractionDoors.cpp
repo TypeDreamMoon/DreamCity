@@ -9,6 +9,9 @@
 #include "DreamCityInteraction.h"
 #include "DreamCityInteractionEvents.h"
 #include "DreamCityInteractionSubsystem.h"
+
+#include "DreamCityLot.h"
+#include "DreamCityRegionState.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/World.h"
 
@@ -146,6 +149,12 @@ EDreamCityDoorAccess UDreamCityInteractionSubsystem::IsDoorLocked(const UDreamCi
 	{
 		return Said(EDreamCityDoorLayer::Game, static_cast<EDreamCityDoorAccess>(State->DoorAccess - 1));
 	}
+	// The region its lot is of, shut, or a blockade it is a piece of closed -- a station's gates: locked to the player, a
+	// game's characters and the navigation, to the city's crowd too where the project keeps it out.
+	if (IsShutByRegion(City, Query))
+	{
+		return Said(EDreamCityDoorLayer::Region, EDreamCityDoorAccess::Locked);
+	}
 	for (const EDreamCityDoorLayer Layer : { EDreamCityDoorLayer::Interior, EDreamCityDoorLayer::Shop })
 	{
 		const TSharedPtr<IDreamCityDoorRule>& Rule = DoorRules[Layer == EDreamCityDoorLayer::Interior ? 0 : 1];
@@ -155,6 +164,68 @@ EDreamCityDoorAccess UDreamCityInteractionSubsystem::IsDoorLocked(const UDreamCi
 		}
 	}
 	return Said(EDreamCityDoorLayer::Default, DefaultDoorAccess(Query));
+}
+
+FName UDreamCityInteractionSubsystem::RegionOfLot(const UDreamCityData& City, const FDreamCityId& Lot) const
+{
+	if (!Lot.IsValid())
+	{
+		return NAME_None;
+	}
+	FLotRegions& Regions = LotRegions.FindOrAdd(TObjectKey<UDreamCityData>(&City));
+	if (Regions.Lots != City.Lots.Num())
+	{
+		Regions.Lots = City.Lots.Num();
+		Regions.Of.Reset();
+		for (const FDreamCityLot& Each : City.Lots)
+		{
+			if (!Each.Region.IsNone())
+			{
+				Regions.Of.Add(Each.Id, Each.Region);
+			}
+		}
+	}
+	const FName* Region = Regions.Of.Find(Lot);
+	return Region ? *Region : NAME_None;
+}
+
+bool UDreamCityInteractionSubsystem::IsShutByRegion(const UDreamCityData& City, const FDreamCityDoorQuery& Query) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || !DreamCity::Regions::StateOf(*World))
+	{
+		return false;
+	}
+	if (Query.User.Kind == EDreamCitySpotUserKind::Person && !GetDefault<UDreamCityRegionSettings>()->bBlockadesStopCrowd)
+	{
+		return false;
+	}
+	const FName Region = RegionOfLot(City, Query.Lot);
+	return (!Region.IsNone() && !DreamCity::Regions::IsOpen(*World, Region)) || IsShutByBlockade(City, Query);
+}
+
+bool UDreamCityInteractionSubsystem::IsShutByBlockade(const UDreamCityData& City, const FDreamCityDoorQuery& Query) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || City.Blockades.IsEmpty() || !Query.Piece.IsValid())
+	{
+		return false;
+	}
+	FPieceBlockades& Lookup = PieceBlockades.FindOrAdd(TObjectKey<UDreamCityData>(&City));
+	if (Lookup.Blockades != City.Blockades.Num())
+	{
+		Lookup.Blockades = City.Blockades.Num();
+		Lookup.Of.Reset();
+		for (const FDreamCityBlockade& Blockade : City.Blockades)
+		{
+			for (const FDreamCityId& Piece : Blockade.Pieces)
+			{
+				Lookup.Of.FindOrAdd(Piece).AddUnique(Blockade.Id);
+			}
+		}
+	}
+	const TArray<FDreamCityId>* Blockades = Lookup.Of.Find(Query.Piece);
+	return Blockades && Blockades->ContainsByPredicate([World](const FDreamCityId& Blockade) { return DreamCity::Regions::IsBlockadeClosed(*World, Blockade); });
 }
 
 EDreamCityDoorAccess UDreamCityInteractionSubsystem::DefaultDoorAccess(const FDreamCityDoorQuery& Query) const
@@ -183,7 +254,7 @@ EDreamCityDoorAccess UDreamCityInteractionSubsystem::DefaultDoorAccess(const FDr
 			return Residents && Residents->LivesIn(Query.User.Number, Query.Lot) ? EDreamCityDoorAccess::Open : EDreamCityDoorAccess::Locked;
 		}
 		case EDreamCitySpotUserKind::Npc:
-		case EDreamCitySpotUserKind::Cast:
+		case EDreamCitySpotUserKind::CastMember:
 			// A game's characters and a story's people go where the game has them.
 			return EDreamCityDoorAccess::Open;
 		default:
@@ -239,6 +310,26 @@ bool UDreamCityInteractionSubsystem::SetDoorAccess(const UDreamCityData& City, c
 		State.Restore = EDreamCityPieceRestore::Round;
 	}
 	SetPieceState(City, Piece, State);
+	return true;
+}
+
+bool UDreamCityInteractionSubsystem::SetGateOpen(const UDreamCityData& City, const int32 Item, const bool bOpen, const FName Owner)
+{
+	check(IsInGameThread());
+	if (!IsDoor(City, Item))
+	{
+		UE_LOG(LogDreamCityInteraction, Warning, TEXT("DCI1013: %s has no door at item %d to open or shut as a gate"), *City.City, Item);
+		return false;
+	}
+	const FDreamCitySpotUser By = FDreamCitySpotUser::OfCast(Owner);
+	if (bOpen)
+	{
+		SetDoorAccess(City, Item, TOptional<EDreamCityDoorAccess>(), Owner);
+		OpenDoor(City, Item, By, EDreamCityDoorSide::Outside, /*bForce*/ true);
+		return true;
+	}
+	CloseDoor(City, Item, By);
+	SetDoorAccess(City, Item, EDreamCityDoorAccess::Locked, Owner);
 	return true;
 }
 

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityAddresses.h"
+#include "DreamCityAnchors.h"
 #include "DreamCityBlocks.h"
 #include "DreamCityConnections.h"
 #include "DreamCityCrowdLevels.h"
@@ -21,6 +22,7 @@
 #include "DreamCityNightLight.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityRaised.h"
+#include "DreamCityRegions.h"
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityRooms.h"
 #include "DreamCityTraffic.h"
@@ -292,6 +294,11 @@ struct DREAMCITYELEMENTS_API FDreamCityInstanceGroup
 	 *  (UDreamCityShownSubsystem). */
 	UPROPERTY()
 	EDreamCityShown Shown = EDreamCityShown::Always;
+
+	/** The rounds its pieces are drawn in, a bit each (DreamCity::Rounds): none, every round; switched as the game's round
+	 *  changes (UDreamCityShownSubsystem::SetRound). */
+	UPROPERTY()
+	uint8 Rounds = 0;
 
 	/** How its pieces collide where their slots say (FDreamCityKitSlot::Collision): pieces of the same mesh whose slots say
 	 *  otherwise are gathered apart. Unsaid, as where they stand says (DreamCity::Collision::ModeOf). */
@@ -628,6 +635,11 @@ struct DREAMCITYELEMENTS_API FDreamCityBakedRoadClass
 	/** How its traffic comes into a junction (DreamCity::JunctionRules). */
 	UPROPERTY()
 	EDreamCityControl Control = EDreamCityControl::Auto;
+
+	/** The yellow line along each kerb of its roads with no parking beside it, an EDreamCityNoParking: unbroken, nobody stops
+	 *  by it; in dashes, nobody stays long. None on a class whose roads have a strip to park in, nor on a way for people on foot. */
+	UPROPERTY()
+	uint8 NoParking = 0;
 };
 
 /** The tags of FDreamCityPoint the city itself reads. */
@@ -653,6 +665,9 @@ namespace DreamCity::PointTags
 	inline const FName Wire(TEXT("wire"));
 	/** A street light's lamp: where light falls from at night (UDreamCityNightComponent). */
 	inline const FName Light(TEXT("light"));
+	/** A fare gate's way through, on a station hall's lot: the station keeps it (FDreamCityStation::Gates), as wide as its
+	 *  Size. */
+	inline const FName Gate(TEXT("gate"));
 
 	/** A tree, at its root: where its leaves fall from in their season (UDreamCityLeavesComponent), the point's other tag its
 	 *  kind (DreamCity::Season::Looks) and its Size its crown's width and height, cm. The bake marks every piece of a mesh a
@@ -666,6 +681,9 @@ namespace DreamCity::PointTags
 	/** An advertisement's face, point("ad", Size = (w, h)): a picture of the city's adverts tables is shown there, its brand's
 	 *  words written over it (DreamCity::Adverts; Grammar::AdTag). */
 	inline const FName Ad(TEXT("ad"));
+	/** A public speaker, point("speaker"): where a game may play what the city's speakers say -- its announcements, its
+	 *  broadcasts -- facing its way (UDreamCityQuerySubsystem::PointsTagged). No place to go to. */
+	inline const FName Speaker(TEXT("speaker"));
 	/** The face of a street name plate: the bake writes the title of the road the point is kept with on it, facing its way,
 	 *  and keeps no point there (DreamCity::Lettering). */
 	inline const FName Name(TEXT("name"));
@@ -824,6 +842,36 @@ public:
 	UPROPERTY()
 	TArray<FDreamCityLot> Lots;
 
+	/** The places its .dct names for a game to find, each bound to a lot (City.md, Anchors; DreamCity::Anchors::Find). */
+	UPROPERTY()
+	TArray<FDreamCityAnchor> Anchors;
+
+	/** The tagged pieces the bake drew on its anchors' lots, for a story to find (City.md, Story pieces). */
+	UPROPERTY()
+	TArray<FDreamCityStoryPiece> StoryPieces;
+
+	/** The lots it reserves for levels made by hand, each with where its level instance stands (City.md, Reserves). */
+	UPROPERTY()
+	TArray<FDreamCityReserve> Reserves;
+
+	/** Its regions, as a game opens them to the player one after another, and the blockades where a way crosses from one
+	 *  into another (City.md, Regions). None where its .dct names no region. */
+	UPROPERTY()
+	TArray<FDreamCityRegion> Regions;
+
+	UPROPERTY()
+	TArray<FDreamCityBlockade> Blockades;
+
+	/** The round its ground of no region opens in -- past its edge, a block of none -- with the earliest of the regions beside
+	 *  it (City.md, Regions; DreamCity::Regions::IsNoneOpen). INDEX_NONE where no region with a round is beside it, or it was
+	 *  baked before this was kept: open always. */
+	UPROPERTY()
+	int32 NoneOpens = INDEX_NONE;
+
+	/** The region each road's sub-edge is of, by identity: of a road between two regions, the one opening first. */
+	UPROPERTY()
+	TMap<FDreamCityId, FName> RoadRegions;
+
 	UPROPERTY()
 	TArray<FDreamCitySurfaceMesh> Surfaces;
 
@@ -919,6 +967,15 @@ public:
 	 *  (DreamCityNamedStreets.h; City.md, Streets and names). Empty for a city made before data version 49. */
 	UPROPERTY()
 	TArray<FDreamCityNamedStreet> Streets;
+
+	/** Its districts' names, as its .dct declares them, in order: what a lot's District -- H(District, city, name), DreamCity::
+	 *  DistrictId -- is called (DistrictName). Empty for a city baked before they were kept. */
+	UPROPERTY()
+	TArray<FName> DistrictNames;
+
+	/** What the district District is called, by DistrictNames; none for one not declared -- a patch's, an infill's -- or a city
+	 *  baked before they were kept. */
+	FName DistrictName(const FDreamCityId& District) const;
 
 	/** Its doors' addresses, and those of its lots with no door meeting a street (DreamCityAddresses.h; City.md, Addresses):
 	 *  sorted by street -- an index into Streets -- then number, then sub; each lot's is its Address. Empty for a city made
@@ -1233,7 +1290,7 @@ namespace DreamCity
 
 	/** An instanced mesh of pieces drawn by day alone or by night alone: switched with its world's night
 	 *  (UDreamCityShownSubsystem) from now on, as it is now, and kept out of HLODs, which cannot switch. Always: nothing. */
-	DREAMCITYELEMENTS_API void ApplyShown(UPrimitiveComponent& Component, EDreamCityShown Shown);
+	DREAMCITYELEMENTS_API void ApplyShown(UPrimitiveComponent& Component, EDreamCityShown Shown, uint8 Rounds = 0);
 
 	/**
 	 * The layout's ground and streets as triangles: each block's land a little below the streets, its back alleys

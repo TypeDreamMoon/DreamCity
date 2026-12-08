@@ -21,8 +21,11 @@
 #include "DreamCityOverrides.h"
 #include "DreamCityParks.h"
 #include "DreamCityProject.h"
+#include "DreamCityRegions.h"
 #include "DreamCityRoadPaint.h"
 #include "DreamCitySkybridges.h"
+#include "DreamCityStationHalls.h"
+#include "DreamCityStreetProfiles.h"
 #include "DreamCityTerrain.h"
 #include "DreamCityWeather.h"
 #include "Algo/Reverse.h"
@@ -228,7 +231,7 @@ namespace DreamCityBakePrivate
 					const FDreamCityKitSlot& Slot = Piece->Kit->Slots[Piece->Slot];
 					const bool bBox = Group.Mesh.IsEmpty();
 					// Of one slot, a template each for the tags its pieces were placed with and when they are drawn.
-					const FString Key = FString::Printf(TEXT("%s|%s|%d|%d|%s"), *Piece->Kit->Name, *Slot.Name.ToString(), bBox ? 1 : 0, static_cast<int32>(Group.Shown),
+					const FString Key = FString::Printf(TEXT("%s|%s|%d|%d|%d|%s"), *Piece->Kit->Name, *Slot.Name.ToString(), bBox ? 1 : 0, static_cast<int32>(Group.Shown), static_cast<int32>(Group.Rounds),
 						*FString::Join(Piece->Tags, TEXT(",")));
 					int32* Template = TemplateAt.Find(Key);
 					if (!Template)
@@ -236,6 +239,7 @@ namespace DreamCityBakePrivate
 						FDreamCityInteractionTemplate Made = DreamCity::Interaction::TemplateOf(*Piece->Kit, Slot, bBox);
 						Made.Tags = Piece->Tags;
 						Made.Shown = Group.Shown;
+						Made.Rounds = Group.Rounds;
 						for (FDreamCityKitPoint& Point : Made.Interaction.Points)
 						{
 							for (const FString& Tag : Made.Tags)
@@ -504,6 +508,7 @@ namespace DreamCityBakePrivate
 			Fingerprint.Put(Instance.Materials);
 			Fingerprint.Put(Instance.bTinted);
 			Fingerprint.Put(static_cast<uint8>(Instance.Shown));
+			Fingerprint.Put(Instance.Rounds);
 			Fingerprint.Put(Instance.Tint);
 			Fingerprint.Put(Instance.Grime);
 			Fingerprint.Put(Instance.Rise);
@@ -692,8 +697,9 @@ namespace DreamCityBakePrivate
 		Point.Tags = Marked.Tags;
 		Point.Location = Marked.Transform.GetLocation();
 		Point.Forward = Marked.Transform.GetUnitAxis(EAxis::X);
-		// A screen's face keeps its size, for what draws over it; and an ad's, for what it shows.
-		if (Marked.Tags.Contains(DreamCity::PointTags::Screen) || Marked.Tags.Contains(DreamCity::PointTags::Ad))
+		// A screen's face keeps its size, for what draws over it; an ad's, for what it shows; and a fare gate's, how wide its way
+		// through is.
+		if (Marked.Tags.Contains(DreamCity::PointTags::Screen) || Marked.Tags.Contains(DreamCity::PointTags::Ad) || Marked.Tags.Contains(DreamCity::PointTags::Gate))
 		{
 			Point.Size = Marked.Size;
 		}
@@ -896,6 +902,62 @@ namespace DreamCityBakePrivate
 		}
 		return Glass;
 	}
+
+	/**
+	 * The pieces grown on the lots its anchors are bound to that are tagged -- by their slots or by the grammar placing them --
+	 * for a story to find by the anchor and the tag (City.md, Story pieces): each lot once, however many anchors it has, in the
+	 * order the lots grew them.
+	 */
+	TArray<FDreamCityStoryPiece> StoryPiecesOf(const FDreamCityLayout& Layout, const FDreamCityBuiltCity& Built, const TConstArrayView<const FDreamCityKit*> LotKits,
+		const TConstArrayView<FDreamCityAnchor> Anchors)
+	{
+		TArray<FDreamCityStoryPiece> Out;
+		TSet<int32> Done;
+		for (const FDreamCityAnchor& Anchor : Anchors)
+		{
+			const int32 Lot = Layout.FindLot(Anchor.Lot);
+			if (Lot == INDEX_NONE || !Built.Buildings.IsValidIndex(Lot) || Done.Contains(Lot))
+			{
+				continue;
+			}
+			Done.Add(Lot);
+			const FDreamCityGrammarOutput& Output = Built.Buildings[Lot];
+			const FDreamCityKit* Kit = LotKits.IsValidIndex(Lot) ? LotKits[Lot] : nullptr;
+			TMap<FDreamCityId, const FDreamCityGrammarSettle*> Tagged;
+			for (const FDreamCityGrammarSettle& Settle : Output.Settles)
+			{
+				if (!Settle.bPoint && !Settle.Tags.IsEmpty())
+				{
+					Tagged.Add(Settle.Of, &Settle);
+				}
+			}
+			for (const FDreamCityGrammarInstance& Instance : Output.Instances)
+			{
+				TArray<FName> Tags;
+				const int32 Slot = Kit && !Instance.Slot.IsNone() ? Kit->FindSlot(Instance.Slot) : INDEX_NONE;
+				if (Slot != INDEX_NONE)
+				{
+					for (const FString& Tag : Kit->Slots[Slot].Tags)
+					{
+						Tags.AddUnique(FName(Tag.ToLower()));
+					}
+				}
+				if (const FDreamCityGrammarSettle* const* Said = Tagged.Find(Instance.Instance))
+				{
+					for (const FName Tag : (*Said)->Tags)
+					{
+						Tags.AddUnique(FName(Tag.ToString().ToLower()));
+					}
+				}
+				if (!Tags.IsEmpty())
+				{
+					Out.Add({ Layout.Lots[Lot].Id, Instance.Instance, MoveTemp(Tags), Instance.Transform.GetLocation() });
+				}
+			}
+		}
+		return Out;
+	}
+
 }
 
 namespace DreamCity::Project
@@ -950,6 +1012,8 @@ namespace DreamCity::Project
 			Kept.bControlled = Class.Street.bControlled;
 			Kept.Speed = Class.Street.Speed;
 			Kept.Control = Class.Street.Control;
+			// Painted as the roads are: only by a kerb with no strip to park in, and never on a way for people on foot.
+			Kept.NoParking = Class.Street.bFoot || Class.Street.Parking > 0.0 ? uint8(EDreamCityNoParking::None) : uint8(Class.Street.NoParking);
 		}
 		Out.JunctionControls = Layout.JunctionControls;
 		Out.bKeepRight = City.Definition.bKeepRight;
@@ -961,6 +1025,12 @@ namespace DreamCity::Project
 		Out.Transit = Layout.Transit;
 		Out.Blocks = Layout.Blocks;
 		Out.Lots = Layout.Lots;
+		Out.Anchors = Built.Anchors;
+		Out.Reserves = Built.Reserves;
+		Out.Regions = Layout.Regions;
+		Out.RoadRegions = Layout.RoadRegions;
+		Out.Blockades = Layout.Blockades;
+		Out.NoneOpens = Layout.NoneOpens;
 		Out.Sources = City.Sources;
 		Out.LevelPaths = City.LevelPaths;
 		Out.LevelFingerprint = City.LevelFingerprint;
@@ -970,6 +1040,11 @@ namespace DreamCity::Project
 		Out.Shops = Built.Shops;
 		Out.StreetDoors = Layout.StreetDoors;
 		Out.Streets = Layout.NamedStreets;
+		Out.DistrictNames.Reset();
+		for (const FDreamCityDistrictRules& District : City.Definition.Districts)
+		{
+			Out.DistrictNames.Add(District.Name);
+		}
 		Out.Addresses = Layout.Addresses;
 		Out.Yards = Layout.Yards;
 		Out.FilledStreets = Layout.Filled;
@@ -1097,6 +1172,7 @@ namespace DreamCity::Project
 		{
 			Kits[Index] = KitOf(City, Layout.Lots[Index]);
 		}
+		Out.StoryPieces = DreamCityBakePrivate::StoryPiecesOf(Layout, Built, Kits, Out.Anchors);
 		// The brands its shops are of: its brands table's, what their signs say.
 		const TArray<FDreamCityBrand> Brands = BrandsOf(City);
 		// The pictures its faces show: its adverts tables', in the order it names them, those of its own brands table alone.
@@ -1401,6 +1477,43 @@ namespace DreamCity::Project
 				Point.bMade = true;
 			}
 		}
+		// The stations' fare gates, as their halls' buildings marked them; and where a city with regions shuts its stations,
+		// each row of gates -- its flaps -- or, where a station has none, the foot of each of its ways out.
+		DreamCity::StationGates(Out.Transit, Out.Points);
+		if (!Out.Regions.IsEmpty())
+		{
+			TMap<FDreamCityId, int32> LotIndex;
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				LotIndex.Add(Layout.Lots[Index].Id, Index);
+			}
+			static const FName FlapSlot(TEXT("FareGateFlap"));
+			DreamCity::Regions::StationBlockades(Out.Transit, Out.Regions, [&](const FDreamCityStationGate& Gate)
+			{
+				TArray<FDreamCityId> Flaps;
+				const int32* Index = LotIndex.Find(Gate.Lot);
+				if (!Index || !Built.Buildings.IsValidIndex(*Index))
+				{
+					return Flaps;
+				}
+				FDreamCityId Nearest;
+				double Least = 100.0;
+				for (const FDreamCityGrammarInstance& Instance : Built.Buildings[*Index].Instances)
+				{
+					const double Distance = FVector2D::Distance(FVector2D(Instance.Transform.GetLocation()), FVector2D(Gate.Location));
+					if (Instance.Slot == FlapSlot && Distance < Least)
+					{
+						Least = Distance;
+						Nearest = Instance.Instance;
+					}
+				}
+				if (Nearest.IsValid())
+				{
+					Flaps.Add(Nearest);
+				}
+				return Flaps;
+			}, Out.Blockades);
+		}
 
 		Lap(TEXT("places"));
 		// What the street profiles placed along the roads, placed as the lots' pieces are and gathered apart from them,
@@ -1642,6 +1755,38 @@ namespace DreamCity::Project
 			}
 		}
 		Lap(TEXT("open ground"));
+		// The blockades dressed with the city's profiles for their kinds (City.md, Regions): each laid across its way, every
+		// piece it places one of its Pieces, under it. A Gate's row of fare gates holds their flaps already: as many ways through.
+		{
+			static const FDreamCityKit NoKit;
+			for (FDreamCityBlockade& Blockade : Out.Blockades)
+			{
+				const int32 Kind = int32(Blockade.Kind);
+				const FName Named = Kind < UE_ARRAY_COUNT(City.Definition.BlockadeProfiles) ? City.Definition.BlockadeProfiles[Kind] : NAME_None;
+				const FDreamCityGrammarIR* Profile = Named.IsNone() ? nullptr : City.Grammars.Find(Named);
+				FDreamCityStreetPiece Piece;
+				if (!Profile || !Profile->bProfile || Profile->bCorner
+					|| !DreamCity::Regions::BlockadePiece(Blockade, Blockade.Kind == EDreamCityBlockadeKind::Gate ? Blockade.Pieces.Num() : 0, Layout.SeedRoot, Piece))
+				{
+					continue;
+				}
+				const FDreamCityKit* Kit = City.Kits.Find(Profile->Kit);
+				const FDreamCityGrammarOutput Dressed = DreamCity::DressStreet(Piece, *Profile, Kit ? *Kit : NoKit);
+				for (const FDreamCityGrammarPolygon& Polygon : Dressed.Polygons)
+				{
+					Streets.AddPolygon(Polygon);
+				}
+				for (const FDreamCityPlacedPiece& Placed : DreamCity::PlacePieces(Dressed.Instances, Kit, [](const FDreamCityId&) { return nullptr; }, Exists, Dressed.Deforms))
+				{
+					Streets.AddPiece(Placed, Blockade.Id);
+				}
+				for (const FDreamCityGrammarInstance& Instance : Dressed.Instances)
+				{
+					Blockade.Pieces.AddUnique(Instance.Instance);
+				}
+			}
+		}
+		Lap(TEXT("blockades"));
 		Out.Surfaces.Append(MoveTemp(StreetSurfaces));
 		if (!bFontRead)
 		{
@@ -1847,8 +1992,10 @@ namespace DreamCity::Project
 			Reach(Detached.Surfaces, Detached.Instances);
 		}
 		Lap(TEXT("bounds"));
-		// Its ground as its far view draws it (Far.md): the topmost ground over the city, sampled.
-		Out.FarGround = Out.Bounds.IsValid ? DreamCity::Far::GroundOf(Out.Surfaces, FBox2D(FVector2D(Out.Bounds.Min), FVector2D(Out.Bounds.Max))) : FDreamCityFarGround();
+		// Its ground as its far view draws it (Far.md): the topmost ground over the city, sampled; its raised lines left out, drawn as
+		// they are (DreamCityFarResident.h).
+		Out.FarGround = Out.Bounds.IsValid ? DreamCity::Far::GroundOf(Out.Surfaces, FBox2D(FVector2D(Out.Bounds.Min), FVector2D(Out.Bounds.Max)), DreamCity::Far::GroundStep,
+			Out.Transit.Lines) : FDreamCityFarGround();
 		Lap(TEXT("far ground"));
 		// What it is to what grows and lies round it.
 		Out.Environment = DreamCity::MakeEnvironment(Out);

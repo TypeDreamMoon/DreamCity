@@ -9,6 +9,7 @@
 #include "DreamCityPlotActor.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
+#include "DreamCityFixtureFiles.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
@@ -113,7 +114,7 @@ bool FDreamCityPlotMapTest::RunTest(const FString& Parameters)
 	{
 		Unload();
 		FPackageName::UnRegisterMountPoint(Mount, Directory);
-		TestTrue(TEXT("removed the private fixture directory"), IFileManager::Get().DeleteDirectory(*Directory, false, true));
+		TestTrue(TEXT("removed the private fixture directory"), DreamCityEditorTests::DeleteFixtureDirectory(Directory));
 	};
 
 	// A map with two plots in it: one on the town's main road, one in the open.

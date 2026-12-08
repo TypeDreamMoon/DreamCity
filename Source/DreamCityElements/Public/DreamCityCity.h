@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityAnchors.h"
 #include "DreamCityExpr.h"
 #include "DreamCityFills.h"
 #include "DreamCityLayout.h"
@@ -291,6 +292,12 @@ struct FDreamCityLandmark
 
 	/** Open ground kept round the footprint: road surfaces and other lots stay this far away, cm. */
 	double Setback = 0;
+
+	/** Which way its front faces (Facing): toward the nearest point of these lines -- the road the .dct names, its centrelines --
+	 *  or, with none, along FacingDirection, a unit vector; with neither its front is the one its lot finds facing the streets
+	 *  round it (DreamCity's LandmarkLot). */
+	TArray<TArray<FVector2D>> FacingLines;
+	FVector2D FacingDirection = FVector2D::ZeroVector;
 
 	/** Over the streets on the ground it stands on, how high it stands from them, cm, the streets passing under it
 	 *  (DreamCity::CutLandmark); 0 for one that stands on no street. */
@@ -610,6 +617,118 @@ struct FDreamCityStreetPin
 	FDreamCitySourcePosition Position;
 };
 
+/** A place a .dct names for a game to find (anchor <Name> { ... }; City.md, Anchors), as it says it: what it is bound by, and
+ *  where in its lot's frame it stands (FDreamCityAnchor). */
+struct FDreamCityAnchorDefinition
+{
+	FName Id;
+	EDreamCityAnchorKind Kind = EDreamCityAnchorKind::Lot;
+
+	/** At, or a street's or a gate's Near: world cm. */
+	FVector2D At = FVector2D::ZeroVector;
+
+	/** Whether it says Near: a gate's, the nearest of its wall's gates, else the first. */
+	bool bNear = false;
+
+	/** The landmark, the road, or the anchor whose lot it shares. */
+	FName Of;
+
+	/** From where it is bound, in its lot's frame, cm. */
+	FVector Offset = FVector::ZeroVector;
+
+	/** Which way it faces in its lot's frame, degrees from along its front; or the anchor it is turned to face. */
+	double Yaw = 0;
+	FName FacingTarget;
+
+	TArray<FName> Tags;
+
+	/** How far it may stand from where the bake before put it, cm (DCT6102). */
+	double Tolerance = 200.0;
+
+	/** What its statement says, as one number (FDreamCityAnchor::Definition). */
+	uint64 Definition = 0;
+
+	FDreamCitySourcePosition Position;
+};
+
+/** A lot reserved for a level made by hand (reserve <Name> { ... }; City.md, Reserves), as the .dct says it. */
+struct FDreamCityReserveDefinition
+{
+	FName Id;
+
+	/** The anchor whose lot it is. */
+	FName Anchor;
+
+	/** How tall what stands there is, cm: the lot's height, as the lots beside it and the far view take it. */
+	double Height = 0;
+
+	/** The level, a package path; empty for none. */
+	FString Level;
+
+	/** Where its level instance stands in the lot's frame, cm, and which way it faces there, degrees. */
+	FVector Offset = FVector::ZeroVector;
+	double Yaw = 0;
+
+	/** The rectangle its lot is drawn anew to (Outline = rect(Size, Center)), cm, in the lot's frame as the city cut it: Size
+	 *  along the frame's X and into the lot, its middle at Center, its first edge the side nearest the front. A zero Size
+	 *  leaves the lot as cut. */
+	FVector2D OutlineSize = FVector2D::ZeroVector;
+	FVector2D OutlineCenter = FVector2D::ZeroVector;
+
+	FDreamCitySourcePosition Position;
+};
+
+/** What a lot shows in some rounds alone (variant <Name> { ... }; City.md, Variants), as the .dct says it: a grammar laid in
+ *  place of its own in Rounds, an overlay laid over what stands there in them, or both. */
+struct FDreamCityVariantDefinition
+{
+	FName Id;
+
+	/** The anchor whose lot it is. */
+	FName Anchor;
+
+	/** A bit for each round (DreamCity::Rounds). */
+	uint8 Rounds = 0;
+
+	/** The grammar laid in place of the lot's own, and the one laid over it; None for none. */
+	FName Grammar;
+	FName Overlay;
+
+	FDreamCitySourcePosition Position;
+};
+
+/** A line of sight a .dct keeps clear (sightline <Name> { ... }; City.md, Sightlines): from one anchor to Down below another,
+ *  Width wide, every lot it crosses held Margin below it. */
+struct FDreamCitySightlineDefinition
+{
+	FName Id;
+	FName From;
+	FName To;
+	double Down = 0;
+	double Width = 600.0;
+	double Margin = 100.0;
+	FDreamCitySourcePosition Position;
+};
+
+/** A region a .dct names (region <Name> { ... }; City.md, Regions): blocks a game opens to the player together, each block
+ *  of the first region whose Where holds at its middle, or whose Outline its middle lies in. */
+struct FDreamCityRegionDefinition
+{
+	FName Id;
+
+	/** Which round it opens in, 1 the first: of a road between two regions, the one opening first holds it. INDEX_NONE
+	 *  where it says none, opening after all that say. */
+	int32 Opens = INDEX_NONE;
+
+	/** One of Expressions, asked at a block's middle; INDEX_NONE where it gives an Outline instead. */
+	int32 Where = INDEX_NONE;
+
+	/** World cm; empty where it gives a Where. */
+	TArray<FVector2D> Outline;
+
+	FDreamCitySourcePosition Position;
+};
+
 /** Everything a city is made from: what a .dct compiles to. */
 struct FDreamCityDefinition
 {
@@ -708,6 +827,11 @@ struct FDreamCityDefinition
 	FDreamCitySourcePosition PlazaGrammarPosition;
 	FDreamCitySourcePosition ParkGrammarPosition;
 
+	/** The street profiles its blockades are dressed with, by kind -- Road, Walkway, Fence, Gate, in EDreamCityBlockadeKind's
+	 *  order (RoadBlockade, WalkwayBlockade, FenceBlockade, GateBlockade; City.md, Regions); none for none. */
+	FName BlockadeProfiles[4];
+	FDreamCitySourcePosition BlockadeProfilePositions[4];
+
 	/** The settle table the city's dressing is settled by (Settle; City.md, Settling): a table its imports hold; none for the
 	 *  built-in one. */
 	FName Settle;
@@ -785,6 +909,23 @@ struct FDreamCityDefinition
 	TArray<FDreamCityDistrictRules> Districts;
 
 	TArray<FDreamCityLandmark> Landmarks;
+
+	/** The places it names for a game to find, in the order it names them. */
+	TArray<FDreamCityAnchorDefinition> Anchors;
+
+	/** Where the bake before put them, by the project compile from the city's asset: what the build holds them to
+	 *  (DreamCity::Project::KeepAnchors). */
+	TArray<FDreamCityAnchor> AnchorsBefore;
+
+	/** The lots it reserves for levels made by hand, and the lines of sight it keeps clear. */
+	TArray<FDreamCityReserveDefinition> Reserves;
+	TArray<FDreamCitySightlineDefinition> Sightlines;
+
+	/** What some of its lots show in some rounds alone. */
+	TArray<FDreamCityVariantDefinition> Variants;
+
+	/** In declaration order: the first region whose Where holds at a block's middle, or whose Outline it lies in, takes it. */
+	TArray<FDreamCityRegionDefinition> Regions;
 
 	/** Raised floors for people on foot. */
 	TArray<FDreamCityDeckDefinition> Decks;

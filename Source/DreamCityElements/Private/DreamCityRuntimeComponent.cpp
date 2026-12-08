@@ -491,7 +491,7 @@ UInstancedStaticMeshComponent* UDreamCityRuntimeComponent::NewPieces(const FDrea
 	}
 	DreamCity::Collision::ApplyMode(*Component, Mode);
 	Component->RegisterComponent();
-	DreamCity::ApplyShown(*Component, Group.Shown);
+	DreamCity::ApplyShown(*Component, Group.Shown, Group.Rounds);
 	return Component;
 }
 
@@ -559,6 +559,13 @@ void UDreamCityRuntimeComponent::TellDrawn()
 		Drawn.Owner = this;
 		Drawn.Cell = Each.Key;
 		DreamCity::Drawn::GroupsOf(Cell.Pieces, Cell.StreetPieces, Drawn.Groups);
+		for (const TObjectPtr<UDynamicMeshComponent>& Surface : Cell.Surfaces)
+		{
+			if (Surface && Surface->GetCollisionEnabled() != ECollisionEnabled::NoCollision)
+			{
+				Drawn.Ground.Add(Surface.Get());
+			}
+		}
 		if (Drawn.Groups.ContainsByPredicate([&Waiting](const FDreamCityDrawnGroup& Group) { return Waiting.Contains(Group.Component); }))
 		{
 			continue;
@@ -656,6 +663,7 @@ bool UDreamCityRuntimeComponent::DrawStreets(FDreamCityRuntimeCell& Cell)
 		Pieces.Materials = Group.Materials;
 		Pieces.bDecal = Group.bDecal;
 		Pieces.Shown = Group.Shown;
+		Pieces.Rounds = Group.Rounds;
 		Pieces.bMoves = bMoves;
 		Pieces.Collision = ModeOf(Group, bMoves);
 		Pieces.CullDistance = Group.CullDistance;
@@ -764,7 +772,7 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 			const EDreamCityCollision Mode = ModeOf(Group, bMoves);
 			FDreamCityCellPieces* Pieces = Cell.Pieces.FindByPredicate([&Group, bMoves, Mode](const FDreamCityCellPieces& Each)
 			{
-				return Each.Mesh == Group.Mesh && Each.Materials == Group.Materials && Each.bDecal == Group.bDecal && Each.Shown == Group.Shown && Each.bMoves == bMoves
+				return Each.Mesh == Group.Mesh && Each.Materials == Group.Materials && Each.bDecal == Group.bDecal && Each.Shown == Group.Shown && Each.Rounds == Group.Rounds && Each.bMoves == bMoves
 					&& Each.CullDistance == Group.CullDistance
 					&& Each.Collision == Mode;
 			});
@@ -775,6 +783,7 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 				Pieces->Materials = Group.Materials;
 				Pieces->bDecal = Group.bDecal;
 				Pieces->Shown = Group.Shown;
+				Pieces->Rounds = Group.Rounds;
 				Pieces->bMoves = bMoves;
 				Pieces->Collision = Mode;
 				Pieces->CullDistance = Group.CullDistance;

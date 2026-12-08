@@ -435,7 +435,7 @@ bool FDreamCityBakeCacheFieldsTest::RunTest(const FString& Parameters)
 		}
 		return Count;
 	};
-	TestEqual(TEXT("the fields of a piece the grammar placed"), CountFields(FDreamCityGrammarInstance::StaticStruct()), 17);
+	TestEqual(TEXT("the fields of a piece the grammar placed"), CountFields(FDreamCityGrammarInstance::StaticStruct()), 18);
 	TestEqual(TEXT("the fields of what bends a piece's mesh"), CountFields(FDreamCityGrammarDeform::StaticStruct()), 2);
 	TestEqual(TEXT("the fields of the curve a piece is bent along"), CountFields(FDreamCityDeformCurve::StaticStruct()), 3);
 	TestEqual(TEXT("the fields of a polygon the grammar made"), CountFields(FDreamCityGrammarPolygon::StaticStruct()), 12);

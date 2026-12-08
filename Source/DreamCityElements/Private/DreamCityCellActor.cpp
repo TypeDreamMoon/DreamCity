@@ -8,6 +8,7 @@
 #include "DreamCityData.h"
 #include "DreamCityDrawnCells.h"
 #include "DreamCityLog.h"
+#include "DreamCityLotCollision.h"
 #include "DreamCityNavMarks.h"
 #include "DreamCityNight.h"
 #include "Engine/World.h"
@@ -136,7 +137,15 @@ void ADreamCityCellActor::PostRegisterAllComponents()
 		{
 			if (Each.Component)
 			{
-				DreamCity::ApplyShown(*Each.Component, Each.Shown);
+				// Saved as the bake left it, hidden and colliding with nothing where the bake's round or hour hid it: drawn first as
+				// it is shown, so that the round and hour it is loaded in -- the game's now, not the bake's -- show or hide it.
+				if (!Each.Component->IsVisible())
+				{
+					Each.Component->SetVisibility(true);
+					Each.Component->SetCollisionEnabled(Each.Component->GetClass()->GetDefaultObject<UPrimitiveComponent>()->GetCollisionEnabled());
+					DreamCity::Collision::ApplyMode(*Each.Component, Each.Collision);
+				}
+				DreamCity::ApplyShown(*Each.Component, Each.Shown, Each.Rounds);
 			}
 		}
 	}
@@ -158,6 +167,10 @@ void ADreamCityCellActor::PostRegisterAllComponents()
 		Drawn.Owner = this;
 		Drawn.Cell = Cell;
 		DreamCity::Drawn::GroupsOf(Pieces, StreetPieces, Drawn.Groups);
+		if (Surfaces && Surfaces->GetCollisionEnabled() != ECollisionEnabled::NoCollision)
+		{
+			Drawn.Ground.Add(Surfaces);
+		}
 		DreamCity::Drawn::TellDrawn(Drawn);
 	}
 }

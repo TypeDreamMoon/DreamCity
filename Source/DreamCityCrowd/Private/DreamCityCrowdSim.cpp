@@ -229,8 +229,9 @@ int32 FDreamCityCrowdSim::ChooseNext(const int32 Edge, const int32 Node, const F
 	TArray<double, TInlineAllocator<8>> Weights;
 	for (const int32 Other : Walks->EdgesAt(Node))
 	{
-		// Not up an escalator the wrong way.
-		if (Other == Edge || Edges[Other].Length <= 0.0 || Edges[Other].Start == Edges[Other].End || !Edges[Other].LeavesFrom(Node))
+		// Not up an escalator the wrong way, nor onto a way shut.
+		if (Other == Edge || Edges[Other].Length <= 0.0 || Edges[Other].Start == Edges[Other].End || !Edges[Other].LeavesFrom(Node)
+			|| FDreamCityWalkGraph::IsShut(&Shut, Other))
 		{
 			continue;
 		}
@@ -338,6 +339,46 @@ void FDreamCityCrowdSim::SetBlocks(TArray<FDreamCityWalkBlock> InBlocks)
 	}
 }
 
+void FDreamCityCrowdSim::SetPassers(TArray<FDreamCityPasser> InPassers)
+{
+	Settle();
+	Passers = MoveTemp(InPassers);
+}
+
+void FDreamCityCrowdSim::SetNoneCome(TBitArray<> InNoneCome)
+{
+	Settle();
+	NoneCome = MoveTemp(InNoneCome);
+	// Looked for where they come again, at once.
+	GatheredAt.Reset();
+}
+
+void FDreamCityCrowdSim::SetActiveAreas(TArray<FDreamCityActiveArea> InAreas)
+{
+	if (DreamCity::Agents::SameAreas(InAreas, Areas))
+	{
+		return;
+	}
+	Settle();
+	Areas = MoveTemp(InAreas);
+	if (Areas.IsEmpty())
+	{
+		People.ForEach([](const int32, FDreamCityPerson& Person) { Person.Every = 1; });
+	}
+}
+
+void FDreamCityCrowdSim::SetSyncedPace(const double Pace)
+{
+	Settle();
+	SyncedPace = FMath::Max(Pace, 0.0);
+}
+
+void FDreamCityCrowdSim::SetJaywalkShare(const double Share)
+{
+	Settle();
+	Settings.JaywalkShare = Share;
+}
+
 bool FDreamCityCrowdSim::SetKept(const FDreamCityAgentHandle& Person, const bool bKept)
 {
 	Settle();
@@ -427,6 +468,12 @@ bool FDreamCityCrowdSim::Route(FDreamCityPerson& Person, const int32 Edge, const
 		return true;
 	}
 	const FDreamCityWalkEdge& To = Edges[Edge];
+	// Nowhere on a way shut; off one they are on only away from where it is shut.
+	const TOptional<bool> Off = WayOffShut(Person);
+	if (FDreamCityWalkGraph::IsShut(&Shut, Edge))
+	{
+		return false;
+	}
 	TArray<int32> Best;
 	bool bForward = Place.bForward;
 	double Shortest = TNumericLimits<double>::Max();
@@ -440,6 +487,10 @@ bool FDreamCityCrowdSim::Route(FDreamCityPerson& Person, const int32 Edge, const
 		// Off either end of the edge they are on, onto either end of the goal's: the shortest of the four ways.
 		for (const bool bLeaveAtEnd : { true, false })
 		{
+			if (Off && *Off != bLeaveAtEnd)
+			{
+				continue;
+			}
 			const int32 Leave = bLeaveAtEnd ? From.End : From.Start;
 			const double ToLeave = bLeaveAtEnd ? From.Length - Place.Distance : Place.Distance;
 			for (const bool bArriveAtStart : { true, false })
@@ -449,7 +500,7 @@ bool FDreamCityCrowdSim::Route(FDreamCityPerson& Person, const int32 Edge, const
 				TArray<int32> Way;
 				if (Leave != Arrive)
 				{
-					Way = Walks->FindRoute(Leave, Arrive);
+					Way = Walks->FindRoute(Leave, Arrive, &Shut);
 					if (Way.IsEmpty() || Way.Contains(Place.Edge) || Way.Contains(Edge))
 					{
 						continue;
@@ -568,10 +619,338 @@ void FDreamCityCrowdSim::Enter(FDreamCityPerson& Person, const int32 Edge, const
 	{
 		Person.Route.RemoveAt(0, EAllowShrinking::No);
 	}
-	Person.NextEdge = ChooseNext(Edge, Walks->OtherEnd(Edge, Node), Person);
+	// Onto a way shut -- back the way they came, at the end of a way with no other -- never on past where it is shut.
+	if (const TOptional<bool> Off = WayOffShut(Person); Off && *Off != Person.Place.bForward)
+	{
+		Person.Place.bForward = *Off;
+	}
+	const FDreamCityWalkEdge& Onto = Walks->GetEdges()[Edge];
+	Person.NextEdge = ChooseNext(Edge, Person.Place.bForward ? Onto.End : Onto.Start, Person);
 	Person.bWaiting = false;
 	Person.bCleared = false;
 	PlanJaywalk(Person);
+}
+
+TOptional<bool> FDreamCityCrowdSim::WayOffShut(const FDreamCityPerson& Person) const
+{
+	const FDreamCityPersonPlace& Place = Person.Place;
+	if (!FDreamCityWalkGraph::IsShut(&Shut, Place.Edge))
+	{
+		return {};
+	}
+	// Away from where it is shut; of one shut all along, by its nearer end.
+	const double* At = ShutAt.Find(Place.Edge);
+	return Place.Distance > (At ? *At : Walks->GetEdges()[Place.Edge].Length * 0.5);
+}
+
+namespace DreamCityCrowdSimPrivate
+{
+	/** A viewer stands where the walkway nearest them within this is, cm. */
+	constexpr double ViewerReach = 5000.0;
+
+	/** Spans along an edge: sorted, those that meet made one. */
+	void Merge(FDreamCityCrowdSim::FSpans& Spans)
+	{
+		Spans.Sort([](const FVector2D& A, const FVector2D& B) { return A.X < B.X; });
+		int32 Kept = 0;
+		for (int32 Index = 0; Index < Spans.Num(); ++Index)
+		{
+			if (Spans[Index].Y < Spans[Index].X)
+			{
+				continue;
+			}
+			if (Kept > 0 && Spans[Index].X <= Spans[Kept - 1].Y)
+			{
+				Spans[Kept - 1].Y = FMath::Max(Spans[Kept - 1].Y, Spans[Index].Y);
+				continue;
+			}
+			Spans[Kept++] = Spans[Index];
+		}
+		Spans.SetNum(Kept, EAllowShrinking::No);
+	}
+}
+
+int32 FDreamCityCrowdSim::PlaceKey(const int32 Edge, const double Distance, const bool bOpen) const
+{
+	const FDreamCityWalkEdge& Of = Walks->GetEdges()[Edge];
+	if (Of.Kind == EDreamCityWalkwayKind::Jaywalk)
+	{
+		const FDreamCityJaywalk* Jaywalk = Walks->JaywalkOf(Edge);
+		return Jaywalk && !(bOpen && FDreamCityWalkGraph::IsShut(&Shut, Edge)) ? Walks->GetNodes().Num() + static_cast<int32>(Jaywalk - Walks->GetJaywalks().GetData()) : INDEX_NONE;
+	}
+	if (!bOpen || !FDreamCityWalkGraph::IsShut(&Shut, Edge))
+	{
+		return Of.Start;
+	}
+	const double* At = ShutAt.Find(Edge);
+	return !At ? INDEX_NONE : Distance < *At ? Of.Start : Of.End;
+}
+
+void FDreamCityCrowdSim::WorkOutPieces(const bool bOpen, TArray<int32>& Out) const
+{
+	// The walk nodes, joined by the edges between them -- an edge shut where it is shut, not -- and after them the ways over
+	// the roads, each joined to where it leaves and reaches its sidewalks.
+	const TArray<FDreamCityWalkEdge>& Edges = Walks->GetEdges();
+	const int32 Nodes = Walks->GetNodes().Num();
+	const int32 Num = Nodes + Walks->GetJaywalks().Num();
+	TArray<int32> Parent;
+	Parent.SetNumUninitialized(Num);
+	for (int32 Key = 0; Key < Num; ++Key)
+	{
+		Parent[Key] = Key;
+	}
+	const auto Find = [&Parent](int32 Key)
+	{
+		while (Parent[Key] != Key)
+		{
+			Parent[Key] = Parent[Parent[Key]];
+			Key = Parent[Key];
+		}
+		return Key;
+	};
+	const auto Join = [&Parent, &Find](const int32 A, const int32 B)
+	{
+		if (A != INDEX_NONE && B != INDEX_NONE)
+		{
+			const int32 RootA = Find(A);
+			const int32 RootB = Find(B);
+			Parent[FMath::Max(RootA, RootB)] = FMath::Min(RootA, RootB);
+		}
+	};
+	for (int32 Edge = 0; Edge < Edges.Num(); ++Edge)
+	{
+		if (Edges[Edge].Kind != EDreamCityWalkwayKind::Jaywalk && !(bOpen && FDreamCityWalkGraph::IsShut(&Shut, Edge)))
+		{
+			Join(Edges[Edge].Start, Edges[Edge].End);
+		}
+	}
+	for (int32 Index = 0; Index < Walks->GetJaywalks().Num(); ++Index)
+	{
+		const FDreamCityJaywalk& Jaywalk = Walks->GetJaywalks()[Index];
+		if (!Edges.IsValidIndex(Jaywalk.Edge) || (bOpen && FDreamCityWalkGraph::IsShut(&Shut, Jaywalk.Edge)))
+		{
+			continue;
+		}
+		if (Edges.IsValidIndex(Jaywalk.From))
+		{
+			Join(Nodes + Index, PlaceKey(Jaywalk.From, Jaywalk.FromDistance, bOpen));
+		}
+		if (Edges.IsValidIndex(Jaywalk.To))
+		{
+			Join(Nodes + Index, PlaceKey(Jaywalk.To, Jaywalk.ToDistance, bOpen));
+		}
+	}
+	Out.SetNumUninitialized(Num);
+	for (int32 Key = 0; Key < Num; ++Key)
+	{
+		Out[Key] = Find(Key);
+	}
+}
+
+void FDreamCityCrowdSim::WorkOutReach()
+{
+	using namespace DreamCityCrowdSimPrivate;
+	OpenPieces.Reset();
+	PastShut.Reset();
+	ViewerWhole.Reset();
+	ViewerOpen.Reset();
+	if (Shut.Find(true) == INDEX_NONE)
+	{
+		return;
+	}
+	if (WholePieces.IsEmpty())
+	{
+		WorkOutPieces(false, WholePieces);
+	}
+	WorkOutPieces(true, OpenPieces);
+	const double Past = Settings.SeenPastBlockade;
+	if (Past <= 0.0)
+	{
+		return;
+	}
+	// Out both ways from where each edge shut is shut -- of one shut all along, from its ends -- along the walkways open, as far
+	// as Past: never on past where another is.
+	const TArray<FDreamCityWalkEdge>& Edges = Walks->GetEdges();
+	TMap<int32, double> NodeDistance;
+	TArray<TPair<double, int32>> Heap;
+	const auto Nearer = [](const TPair<double, int32>& A, const TPair<double, int32>& B)
+	{
+		return A.Key < B.Key || (A.Key == B.Key && A.Value < B.Value);
+	};
+	const auto Reach = [&](const int32 Node, const double Distance)
+	{
+		if (Node == INDEX_NONE || Distance >= Past)
+		{
+			return;
+		}
+		if (const double* Was = NodeDistance.Find(Node); Was && *Was <= Distance)
+		{
+			return;
+		}
+		NodeDistance.Add(Node, Distance);
+		Heap.HeapPush(TPair<double, int32>(Distance, Node), Nearer);
+	};
+	for (TConstSetBitIterator<> It(Shut); It; ++It)
+	{
+		const int32 Each = It.GetIndex();
+		const FDreamCityWalkEdge& Edge = Edges[Each];
+		if (const double* At = ShutAt.Find(Each))
+		{
+			PastShut.FindOrAdd(Each).Add(FVector2D(FMath::Max(*At - Past, 0.0), FMath::Min(*At + Past, Edge.Length)));
+			Reach(Edge.Start, *At);
+			Reach(Edge.End, Edge.Length - *At);
+		}
+		else
+		{
+			Reach(Edge.Start, 0.0);
+			Reach(Edge.End, 0.0);
+		}
+	}
+	while (!Heap.IsEmpty())
+	{
+		TPair<double, int32> Top;
+		Heap.HeapPop(Top, Nearer);
+		if (NodeDistance.FindChecked(Top.Value) < Top.Key)
+		{
+			continue;
+		}
+		const double Left = Past - Top.Key;
+		for (const int32 Each : Walks->EdgesAt(Top.Value))
+		{
+			const double* At = ShutAt.Find(Each);
+			if (FDreamCityWalkGraph::IsShut(&Shut, Each) && !At)
+			{
+				continue;
+			}
+			// Along it as far as is left, never past where it is shut; on to its other end where it is all open.
+			const FDreamCityWalkEdge& Edge = Edges[Each];
+			FSpans& Spans = PastShut.FindOrAdd(Each);
+			if (Edge.Start == Top.Value)
+			{
+				Spans.Add(FVector2D(0.0, FMath::Min(Left, At ? *At : Edge.Length)));
+				if (!At)
+				{
+					Reach(Edge.End, Top.Key + Edge.Length);
+				}
+			}
+			if (Edge.End == Top.Value)
+			{
+				Spans.Add(FVector2D(FMath::Max(Edge.Length - Left, At ? *At : 0.0), Edge.Length));
+				if (!At)
+				{
+					Reach(Edge.Start, Top.Key + Edge.Length);
+				}
+			}
+		}
+	}
+	for (TPair<int32, FSpans>& Each : PastShut)
+	{
+		Merge(Each.Value);
+	}
+}
+
+void FDreamCityCrowdSim::SpansOf(const int32 Edge, FSpans& Out) const
+{
+	using namespace DreamCityCrowdSimPrivate;
+	Out.Reset();
+	const double Length = Walks->GetEdges()[Edge].Length;
+	const double* At = ShutAt.Find(Edge);
+	// Nothing shut, no viewer near a walkway, an edge shut all along: all of it.
+	if (ViewerOpen.IsEmpty() || (FDreamCityWalkGraph::IsShut(&Shut, Edge) && !At))
+	{
+		Out.Add(FVector2D(0.0, Length));
+		return;
+	}
+	// Each side of it -- of one shut partway, each side of where it is -- of no piece of the viewers' however the ways are shut,
+	// or of one they can walk to; and what is in sight past what is shut.
+	const auto Side = [&](const double From, const double To, const double Distance)
+	{
+		const int32 Key = PlaceKey(Edge, Distance, true);
+		const int32 Whole = PlaceKey(Edge, Distance, false);
+		if (Key != INDEX_NONE && Whole != INDEX_NONE && (!ViewerWhole.Contains(WholePieces[Whole]) || ViewerOpen.Contains(OpenPieces[Key])))
+		{
+			Out.Add(FVector2D(From, To));
+		}
+	};
+	if (At && FDreamCityWalkGraph::IsShut(&Shut, Edge))
+	{
+		Side(0.0, *At, 0.0);
+		Side(*At, Length, Length);
+	}
+	else
+	{
+		Side(0.0, Length, 0.0);
+	}
+	if (const FSpans* Past = PastShut.Find(Edge))
+	{
+		Out.Append(*Past);
+	}
+	Merge(Out);
+}
+
+bool FDreamCityCrowdSim::MayBeAt(const int32 Edge, const double Distance) const
+{
+	if (!Walks->GetEdges().IsValidIndex(Edge))
+	{
+		return false;
+	}
+	FSpans Spans;
+	SpansOf(Edge, Spans);
+	return Spans.ContainsByPredicate([Distance](const FVector2D& Span) { return Distance >= Span.X - 1.0 && Distance <= Span.Y + 1.0; });
+}
+
+void FDreamCityCrowdSim::SetShut(const TConstArrayView<FDreamCityShutEdge> InShut)
+{
+	Settle();
+	const TArray<FDreamCityWalkEdge>& Edges = Walks->GetEdges();
+	Shut.Init(false, Edges.Num());
+	ShutAt.Reset();
+	TSet<int32> Whole;
+	for (const FDreamCityShutEdge& Each : InShut)
+	{
+		if (!Edges.IsValidIndex(Each.Edge))
+		{
+			continue;
+		}
+		Shut[Each.Edge] = true;
+		// Shut all along by one, all along; else where the first says.
+		if (Each.At < 0.0 || Whole.Contains(Each.Edge))
+		{
+			Whole.Add(Each.Edge);
+			ShutAt.Remove(Each.Edge);
+		}
+		else if (!ShutAt.Contains(Each.Edge))
+		{
+			ShutAt.Add(Each.Edge, FMath::Clamp(Each.At, 0.0, Edges[Each.Edge].Length));
+		}
+	}
+	// None comes on a way shut, nor where it parts from the viewers but in sight past it: the walkways round them found again.
+	WorkOutReach();
+	GatheredAt.Reset();
+	People.ForEach([this, &Edges](const int32 Slot, FDreamCityPerson& Person)
+	{
+		if (Person.bExternal || Person.AtSpot.Stage != EDreamCityAtSpot::None || !Edges.IsValidIndex(Person.Place.Edge)
+			|| Edges[Person.Place.Edge].Kind == EDreamCityWalkwayKind::Jaywalk)
+		{
+			return;
+		}
+		FDreamCityPersonPlace& Place = Person.Place;
+		if (const TOptional<bool> Off = WayOffShut(Person); Off && *Off != Place.bForward)
+		{
+			Place.bForward = *Off;
+			Person.Previous = Place;
+			Person.bWaiting = false;
+			Person.bCleared = false;
+		}
+		if (Person.GoalEdge != INDEX_NONE && Route(Person, Person.GoalEdge, Person.GoalDistance))
+		{
+			return;
+		}
+		// No way there now: on as they will.
+		Person.GoalEdge = INDEX_NONE;
+		Person.Route.Reset();
+		ChooseOnward(Person);
+	});
 }
 
 void FDreamCityCrowdSim::ChooseOnward(FDreamCityPerson& Person)
@@ -619,7 +998,8 @@ void FDreamCityCrowdSim::PlanJaywalk(FDreamCityPerson& Person)
 	{
 		const FDreamCityJaywalk& Jaywalk = Walks->GetJaywalks()[Index];
 		const FDreamCityCrossing* Over = Crossings ? Crossings->Find(Jaywalk.Edge) : nullptr;
-		if ((Jaywalk.DistanceOn(Place.Edge) - Place.Distance) * Way >= JaywalkAhead && (!Over || Over->Lanes <= MaxLanes))
+		const bool bShut = FDreamCityWalkGraph::IsShut(&Shut, Jaywalk.Edge) || FDreamCityWalkGraph::IsShut(&Shut, Jaywalk.From == Place.Edge ? Jaywalk.To : Jaywalk.From);
+		if (!bShut && (Jaywalk.DistanceOn(Place.Edge) - Place.Distance) * Way >= JaywalkAhead && (!Over || Over->Lanes <= MaxLanes))
 		{
 			Ahead.Add(&Jaywalk);
 		}
@@ -857,7 +1237,7 @@ FDreamCityCrossChoice FDreamCityCrowdSim::CrossingAhead(const int32 Edge, const 
 		// want after they are over each lane, from the end they step off at.
 		const FDreamCityJaywalk* Jaywalk = Walks->JaywalkOf(Edge);
 		const bool bFromStart = !Jaywalk || Jaywalk->From == Person.Place.Edge;
-		const double Speed = FMath::Max(Person.Pace * FMath::Max(Person.Orders.PaceFactor, 0.01) * Settings.CrossingHurry, 1.0);
+		const double Speed = FMath::Max(PaceOf(Person) * FMath::Max(Person.Orders.PaceFactor, 0.01) * Settings.CrossingHurry, 1.0);
 		const double Gap = Person.Orders.JaywalkGap >= 0.0 ? Person.Orders.JaywalkGap : Settings.JaywalkGap;
 		const double Half = Over.Width * 0.5 + Spill;
 		for (const FDreamCityConflict& Conflict : Crossing->Conflicts)
@@ -954,7 +1334,7 @@ bool FDreamCityCrowdSim::RoomToStepOff(const int32 Edge, const FDreamCityPerson&
 				}
 				const EDreamCityWalkwayKind Kind = Edges[Other.Place.Edge].Kind;
 				if (Kind != EDreamCityWalkwayKind::Crossing && Kind != EDreamCityWalkwayKind::Jaywalk && Other.NextEdge != Edge && Other.Jaywalk != Edge
-					&& FVector::Dist2D(Spots[Slot].Location, Off) < Near && Other.Speed < Other.Pace * SlowerThan)
+					&& FVector::Dist2D(Spots[Slot].Location, Off) < Near && Other.Speed < PaceOf(Other) * SlowerThan)
 				{
 					++Taken;
 				}
@@ -1017,6 +1397,14 @@ void FDreamCityCrowdSim::PeopleAbout(const FVector& Center, const double Radius,
 
 void FDreamCityCrowdSim::Locate()
 {
+	// How many steps each walking walks once in, where they stand now.
+	if (!Areas.IsEmpty())
+	{
+		People.ForEach([this](const int32, FDreamCityPerson& Person)
+		{
+			Person.Every = Person.bExternal || Person.AtSpot.Stage != EDreamCityAtSpot::None ? 1 : DreamCity::Agents::StepEveryAt(Areas, LocationOf(Person.Place));
+		});
+	}
 	Spots.SetNum(People.Slots());
 	Cells.Reset();
 	TArray<int32> Slots;
@@ -1046,8 +1434,14 @@ void FDreamCityCrowdSim::SetSettings(const FDreamCityCrowdSettings& InSettings)
 {
 	Settle();
 	const bool bKeepRight = Settings.bKeepRight;
+	const double WasPast = Settings.SeenPastBlockade;
 	Settings = InSettings;
 	Settings.bKeepRight = bKeepRight;
+	if (Settings.SeenPastBlockade != WasPast)
+	{
+		WorkOutReach();
+		GatheredAt.Reset();
+	}
 }
 
 void FDreamCityCrowdSim::WorkOutMove(FMove& Move) const
@@ -1069,7 +1463,7 @@ void FDreamCityCrowdSim::WorkOutMove(FMove& Move) const
 	// On an escalator, or in a lift, they stand, carried at its speed, where they stepped on.
 	const bool bRiding = Edge.IsRidden();
 	const double Ridden = Edge.Kind == EDreamCityWalkwayKind::Lift ? FDreamCityWalkGraph::LiftSpeed : FMath::Abs(Edge.Moving);
-	const double Pace = bRiding ? Ridden : Person.Pace * FMath::Max(Person.Orders.PaceFactor, 0.0) * (bOverRoad ? Settings.CrossingHurry : 1.0);
+	const double Pace = bRiding ? Ridden : PaceOf(Person) * FMath::Max(Person.Orders.PaceFactor, 0.0) * (bOverRoad ? Settings.CrossingHurry : 1.0);
 	// Told to stand, or come where they were going: they stop where they are, as they can.
 	double Cap = (Person.Orders.bStand || Person.bArrived) && !bRiding ? 0.0 : Pace;
 	double Want = bRiding ? Here : Kept;
@@ -1260,7 +1654,7 @@ void FDreamCityCrowdSim::WorkOutMove(FMove& Move) const
 				// In their way to go by: whoever comes at them or across their way, or goes their way slower, ahead; and anyone
 				// beside them, coming, going or still -- but for those queueing with them, behind them, who give way to them, and
 				// ahead of them and not beside, whom they queue behind rather than go by.
-				const bool bSlower = bSame && Other.Speed < Person.Pace * SlowerThan;
+				const bool bSlower = bSame && Other.Speed < PaceOf(Person) * SlowerThan;
 				if ((!bSame || bSlower || Ahead < Both) && !(bQueue && (Ahead < 0.0 || Ahead >= Both)))
 				{
 					Lanes.Add({ There, Both, Ahead, bComing, bBefore });
@@ -1296,6 +1690,24 @@ void FDreamCityCrowdSim::WorkOutMove(FMove& Move) const
 				Lanes.Add({ There, Both, Ahead });
 			}
 		}
+	}
+	// Those to go round who walk where they will (SetPassers): seen as far off as anyone coming at them, and gone round to their
+	// own side at their own pace; too near to go round, a step's halt.
+	for (const FDreamCityPasser& Passer : Passers)
+	{
+		const FVector Delta = Passer.Location - Spot.Location;
+		const double Ahead = FVector::DotProduct(Delta, Spot.Facing);
+		const double There = Here + FVector::DotProduct(Delta, Spot.Right);
+		const double Both = Radius + Passer.Radius;
+		if (FMath::Abs(Delta.Z) > OtherLevel || Ahead > Settings.LookAhead || Ahead <= -Both)
+		{
+			continue;
+		}
+		if (Ahead > 0.0 && Ahead < Both + Settings.Gap && FMath::Abs(There - Here) < Both)
+		{
+			Cap = 0.0;
+		}
+		Lanes.Add({ There, Both, Ahead, FVector::DotProduct(Passer.Velocity.GetSafeNormal2D(), Spot.Facing) < -0.5, false });
 	}
 	// Where across their way they would be: on their own side; waiting at the kerb of a crossing to be let over it, as far
 	// to it as there is room, out of the way of those coming off it there and of those going on past them; and coming to
@@ -1487,9 +1899,10 @@ void FDreamCityCrowdSim::WorkOutMoves()
 {
 	TArray<int32> Slots;
 	Slots.Reserve(People.Num());
-	People.ForEach([&Slots](const int32 Slot, const FDreamCityPerson& Person)
+	// Out of the active areas, only those whose turn it is.
+	People.ForEach([this, &Slots](const int32 Slot, const FDreamCityPerson& Person)
 	{
-		if (!Person.bExternal && Person.AtSpot.Stage == EDreamCityAtSpot::None)
+		if (!Person.bExternal && Person.AtSpot.Stage == EDreamCityAtSpot::None && DreamCity::Agents::StepsOn(Steps, Person.Number, Person.Every))
 		{
 			Slots.Add(Slot);
 		}
@@ -1500,6 +1913,7 @@ void FDreamCityCrowdSim::WorkOutMoves()
 	ParallelFor(Slots.Num(), [this, &Slots](const int32 Index)
 	{
 		Moves[Index].Slot = Slots[Index];
+		Moves[Index].Every = People[Slots[Index]].Every;
 		WorkOutMove(Moves[Index]);
 	}, Slots.Num() < 64 ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None);
 }
@@ -1525,11 +1939,12 @@ void FDreamCityCrowdSim::FinishMoves(const double DeltaSeconds, const FDreamCity
 			}
 		}
 		const double Top = FMath::Clamp(Move.Cap, 0.0, Move.Pace);
-		Move.Speed = Person.Speed < Top ? FMath::Min(Person.Speed + Settings.Acceleration * DeltaSeconds, Top)
-			: FMath::Max(Person.Speed - Settings.Deceleration * DeltaSeconds, Top);
+		const double Over = DeltaSeconds * Move.Every;
+		Move.Speed = Person.Speed < Top ? FMath::Min(Person.Speed + Settings.Acceleration * Over, Top)
+			: FMath::Max(Person.Speed - Settings.Deceleration * Over, Top);
 		// Slowed for whoever is ahead at once, not as they can: walkers stop in a step.
 		Move.Speed = FMath::Min(Move.Speed, Top);
-		Move.Side = Move.Here + FMath::Clamp(Move.Want - Move.Here, -Settings.SideSpeed * DeltaSeconds, Settings.SideSpeed * DeltaSeconds);
+		Move.Side = Move.Here + FMath::Clamp(Move.Want - Move.Here, -Settings.SideSpeed * Over, Settings.SideSpeed * Over);
 	}
 }
 
@@ -1778,6 +2193,17 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 	{
 		StepSpots[Move.Slot] = Spots[Move.Slot].Location;
 	}
+	// Those out of the active areas whose turn it is not: where they stand, for the others to keep out of.
+	if (!Areas.IsEmpty())
+	{
+		People.ForEach([this](const int32 Slot, const FDreamCityPerson& Person)
+		{
+			if (!Person.bExternal && Person.AtSpot.Stage == EDreamCityAtSpot::None && !DreamCity::Agents::StepsOn(Steps, Person.Number, Person.Every))
+			{
+				StepSpots[Slot] = Spots[Slot].Location;
+			}
+		});
+	}
 
 	for (const FMove& Move : Moves)
 	{
@@ -1792,14 +2218,16 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 			Person.Jaywalk = INDEX_NONE;
 			Person.bCleared = false;
 		}
-		// As far as they want, and where across, as far as it fits: never into anyone.
+		// As far as they want, and where across, as far as it fits: never into anyone. Out of the active areas, as far as the
+		// steps since they last walked take them.
+		const double Over = DeltaSeconds * Move.Every;
 		double Side = Move.Side;
-		double Travel = Move.bBack ? -Person.Pace * BackShare * DeltaSeconds : Move.Speed * DeltaSeconds;
+		double Travel = Move.bBack ? -PaceOf(Person) * BackShare * Over : Move.Speed * Over;
 		TOptional<double> LandSide;
 		const double Wanted = Travel;
 		FitMove(Person, Move.Slot, Side, Travel, LandSide);
-		Person.Speed = Move.bBack ? 0.0 : Travel < Wanted ? Travel / DeltaSeconds : Move.Speed;
-		Person.Standing = Person.Speed < StandingSpeed ? Person.Standing + DeltaSeconds : 0.0;
+		Person.Speed = Move.bBack ? 0.0 : Travel < Wanted ? Travel / Over : Move.Speed;
+		Person.Standing = Person.Speed < StandingSpeed ? Person.Standing + Over : 0.0;
 		Place.Side = Side * Way;
 		// Carried on an escalator, they take no steps; stepping back, back along their walkway, never off it.
 		Person.Walked += IsRiding(Person) ? 0.0 : FMath::Max(Travel, 0.0);
@@ -1873,6 +2301,7 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 	}
 	StepAtSpots(DeltaSeconds);
 	Time += DeltaSeconds;
+	++Steps;
 
 	Despawn(Viewers);
 	// Dealt again: many a step where none sees, until the walkways are full -- or have taken all they will for a while.
@@ -1937,10 +2366,10 @@ void FDreamCityCrowdSim::StepAtSpots(const double DeltaSeconds)
 		Person.Previous = Person.Place;
 		At.Time += DeltaSeconds;
 		const FVector Off = LocationOf(Person.Place);
-		const double Walk = FVector::Dist2D(Off, At.Way) / FMath::Max(Person.Pace, 10.0);
+		const double Walk = FVector::Dist2D(Off, At.Way) / FMath::Max(PaceOf(Person), 10.0);
 		const bool bWalking = At.Stage == EDreamCityAtSpot::Going || At.Stage == EDreamCityAtSpot::Leaving;
-		Person.Speed = bWalking ? Person.Pace : 0.0;
-		Person.Walked += bWalking ? Person.Pace * DeltaSeconds : 0.0;
+		Person.Speed = bWalking ? PaceOf(Person) : 0.0;
+		Person.Walked += bWalking ? PaceOf(Person) * DeltaSeconds : 0.0;
 		// Stood still only from when they are there.
 		Person.Standing = At.Stage == EDreamCityAtSpot::There ? Person.Standing + DeltaSeconds : 0.0;
 		switch (At.Stage)
@@ -2058,7 +2487,7 @@ FTransform FDreamCityCrowdSim::AtSpotTransform(const FDreamCityPerson& Person) c
 		const FVector Ahead = (To - From).GetSafeNormal2D();
 		return Ahead.IsNearlyZero() ? Else : FRotationMatrix::MakeFromX(Ahead).ToQuat();
 	};
-	const double Walk = FMath::Max(FVector::Dist2D(Off, Way) / FMath::Max(Person.Pace, 10.0), UE_DOUBLE_SMALL_NUMBER);
+	const double Walk = FMath::Max(FVector::Dist2D(Off, Way) / FMath::Max(PaceOf(Person), 10.0), UE_DOUBLE_SMALL_NUMBER);
 	// Facing what they sit on, lean on or lie on as they come to it; as the point faces once on it.
 	const FQuat Towards = Facing(Way, At.Point.GetLocation(), At.Point.GetRotation());
 	switch (At.Stage)
@@ -2110,7 +2539,7 @@ int32 FDreamCityCrowdSim::ClearedOnto(const FDreamCityPerson& Person) const
 double FDreamCityCrowdSim::CrossingTime(const FDreamCityPerson& Person, const int32 Edge) const
 {
 	const TArray<FDreamCityWalkEdge>& Edges = Walks->GetEdges();
-	return Edges.IsValidIndex(Edge) ? Edges[Edge].Length / FMath::Max(Person.Pace * FMath::Max(Person.Orders.PaceFactor, 0.01) * Settings.CrossingHurry, 1.0) : 0.0;
+	return Edges.IsValidIndex(Edge) ? Edges[Edge].Length / FMath::Max(PaceOf(Person) * FMath::Max(Person.Orders.PaceFactor, 0.01) * Settings.CrossingHurry, 1.0) : 0.0;
 }
 
 void FDreamCityCrowdSim::GatherObstacles(TArray<FDreamCityObstacle>& Out) const
@@ -2258,13 +2687,15 @@ FTransform FDreamCityCrowdSim::TransformOf(const int32 Slot, const double Alpha)
 		const FVector Towards = Over.Start == Node ? Over.Points[1] - Over.Points[0] : Over.Points[Over.Points.Num() - 2] - Over.Points.Last();
 		Now.SetRotation(FRotationMatrix::MakeFromX(Towards.GetSafeNormal2D(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector)).ToQuat());
 	}
-	if (Alpha >= 1.0 || !Edges.IsValidIndex(Person.Previous.Edge))
+	// Walking once in a few steps, drawn between over all of them.
+	const double Drawn = DreamCity::Agents::AlphaOf(Steps, Person.Number, Person.Every, Alpha);
+	if (Drawn >= 1.0 || !Edges.IsValidIndex(Person.Previous.Edge))
 	{
 		return Now;
 	}
 	const FTransform Then = Stand(Person.Previous);
 	FTransform Between;
-	Between.Blend(Then, Now, float(FMath::Clamp(Alpha, 0.0, 1.0)));
+	Between.Blend(Then, Now, float(FMath::Clamp(Drawn, 0.0, 1.0)));
 	return Between;
 }
 
@@ -2292,20 +2723,78 @@ void FDreamCityCrowdSim::Gather(const TConstArrayView<FDreamCityViewer> Viewers)
 	}
 	Candidates.Reset();
 	CandidateLengths.Reset();
+	CandidateSpans.Reset();
 	const TArray<FDreamCityWalkEdge>& Edges = Walks->GetEdges();
+	// With something shut, the pieces of the walkways the viewers stand in: where the walkway nearest each is -- the side of
+	// where it is shut of one shut partway, its nearer end of one shut all along.
+	ViewerWhole.Reset();
+	ViewerOpen.Reset();
+	if (!OpenPieces.IsEmpty())
+	{
+		for (const FDreamCityViewer& Viewer : Viewers)
+		{
+			int32 Nearest = INDEX_NONE;
+			double NearestGap = ViewerReach;
+			double Along = 0.0;
+			for (const int32 Edge : Walks->EdgesNear(Viewer.Location, ViewerReach))
+			{
+				double Gap = 0.0;
+				const double At = Walks->NearestAlong(Edge, Viewer.Location, &Gap);
+				if (Gap < NearestGap)
+				{
+					Nearest = Edge;
+					NearestGap = Gap;
+					Along = At;
+				}
+			}
+			if (Nearest == INDEX_NONE)
+			{
+				continue;
+			}
+			int32 Key = PlaceKey(Nearest, Along, true);
+			if (Key == INDEX_NONE && Edges[Nearest].Kind != EDreamCityWalkwayKind::Jaywalk)
+			{
+				Key = Along < Edges[Nearest].Length * 0.5 ? Edges[Nearest].Start : Edges[Nearest].End;
+			}
+			const int32 Whole = Key != INDEX_NONE && Key < Walks->GetNodes().Num() ? Key : PlaceKey(Nearest, Along, false);
+			if (Key != INDEX_NONE && Whole != INDEX_NONE)
+			{
+				ViewerWhole.AddUnique(WholePieces[Whole]);
+				ViewerOpen.AddUnique(OpenPieces[Key]);
+			}
+		}
+	}
 	for (const int32 Edge : Near)
 	{
-		// People come on sidewalks and corners, not halfway over a road.
-		if (Edges[Edge].Kind != EDreamCityWalkwayKind::Crossing && Edges[Edge].Length > 0.0 && Edges[Edge].Start != Edges[Edge].End)
+		// People come on sidewalks and corners, not halfway over a road, nor on a way shut all along -- either side of where one
+		// is shut partway -- nor where none is to come.
+		if (Edges[Edge].Kind != EDreamCityWalkwayKind::Crossing && Edges[Edge].Length > 0.0 && Edges[Edge].Start != Edges[Edge].End
+			&& (!FDreamCityWalkGraph::IsShut(&Shut, Edge) || ShutAt.Contains(Edge)) && !(NoneCome.IsValidIndex(Edge) && NoneCome[Edge]))
 		{
 			Candidates.Add(Edge);
 		}
 	}
 	Candidates.Sort();
+	// Nor where the viewers cannot walk to, past what is shut, but as far along as is in sight beyond it: what people there
+	// are all where they can be seen.
 	double Total = 0.0;
-	for (const int32 Edge : Candidates)
+	for (int32 Index = 0; Index < Candidates.Num(); ++Index)
 	{
-		const double Length = Edges[Edge].Length * (Density.Scale.IsValidIndex(Edge) ? Density.Scale[Edge] : 1.0);
+		const int32 Edge = Candidates[Index];
+		FSpans Spans;
+		SpansOf(Edge, Spans);
+		double Along = 0.0;
+		for (const FVector2D& Span : Spans)
+		{
+			Along += Span.Y - Span.X;
+		}
+		if (Along <= 0.0)
+		{
+			Candidates.RemoveAt(Index--, EAllowShrinking::No);
+			continue;
+		}
+		const double Length = Along * (Density.Scale.IsValidIndex(Edge) ? Density.Scale[Edge] : 1.0);
+		CandidateSpans.Add(MoveTemp(Spans));
 		CandidateLengths.Add(Length);
 		Total += Length;
 	}
@@ -2328,7 +2817,9 @@ void FDreamCityCrowdSim::Despawn(const TConstArrayView<FDreamCityViewer> Viewers
 		{
 			return;
 		}
-		if (DreamCity::Agents::NearestViewer(Where, Viewers) > Settings.DespawnRadius || Person.Standing > Settings.StuckTime)
+		// Away from the viewers, stuck; or left where they cannot walk to, past what is shut, and out of sight beyond it.
+		if (DreamCity::Agents::NearestViewer(Where, Viewers) > Settings.DespawnRadius || Person.Standing > Settings.StuckTime
+			|| !MayBeAt(Person.Place.Edge, Person.Place.Distance))
 		{
 			Gone.Add(People.HandleOf(Slot));
 		}
@@ -2371,8 +2862,36 @@ void FDreamCityCrowdSim::Spawn(const TConstArrayView<FDreamCityViewer> Viewers, 
 		const int32 Kind = FMath::Max(Random.Weighted(Density.KindSets.IsValidIndex(Set) ? TArrayView<const double>(Density.KindSets[Set]) : TArrayView<const double>(KindWeights)), 0);
 		const FDreamCityWalkEdge& Edge = Edges[Place.Edge];
 		const double Radius = Kinds[Kind].Radius;
-		Place.Distance = Random.Range(0.0, Edge.Length);
+		// Along all of it; else along what of it they come on. Where it is shut partway, away from there.
+		const FSpans* Spans = CandidateSpans.IsValidIndex(Candidate) ? &CandidateSpans[Candidate] : nullptr;
+		if (!Spans || (Spans->Num() == 1 && (*Spans)[0].X <= 0.0 && (*Spans)[0].Y >= Edge.Length))
+		{
+			Place.Distance = Random.Range(0.0, Edge.Length);
+		}
+		else
+		{
+			double All = 0.0;
+			for (const FVector2D& Span : *Spans)
+			{
+				All += Span.Y - Span.X;
+			}
+			double Along = Random.Range(0.0, All);
+			Place.Distance = Spans->Last().Y;
+			for (const FVector2D& Span : *Spans)
+			{
+				if (Along <= Span.Y - Span.X)
+				{
+					Place.Distance = Span.X + Along;
+					break;
+				}
+				Along -= Span.Y - Span.X;
+			}
+		}
 		Place.bForward = Random.Fraction() < 0.5;
+		if (const double* At = ShutAt.Find(Place.Edge); At && FDreamCityWalkGraph::IsShut(&Shut, Place.Edge))
+		{
+			Place.bForward = Place.Distance > *At;
+		}
 		const double Room = this->Room(Place.Edge, Radius);
 		Place.Side = Random.Range(-Room, Room);
 		const FVector Where = LocationOf(Place);
@@ -2533,6 +3052,12 @@ bool FDreamCityCrowdSim::Serialize(FArchive& Ar)
 	Random.SetState(State);
 	Candidates = MoveTemp(ReadCandidates);
 	CandidateLengths = MoveTemp(ReadLengths);
+	// What is shut is told again from outside, gathering again: until then, all of each.
+	CandidateSpans.Reset();
+	for (const int32 Edge : Candidates)
+	{
+		CandidateSpans.Add({ FVector2D(0.0, Walks->GetEdges()[Edge].Length) });
+	}
 	GatheredAt = MoveTemp(ReadGatheredAt);
 	Target = ReadTarget;
 	Moves.Reset();

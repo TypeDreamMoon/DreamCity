@@ -73,3 +73,56 @@ FDreamCityDriveInputs DreamCity::Traffic::Drive(const FTransform& Vehicle, const
 	}
 	return Inputs;
 }
+
+double DreamCity::Traffic::BendSpeed(const TConstArrayView<FVector> Way, const double WheelBase, const TFunctionRef<double(double)> SteerAt,
+	const double Braking, const double Least, const double Most)
+{
+	if (Way.Num() < 3 || WheelBase <= 0.0 || Most <= Least)
+	{
+		return Most;
+	}
+	// How tight its wheels turn it, 1/cm, at speeds from Least to Most: the tighter the slower, a car's steering taken back as
+	// it goes faster.
+	constexpr int32 Speeds = 24;
+	double Tightest[Speeds + 1];
+	for (int32 Index = 0; Index <= Speeds; ++Index)
+	{
+		const double Angle = FMath::Clamp(SteerAt(FMath::Lerp(Least, Most, double(Index) / Speeds)), 0.0, 80.0);
+		Tightest[Index] = FMath::Tan(FMath::DegreesToRadians(Angle)) / WheelBase;
+	}
+	// A bend is taken as the circle through a point and those two either side of it -- not the next, so that where two tracks
+	// meet a little askew is no bend -- needing this much more than that; and taken from the first of them on, the bend begun
+	// there, so that one at its front already is one it is in.
+	constexpr double Spare = 1.15;
+	constexpr int32 Apart = 2;
+	double Fastest = Most;
+	TArray<double, TInlineAllocator<64>> Along;
+	Along.Add(0.0);
+	for (int32 Index = 1; Index < Way.Num(); ++Index)
+	{
+		Along.Add(Along.Last() + FVector::Dist2D(Way[Index - 1], Way[Index]));
+	}
+	for (int32 Index = Apart; Index + Apart < Way.Num(); ++Index)
+	{
+		const FVector2D A(Way[Index - Apart]);
+		const FVector2D B(Way[Index]);
+		const FVector2D C(Way[Index + Apart]);
+		const double Sides = FVector2D::Distance(A, B) * FVector2D::Distance(B, C) * FVector2D::Distance(A, C);
+		if (Sides <= UE_DOUBLE_KINDA_SMALL_NUMBER)
+		{
+			continue;
+		}
+		const double Bend = 2.0 * FMath::Abs(FVector2D::CrossProduct(B - A, C - A)) / Sides * Spare;
+		double There = Least;
+		for (int32 Speed = Speeds; Speed >= 0; --Speed)
+		{
+			if (Tightest[Speed] >= Bend)
+			{
+				There = FMath::Lerp(Least, Most, double(Speed) / Speeds);
+				break;
+			}
+		}
+		Fastest = FMath::Min(Fastest, FMath::Sqrt(There * There + 2.0 * FMath::Max(Braking, 0.0) * Along[Index - Apart]));
+	}
+	return FMath::Max(Fastest, Least);
+}

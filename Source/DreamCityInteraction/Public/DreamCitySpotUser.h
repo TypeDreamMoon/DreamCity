@@ -80,7 +80,7 @@ enum class EDreamCitySpotUserKind : uint8
 	Npc,
 
 	/** Someone of a crowd's cast (DreamCityCast.h): Name theirs. */
-	Cast,
+	CastMember,
 
 	/** A local player: Number their index among the players. */
 	Player,

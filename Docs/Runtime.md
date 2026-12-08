@@ -14,7 +14,7 @@ marked no door, a door the bake made in the middle of its front, at the line its
 on its longest side -- and, on open ground, an entry in the middle of each street side (`bMade`). Among them is what is no
 place to go to, whose tags one list holds, `DreamCity::Places::NotPlaces` (`DreamCityPlaces.h`): a rail along a kerb
 (`barrier`), a signal head (`signal`), a lamp (`light`), a street's or, on its lot, one over a shop's front, which the
-night lights (By night, below), an advertisement's face (`ad`, Grammar.md, Ads), and a screen's face (`screen`), kept with the `Size` its point gave it
+night lights (By night, below), a public speaker (`speaker`, Query.md, Marked points), an advertisement's face (`ad`, Grammar.md, Ads), and a screen's face (`screen`), kept with the `Size` its point gave it
 (`FDreamCityPoint::Size`), where a game may draw a live picture over the screen the kit draws -- the library's bus shelters
 mark each face of their advertisements (`Grammar.md`) -- and the bridge to DreamGUI, a plugin of its own in
 `Extras/DreamCityDreamGUI` (its `README.md`), stands a world widget at the nearest few turned to the view, fading back to
@@ -130,6 +130,32 @@ bicycles whose convex shapes fill too little of their boxes.
 Pinned by `DreamCity.Collision.*`: what a kit says, how a group's pieces collide where it says nothing, the shapes a mesh gives,
 boxes made one and those left out, bodies of no more than 255, a hit found again as its piece, a piece put off and on in a world
 being played, a baked cell's bodies and a grown one's.
+
+## The ground looked down at
+
+A game looking down -- for where a mark lands, a foot stands, a thing dropped comes to rest -- finds a city's ground by
+`DreamCity::Ground` (`DreamCityGround.h`):
+
+- `CollisionAt(World, Point)`: whether the ground of what the world draws of its cities collides under Point yet
+  (`EDreamCityGroundCollision`): a cell drawn there whose ground collides (`Ready`); one drawn whose ground is still being cooked
+  (`Cooking`); or none drawn there (`NotDrawn`). A baked cell's ground, a mesh cooked as the city was baked, collides as it
+  streams in; a grown cell's, or a preview's in a game, is cooked as it is drawn on another thread and collides a few frames
+  on -- or in the frame it is drawn where the project says so (`UDreamCityGroundSettings::bCollideAtOnce`, Project Settings,
+  Dream City Ground), at the cost of the cooking then.
+- `HeightsAt(City, Point, Out)` and `HeightAt(City, Point, Z, Below)`: the layers of a city's ground over a point from its asset
+  (`UDreamCityData::Surfaces`), drawn or not -- a raised road's over the street under it, highest first; what faces up, of the
+  kinds that are ground (`IsGround`: not a building's, a wall's or a pier's, a lamp, a wire, glass, rails or lettering) -- and the
+  highest no higher than Below: what a ray down finds there once its cell collides, to two centimetres, but for a piece standing
+  on it. Its triangles are found by a grid of 8 m made the first time a city is asked of, kept beside it, made again as the city
+  is baked again; any thread.
+- `Trace(World, Point, Options, Out)`: a ray down (`FDreamCityGroundTrace`): on a channel, hitting anything; or the city's
+  ground alone, traced down past what its cells' surfaces draw that is no ground -- a roof, a wire over the street -- from as high
+  as Options says, under a raised road finding the street.
+
+The ground a cell draws collides on every channel (`BlockAll`); what it draws as decals -- the road's paint -- on none, so a ray
+down passes through it. Pinned by `DreamCity.Ground.*`: the layers of a test town and a raised road over it, and the town drawn
+looked down at a metre apart everywhere, on Visibility and on Camera, never stopping at a decal, to two centimetres of its
+asset's height, in the frame it is drawn where the project says so.
 
 ## In PCG
 
@@ -442,6 +468,35 @@ in, and takes them back as it goes; a cell a city grown at run time drops is hid
 (`DreamCity.Life.Night.ByNightWhatIsPackedAwayShowsAndByDayAsItWas`). The points someone uses of such a piece go off and
 on with it (`Interaction.md`, A city's).
 
+## Rounds
+
+A game played over rounds in one city -- the same streets, worse each time -- draws what a city shows in some rounds alone
+as its round says: a piece laid with `Rounds` (`Grammar.md`, Terminals), and what a lot's variant lays in its own (`City.md`,
+Variants). Its instance group is its own (`FDreamCityInstanceGroup::Rounds`, data version 65) and goes to the world's
+`UDreamCityShownSubsystem` as a piece shown by day or night does (`DreamCity::ApplyShown`): shown while the round is one of
+its own and its time of day is, hidden and colliding with nothing while not; the first round till a game says another.
+
+A game says it with `UDreamCityRoundSubsystem::SetRound` (`DreamCityRounds.h`, DreamCityInteraction), which switches the
+pieces, sets the round's look and tells `OnRoundChanged`:
+
+- **What is shown.** Such a group is no part of the navigation the city bakes -- it may be gone -- and the subsystem marks
+  where each shown one that collides stands as an obstacle to the runtime navigation (`SetShutMarks`), again whenever what
+  is shown changes.
+- **The look.** Each round has a look, `FDreamCityRoundLook` -- `Peel`, `Cracks`, `Glitch` and `Damage`, 0 to 1 -- from a
+  `UDreamCityRoundSet` the game gives (`SetRoundSet`), else the defaults (`DreamCity::RoundLook::Default`: nothing in the
+  first round, more each round after). They are set on `MPC_DreamCity`'s `RoundPeel`, `RoundCracks`, `RoundGlitch` and
+  `RoundDamage`, which the library's masters that wear read (`DreamCityRoundWear.h`): a surface's skin peeled in patches
+  fixed over the world that spread as `Peel` grows, to what lies under it -- its own colour greyed by `BareDesaturate`
+  (0.6) and darkened by `BareDarken` (0.55), or `BareColour` as `BareOverride` says -- dark cracks, and greyed and dimmed
+  by `Damage`. They read one tiling noise (`T_DreamCityWearNoise`, a tile 20.48 m across, laid over the axis a surface
+  faces most along), and only while the round wears something, so the first round reads none of it. A material's
+  `RoundWear`, 1, says how much of it it takes -- 0 for what no round wears, the street surfaces laid as ground among them
+  -- and `RoundWearUp`, 0, how much of that what faces up takes. A pack's own master is given the same wear by
+  `DreamCity::RoundWear::AddToMaster`. `Glitch` is for screens and the far view.
+- **The far view** reads the same round (`GetRound`, `OnRoundChanged`); what it draws of each round is its own (`Far.md`).
+
+(`DreamCity.Rounds.ByRoundWhatIsShownInItShowsAndCollides`, `DreamCity.Rounds.AVariantsLotGrowsItInItsRoundsAndItsOwnInTheRest`)
+
 ## The interaction
 
 The world's interaction, `UDreamCityInteractionSubsystem`, is made with every world and asks nothing of a game to work: the
@@ -450,6 +505,30 @@ cells drawn tell it their pieces, the city's people use its points, what drives 
 a `UDreamCityInteractorComponent` to a player, which binds no input and plays nothing -- the game's input calls it, and its
 animation plays what it says; and, with rules of its own, gives the interaction `SetPolicy` for who may use what,
 `SetDoorRule` a layer of the doors' locks, `SetHomeRule` who lives behind a home's door (`Interaction.md`).
+
+## A board a game writes on
+
+A board is a screen a game puts lines of its own on, between the board's own: a city's grammars mark it
+`point(("screen", "board"), Size = (w, h))`, and a game names it by an anchor of its city's (`City.md`, Anchors) -- the board
+is the screen so marked nearest the anchor's place, within 80 m, the lower point first where two are as near
+(`DreamCity::Boards::FindScreen`). The board's lines come from the world's `UDreamCityBoardsSubsystem`:
+
+- `Configure(Board, Rows, BeatSeconds)`: how many lines it shows (6) and how long each takes to crawl in (1.5 s);
+- `SetAmbientEntries(Board, Lines)`: its own lines, shown in turn, again and again;
+- `InjectEntry(Board, Text, HoldBeats)`: a game's line, the next to come in after the one crawling in now -- at the same
+  pace, in the same place, a line among the board's own -- and once it is wholly in, the board stands still `HoldBeats`
+  beats (1) before it crawls on. Lines injected while others wait come in in their order. It answers whether the city has
+  that board.
+
+`OnEntryShown` says when a game's line has come wholly in. `GetBoardView` is the board as it stands: its lines, one more than
+its rows while one crawls in, and how far it has crawled; `FindBoard` where it is in the world and how big. What draws a
+board is anything that says `IDreamCityScreenContent` and has said so to the subsystem (`RegisterContent`): its `DrawBoard`
+is called each time the board moves. Dream City draws none itself; its DreamGUI extra (`Extras/DreamCityDreamGUI`) puts a
+page of the game's over the board, which draws the lines in its own type. The lines move the same in every run: a beat is a
+beat of the world's time, and nothing in them is random
+(`DreamCity.Boards.AGamesLineComesInBetweenTheBoardsOwnAtTheirPaceAndHoldsTheBoardABeat`).
+
+A screen marked a board that no game names is a screen like any other.
 
 ## The shops' rooms
 

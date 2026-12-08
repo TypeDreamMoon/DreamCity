@@ -178,6 +178,12 @@ namespace DreamCity::Leaves
 	DREAMCITYELEMENTS_API void SetFrontSource(const UWorld* World, FFrontSource Source);
 	DREAMCITYELEMENTS_API bool FrontFromSource(const UWorld& World, FDreamCityGustFront& Out);
 
+	/** Has the leaves in World drawn by another, by Source -- another plugin that draws its own, DreamDynamicWorld's by a bridge
+	 *  to it -- or no longer (bElsewhere false): while any source says so the city's own fall, stir and whirl none, put away as
+	 *  the ambience's keeping them off puts them away. Game thread. */
+	DREAMCITYELEMENTS_API void SetDrawnElsewhere(const UWorld* World, FName Source, bool bElsewhere);
+	DREAMCITYELEMENTS_API bool IsDrawnElsewhere(const UWorld* World);
+
 	/**
 	 * When and how much the leaves are stirred: as the console says (DreamCity.Leaves.Stir.*), these numbers unless it does.
 	 *
@@ -413,6 +419,9 @@ public:
 	int32 WhirlsLately() const;
 	int32 Whirling() const;
 
+	/** How many of its particle systems are active now, of every kind: none while the ambience keeps the leaves off. */
+	int32 SystemsActive() const;
+
 	/** The ground's maps read now, by cell, and how many are being read; the cell the window round the view starts at. */
 	const TMap<FIntPoint, FDreamCityGroundLeavesMap>& GroundMaps() const { return MapsRead; }
 	int32 GroundMapsReading() const { return Reading.Num(); }
@@ -442,6 +451,10 @@ protected:
 	virtual void OnUnregister() override;
 
 private:
+	/** Puts away every system at once and what stirred, the ambience keeping the leaves off; whether it has, until on again. */
+	void PutAway();
+	bool bPutAway = false;
+
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UNiagaraComponent>> Pool;
 

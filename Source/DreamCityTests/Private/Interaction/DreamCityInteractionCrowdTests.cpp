@@ -339,7 +339,7 @@ bool FDreamCityInteractCrowdHandoffTest::RunTest(const FString& Parameters)
 	{
 		FTransform Placed;
 		Figures->GetInstanceTransform(Instance, Placed, /*bWorldSpace*/ true);
-		bDrawnSat |= FVector::Dist2D(Placed.GetLocation(), Sat.AtSpot.Point.GetLocation()) < 1.0 && Figures->PerInstanceSMCustomData[Instance * 3 + 2] == 1.0f;
+		bDrawnSat |= FVector::Dist2D(Placed.GetLocation(), Sat.AtSpot.Point.GetLocation()) < 1.0 && Figures->PerInstanceSMCustomData[Instance * Figures->NumCustomDataFloats + 2] == 1.0f;
 	}
 	TestTrue(TEXT("drawn sat at the seat"), bDrawnSat);
 	TestTrue(TEXT("the seat theirs all along"), Interaction->HeldBy(Who) == Seat && Interaction->StateOf(Seat) == EDreamCitySpotState::Used);
@@ -400,13 +400,13 @@ bool FDreamCityInteractCrowdSitTest::RunTest(const FString& Parameters)
 		Figures->GetInstanceTransform(Instance, Placed, /*bWorldSpace*/ true);
 		Figure = FVector::Dist2D(Placed.GetLocation(), Sat.AtSpot.Point.GetLocation()) < 1.0 ? Instance : INDEX_NONE;
 	}
-	if (TestTrue(TEXT("drawn far off at the seat"), Figure != INDEX_NONE) && TestEqual(TEXT("three floats an instance"), Figures->NumCustomDataFloats, 3))
+	if (TestTrue(TEXT("drawn far off at the seat"), Figure != INDEX_NONE) && TestEqual(TEXT("six floats an instance"), Figures->NumCustomDataFloats, 6))
 	{
 		FTransform Placed;
 		Figures->GetInstanceTransform(Figure, Placed, /*bWorldSpace*/ true);
 		const TArray<float>& Floats = Figures->PerInstanceSMCustomData;
-		TestEqual(TEXT("still"), Floats[Figure * 3 + 1], 0.0f);
-		TestEqual(TEXT("sitting"), Floats[Figure * 3 + 2], 1.0f);
+		TestEqual(TEXT("still"), Floats[Figure * 6 + 1], 0.0f);
+		TestEqual(TEXT("sitting"), Floats[Figure * 6 + 2], 1.0f);
 		TestTrue(FString::Printf(TEXT("a little lower (%.2f)"), Placed.GetScale3D().Z), Placed.GetScale3D().Z < 1.75 * 0.9);
 		TestTrue(TEXT("its feet on the seat"), FMath::IsNearlyEqual(Placed.GetLocation().Z, Sat.AtSpot.Point.GetLocation().Z, 60.0));
 	}
