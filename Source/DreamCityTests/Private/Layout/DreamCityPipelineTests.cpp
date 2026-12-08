@@ -773,6 +773,44 @@ bool FDreamCityPipelineWholeDrawnRoadTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineDrawnSmallRoadTest, "DreamCity.Layout.Pipeline.ASmallRoadDrawnNewByHandIsHeldAsARoadDrawnByHand",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPipelineDrawnSmallRoadTest::RunTest(const FString& Parameters)
+{
+	// Two dead ends off a street across the square, both carrying a fill's identity: Cul as a fill laid it, Way drawn by
+	// hand as a small road. Every dead end a fill laid goes; the one drawn by hand stays.
+	TArray<FDreamCityRoad> Roads = SquareOfAvenues();
+	Roads.Add(LaidRoad(TEXT("Through"), { FVector2D(0, 100), FVector2D(200, 100) }));
+	Roads.Add(LaidRoad(TEXT("Cul"), { FVector2D(60, 100), FVector2D(60, 130) }));
+	FDreamCityRoad& Way = Roads.Add_GetRef(LaidRoad(TEXT("Way"), { FVector2D(140, 100), FVector2D(140, 130) }));
+	Way.bDrawnNew = true;
+	const FDreamCityNetwork Before = NetworkOfRoads(*this, Roads);
+	FDreamCityPipelineStep Step;
+	Step.Op = EDreamCityPipelineOp::RemoveLeaves;
+	Step.MinLength = 0;
+	Step.bRecursive = true;
+	FDreamCityNetwork After = Before;
+	DreamCity::RefineNetwork(After, OneStep(Step), StreetClasses());
+	TestEqual(TEXT("the dead end a fill laid goes, the one drawn by hand stays"), LaidGone(After, Roads), TArray<FString>{ TEXT("Cul") });
+
+	// Two small roads lying on each other, one a fill laid and one drawn by hand: the stretch they share is the hand's,
+	// whichever identity is the smaller.
+	for (const bool bStreetDrawn : { false, true })
+	{
+		TArray<FDreamCityRoad> Lying = SquareOfAvenues();
+		const int32 Street = Lying.Add(LaidRoad(TEXT("Street"), { FVector2D(100, 0), FVector2D(100, 200) }));
+		const int32 Beside = Lying.Add(LaidRoad(TEXT("Beside"), { FVector2D(100, 0), FVector2D(100, 200) }));
+		Lying[bStreetDrawn ? Street : Beside].bDrawnNew = true;
+		const FDreamCityNetworkResult Built = DreamCity::BuildRoadNetwork(Lying, FDreamCityNetworkSettings());
+		const FDreamCityId Drawn = LaidRoadId(bStreetDrawn ? TEXT("Street") : TEXT("Beside"));
+		const FDreamCityId Laid = LaidRoadId(bStreetDrawn ? TEXT("Beside") : TEXT("Street"));
+		TestTrue(FString::Printf(TEXT("drawn %s: the shared stretch is the hand's"), bStreetDrawn ? TEXT("Street") : TEXT("Beside")),
+			HasParentEdge(Built.Network, Drawn) && !HasParentEdge(Built.Network, Laid));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineRealignTest, "DreamCity.Layout.Pipeline.RealignBendsALaidRoadOffAnAcuteJunction",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

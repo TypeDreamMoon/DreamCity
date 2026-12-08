@@ -254,7 +254,7 @@ EDreamCityDoorAccess UDreamCityInteractionSubsystem::DefaultDoorAccess(const FDr
 			return Residents && Residents->LivesIn(Query.User.Number, Query.Lot) ? EDreamCityDoorAccess::Open : EDreamCityDoorAccess::Locked;
 		}
 		case EDreamCitySpotUserKind::Npc:
-		case EDreamCitySpotUserKind::Cast:
+		case EDreamCitySpotUserKind::CastMember:
 			// A game's characters and a story's people go where the game has them.
 			return EDreamCityDoorAccess::Open;
 		default:

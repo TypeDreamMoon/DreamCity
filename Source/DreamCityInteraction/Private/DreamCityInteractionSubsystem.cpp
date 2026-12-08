@@ -596,7 +596,7 @@ bool UDreamCityInteractionSubsystem::CanTake(const FDreamCitySpotRef& Ref, const
 
 EDreamCitySpotClock UDreamCityInteractionSubsystem::ClockOf(const FDreamCitySpotUser& User)
 {
-	return User.Kind == EDreamCitySpotUserKind::Person || User.Kind == EDreamCitySpotUserKind::Cast ? EDreamCitySpotClock::City : EDreamCitySpotClock::World;
+	return User.Kind == EDreamCitySpotUserKind::Person || User.Kind == EDreamCitySpotUserKind::CastMember ? EDreamCitySpotClock::City : EDreamCitySpotClock::World;
 }
 
 double UDreamCityInteractionSubsystem::NowFor(const FDreamCitySpotUser& User) const

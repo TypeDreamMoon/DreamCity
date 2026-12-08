@@ -104,6 +104,11 @@ struct FDreamCityFillFrame
 	FVector2D Anchor = FVector2D::ZeroVector;
 	FVector2D Axis = FVector2D(1, 0);
 
+	/** Where what the fill asks of the block is asked, and how large it is, cm^2: the block's own centroid and area for a block
+	 *  of one part with no hole, else its part's outline's centroid and the part's area (DreamCity::FillFrameOf). */
+	FVector2D Centroid = FVector2D::ZeroVector;
+	double Area = 0;
+
 	/** The fill's own seed; every random stream derives from it and an identity. */
 	uint64 Seed = 0;
 
@@ -137,6 +142,11 @@ struct FDreamCityFillRoad
 	/** Drawn by hand, a spline the city reads as a small road (DreamCityKeptStreets.h): the level's, so never kept. */
 	bool bDrawn = false;
 
+	/** Drawn new by hand, not a road a fill laid drawn as a spline (FDreamCityKeptStreet::bMeetsNear): its ends stay where
+	 *  the hand put them, and laid it is taken as a road drawn by hand (FDreamCityRoad::bDrawnNew). One a fill laid, drawn,
+	 *  is laid again as that fill laid it. */
+	bool bDrawnNew = false;
+
 	/** Bent by a hand (DreamCityRoadEdits.h): the pipeline holds it as it holds a road drawn by hand. */
 	bool bHeld = false;
 };
@@ -165,7 +175,8 @@ struct FDreamCityGridSettings
 	double Merge = 0;
 
 	/** A street whose middle lies closer than this fraction of its spacing to the block's edge is left out: it
-	 *  would only cut a sliver off the block, or run along one of the block's own roads. */
+	 *  would only cut a sliver off the block, or run along one of the block's own roads. One whose middle only passes near
+	 *  a hole's road is laid, but for its stretches running along the hole. */
 	double MinGap = 0.35;
 
 	/** The chance that a stretch of a cell's middle, between two crossings, is a back alley: a strip of paving between
@@ -401,15 +412,16 @@ struct FDreamCityBlock;
 namespace DreamCity
 {
 	/**
-	 * The frame a fill counts from in a block: the block's outer outline and its other rings, its anchor -- the node on
-	 * its boundary with the smallest identity -- and its axis, the direction a boundary road leaves the anchor in, the
-	 * road with the smallest parent edge identity among those that do -- toward its next junction where a hand bent it or
-	 * moved a junction of it (FDreamCityParentEdge::bHeld); and its roads, as wide as each reaches. The seed is
-	 * H(seed, district seed, block). It keeps clear of nothing: what the block holds is the caller's to add
+	 * The frame a fill counts from in a part of a block (FDreamCityBlock::Shape, the first unless Part says): the part's
+	 * outline and its holes, its anchor -- the node on its outline with the smallest identity, a hole's left out -- and its
+	 * axis, the direction an outline road leaves the anchor in, the road with the smallest parent edge identity among those
+	 * that do -- toward its next junction where a hand bent it or moved a junction of it (FDreamCityParentEdge::bHeld); and
+	 * every road round the block, as wide as each reaches. The seed is H(seed, district seed, block); a part past the first
+	 * is its own face, H(block, "part", its anchor). It keeps clear of nothing: what the block holds is the caller's to add
 	 * (FDreamCityFillFrame::Obstacles).
 	 */
 	DREAMCITYELEMENTS_API FDreamCityFillFrame FillFrameOf(const FDreamCityNetwork& Network, const FDreamCityBlock& Block, const FDreamCityId& District,
-		uint64 DistrictSeed, bool bRecordRecipes = false);
+		uint64 DistrictSeed, bool bRecordRecipes = false, int32 Part = 0);
 
 	/**
 	 * Joins the ends of a fill's roads that stop short. An end that touches neither the block's outline nor another road of
@@ -419,7 +431,8 @@ namespace DreamCity
 	 * two roads need side by side then meet halfway, on the nearest of them, the nearest two first; ends that meet already
 	 * are one junction and stay. Roads keep their identities, and the same fill gives the same result. A street along an
 	 * obstacle is MeetObstacles', laid after the fill's roads are joined: one kept with them is neither joined nor joined to,
-	 * so a block that takes its roads again joins them as its fill did.
+	 * so a block that takes its roads again joins them as its fill did. A road drawn new by hand ends where the hand put it, met to
+	 * the block's edge as kept roads are (FDreamCityFillRoad::bDrawnNew): it is joined to, but its ends never move.
 	 */
 	DREAMCITYELEMENTS_API void JoinFillEnds(const FDreamCityFillFrame& Frame, FDreamCityFillResult& Result, double Reach = 800.0);
 

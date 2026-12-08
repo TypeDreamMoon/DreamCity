@@ -535,8 +535,8 @@ namespace DreamCityNetworkPrivate
 				}
 				const FSegmentGrid::FSegment& Mine = Grid.Segments[Candidate.Segment];
 				const FSegmentGrid::FSegment& Theirs = Grid.Segments[Chosen->Segment];
-				const bool bMineDrawn = Parents[Mine.Parent].Source.IsValid();
-				const bool bTheirsDrawn = Parents[Theirs.Parent].Source.IsValid();
+				const bool bMineDrawn = Parents[Mine.Parent].Source.IsValid() || Parents[Mine.Parent].bDrawnNew;
+				const bool bTheirsDrawn = Parents[Theirs.Parent].Source.IsValid() || Parents[Theirs.Parent].bDrawnNew;
 				const bool bBetter = Mine.Parent != Theirs.Parent
 					? (bMineDrawn != bTheirsDrawn ? bMineDrawn : LessParentIndex(Mine.Parent, Theirs.Parent))
 					: Candidate.Score < Chosen->Score || (Candidate.Score == Chosen->Score && Mine.Segment < Theirs.Segment);
@@ -1223,6 +1223,7 @@ namespace DreamCity
 			Parent.Title = bEdge ? FString() : Road.Title;
 			Parent.bRoundabout = !bEdge && Road.bRoundabout;
 			Parent.bHeld = !bEdge && Road.bHeld;
+			Parent.bDrawnNew = !bEdge && Road.bDrawnNew;
 			Parent.Points = Road.Points;
 			if (!bLaid)
 			{

@@ -31,10 +31,11 @@ namespace DreamCityStreetsPrivate
 		return Network.ParentEdges.IsValidIndex(Edge.ParentIndex) && Network.ParentEdges[Edge.ParentIndex].Kind == EDreamCityRoadKind::Road;
 	}
 
-	/** Laid by a fill: a road with no source of its own. */
+	/** Laid by a fill: a road with no source of its own, not drawn by hand as a small one. */
 	bool IsLaid(const FDreamCityNetwork& Network, const int32 SubEdge)
 	{
-		return IsRoad(Network, SubEdge) && !Network.ParentEdges[Network.SubEdges[SubEdge].ParentIndex].Source.IsValid();
+		const FDreamCityParentEdge* Parent = IsRoad(Network, SubEdge) ? &Network.ParentEdges[Network.SubEdges[SubEdge].ParentIndex] : nullptr;
+		return Parent && !Parent->Source.IsValid() && !Parent->bDrawnNew;
 	}
 
 	/** Away from the node along the sub-edge's first stretch: the direction a road surface starts out in. */

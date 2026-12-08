@@ -35,7 +35,7 @@ namespace DreamCityInteractionCarryPrivate
 		{
 		case EDreamCitySpotUserKind::Player:
 			return FString::Printf(TEXT("player %d"), User.Number);
-		case EDreamCitySpotUserKind::Cast:
+		case EDreamCitySpotUserKind::CastMember:
 			return User.Name.ToString();
 		case EDreamCitySpotUserKind::Npc:
 			return User.Name.IsNone() ? FString(TEXT("a game's character")) : User.Name.ToString();
