@@ -170,7 +170,8 @@ struct FDreamCityGridSettings
 	double Merge = 0;
 
 	/** A street whose middle lies closer than this fraction of its spacing to the block's edge is left out: it
-	 *  would only cut a sliver off the block, or run along one of the block's own roads. */
+	 *  would only cut a sliver off the block, or run along one of the block's own roads. One whose middle only passes near
+	 *  a hole's road is laid, but for its stretches running along the hole. */
 	double MinGap = 0.35;
 
 	/** The chance that a stretch of a cell's middle, between two crossings, is a back alley: a strip of paving between

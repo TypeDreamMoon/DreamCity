@@ -789,8 +789,18 @@ namespace DreamCityFillsPrivate
 	{
 		int32 Axis = 0;
 		int64 Line = 0;
-		int32 Piece = 0;
 		FDreamCityId LineId;
+
+		/** Whether it starts at one of the block's holes. One that does is named by the streets crossing it (FillGrid), not
+		 *  by where it lies along its line, which a hole grown or shrunk changes: the cell between the streets across it that
+		 *  its middle lies in, and how many of its line's pieces from a hole have their middle there before it, name one no
+		 *  street crosses. */
+		bool bFromHole = false;
+		int64 MiddleCell = 0;
+		int32 MiddleOrdinal = 0;
+
+		/** Any other: how many of its line's pieces not from a hole lie before it, as many as lie before it with no hole. */
+		int32 Ordinal = 0;
 		FVector2D Start = FVector2D::ZeroVector;
 		FVector2D End = FVector2D::ZeroVector;
 		TArray<double> Breaks; // where streets of the other axis cross it, as fractions from Start
@@ -855,10 +865,61 @@ FDreamCityFillResult FillGrid(const FDreamCityFillFrame& Frame, const FDreamCity
 		FDreamCityRandom Random(DreamCity::SeedFor(Frame.Seed, LineIdOf(AxisIndex, Line)));
 		return Line * Spacing + Settings.Jitter * 0.5 * Spacing * (2.0 * Random.Fraction() - 1.0);
 	};
+	// The cell of a street of an axis that a point At along it, from the anchor, lies in: the last street across it at or
+	// before At. The streets across are where they are whatever the block's holes, so a stretch is named by them.
+	const auto CellOf = [&OffsetOf, &Settings](const int32 AxisIndex, const double At)
+	{
+		const int32 Across = 1 - AxisIndex;
+		const double Spacing = Across == 0 ? Settings.Cell.Y : Settings.Cell.X;
+		int64 Cell = FMath::FloorToInt64(At / Spacing);
+		while (OffsetOf(Across, Cell) > At)
+		{
+			--Cell;
+		}
+		while (OffsetOf(Across, Cell + 1) <= At)
+		{
+			++Cell;
+		}
+		return Cell;
+	};
+
+	// Whether the middle of a piece from Start to End lies within Gap of the block's roads but its holes': one that runs along
+	// a road, or cuts a sliver off the block. Near a hole's road it is laid -- a round hole grazing a street that runs on far
+	// past it would take the whole street, and every lot along it, as it grew -- and the stretches beside the hole are left
+	// out below.
+	const auto MiddleNearRoads = [&Region, &Frame](const FVector2D& Start, const FVector2D& End, const double Gap)
+	{
+		const FVector2D Middle = (Start + End) * 0.5;
+		if (Frame.Holes.IsEmpty())
+		{
+			return Region.ToRoads(Middle) < Gap;
+		}
+		for (int32 Ring = 0; Ring < Region.Rings.Num(); ++Ring)
+		{
+			for (int32 Index = 0; Index < Region.Rings[Ring].Num(); ++Index)
+			{
+				const FVector2D& A = Region.Rings[Ring][Index];
+				const FVector2D& B = Region.Rings[Ring][(Index + 1) % Region.Rings[Ring].Num()];
+				if (Region.Along[Ring][Index] != INDEX_NONE || FVector2D::Distance(Middle, NearestOnSegment(A, B, Middle)) >= Gap
+					|| Frame.Holes.ContainsByPredicate([&A, &B](const TArray<FVector2D>& Hole) { return DistanceToOutline(Hole, (A + B) * 0.5) < 1.0; }))
+				{
+					continue;
+				}
+				return true;
+			}
+		}
+		return false;
+	};
 
 	// Every street's pieces where it may run: inside the block, outside its holes and obstacles. Axis 0 streets run along
-	// U, k spacings across along V; axis 1 streets run along V, k spacings along U. A piece keeps its index whether or not
-	// it is left out, so a sliver appearing elsewhere never renumbers the rest.
+	// U, k spacings across along V; axis 1 streets run along V, k spacings along U. A piece keeps its name whether or not
+	// another is left out, so a sliver appearing elsewhere never renames the rest; and one from a hole is named by the streets
+	// crossing it (StretchKeyOf), any other counting none from a hole, so a hole grown or shrunk renames none but what it
+	// reaches.
+	const auto FromHole = [&Frame](const FVector2D& Point)
+	{
+		return Frame.Holes.ContainsByPredicate([&Point](const TArray<FVector2D>& Hole) { return Hole.Num() >= 3 && DistanceToOutline(Hole, Point) < 1.0; });
+	};
 	TArray<FPiece> Pieces;
 	for (int32 AxisIndex = 0; AxisIndex < 2; ++AxisIndex)
 	{
@@ -873,18 +934,27 @@ FDreamCityFillResult FillGrid(const FDreamCityFillFrame& Frame, const FDreamCity
 			const double Offset = OffsetOf(AxisIndex, Line);
 			const FVector2D Origin = Frame.Anchor + Across * Offset;
 			const TArray<TPair<double, double>> Spans = InsideSpans(Region.Rings, Origin, Along);
+			TMap<int64, int32> MiddlesIn;
+			int32 Ordinal = 0;
 			for (int32 Span = 0; Span < Spans.Num(); ++Span)
 			{
 				const FVector2D Start = Origin + Along * Spans[Span].Key;
 				const FVector2D End = Origin + Along * Spans[Span].Value;
-				if (FVector2D::Distance(Start, End) < UE_KINDA_SMALL_NUMBER || Region.ToRoads((Start + End) * 0.5) < Settings.MinGap * Spacing)
+				const bool bFromHole = FromHole(Start);
+				const int64 MiddleCell = bFromHole ? CellOf(AxisIndex, FVector2D::DotProduct((Start + End) * 0.5 - Frame.Anchor, Along)) : 0;
+				const int32 MiddleOrdinal = bFromHole ? MiddlesIn.FindOrAdd(MiddleCell)++ : 0;
+				const int32 PieceOrdinal = bFromHole ? 0 : Ordinal++;
+				if (FVector2D::Distance(Start, End) < UE_KINDA_SMALL_NUMBER || MiddleNearRoads(Start, End, Settings.MinGap * Spacing))
 				{
 					continue;
 				}
 				FPiece& Piece = Pieces.AddDefaulted_GetRef();
 				Piece.Axis = AxisIndex;
 				Piece.Line = Line;
-				Piece.Piece = Span;
+				Piece.bFromHole = bFromHole;
+				Piece.MiddleCell = MiddleCell;
+				Piece.MiddleOrdinal = MiddleOrdinal;
+				Piece.Ordinal = PieceOrdinal;
 				Piece.LineId = LineId;
 				Piece.Start = Start;
 				Piece.End = End;
@@ -958,6 +1028,22 @@ FDreamCityFillResult FillGrid(const FDreamCityFillFrame& Frame, const FDreamCity
 		Stops.Add(1.0);
 		return Stops;
 	};
+	// A stretch's name on its line: its piece's ordinal and its own, counted from where the piece starts; or, the piece from a
+	// hole, from the streets across it -- the one it starts at (that street's index, 0), at the piece's start the one it ends
+	// at (the index, 1), and where none crosses the piece the cell its middle lies in (the cell, 2 + MiddleOrdinal). None of
+	// those counts the stretches from the hole, so a hole grown or shrunk renames only what it reaches.
+	const auto StretchKeyOf = [&Pieces](const FPiece& Piece, const int32 Stretch)
+	{
+		if (!Piece.bFromHole)
+		{
+			return TPair<int64, int32>(Piece.Ordinal, Stretch);
+		}
+		if (Piece.Across.IsEmpty())
+		{
+			return TPair<int64, int32>(Piece.MiddleCell, 2 + Piece.MiddleOrdinal);
+		}
+		return Stretch == 0 ? TPair<int64, int32>(Pieces[Piece.Across[0].Key].Line, 1) : TPair<int64, int32>(Pieces[Piece.Across[Stretch - 1].Key].Line, 0);
+	};
 	for (FPiece& Piece : Pieces)
 	{
 		const TArray<double> Stops = StopsOf(Piece);
@@ -965,7 +1051,8 @@ FDreamCityFillResult FillGrid(const FDreamCityFillFrame& Frame, const FDreamCity
 		const FVector2D Way = (Piece.End - Piece.Start).GetSafeNormal();
 		for (int32 Stretch = 0; Stretch + 1 < Stops.Num(); ++Stretch)
 		{
-			FDreamCityRandom Random(DreamCity::SeedFor(DreamCity::SeedFor(Frame.Seed, Piece.LineId), FString::Printf(TEXT("%d/%d"), Piece.Piece, Stretch)));
+			const TPair<int64, int32> Key = StretchKeyOf(Piece, Stretch);
+			FDreamCityRandom Random(DreamCity::SeedFor(DreamCity::SeedFor(Frame.Seed, Piece.LineId), FString::Printf(TEXT("%s%lld/%d"), Piece.bFromHole ? TEXT("hole/") : TEXT(""), Key.Key, Key.Value)));
 			const auto Near = [&Region, &Piece, Spacing](const double At)
 			{
 				const FVector2D Point = FMath::Lerp(Piece.Start, Piece.End, At);
@@ -1042,7 +1129,15 @@ FDreamCityFillResult FillGrid(const FDreamCityFillFrame& Frame, const FDreamCity
 			}
 			FDreamCityFillRoad& Road = Result.Roads.AddDefaulted_GetRef();
 			FDreamCityIdBuilder Builder(EDreamCityIdKind::Edge, Frame.District, Frame.bRecordRecipes);
-			Builder.Text(TEXT("grid")).Id(Frame.Face).Int(Piece.Axis).Int(Piece.Line).Int(Piece.Piece).Int(First);
+			// Named by its first stretch; one starting at a hole by its last, away from it, as the hole may grow and take its
+			// first stretch, and with it the name of every lot along it.
+			const TPair<int64, int32> Key = StretchKeyOf(Piece, First == 0 && Piece.bFromHole ? Stretch - 1 : First);
+			Builder.Text(TEXT("grid")).Id(Frame.Face).Int(Piece.Axis).Int(Piece.Line);
+			if (Piece.bFromHole)
+			{
+				Builder.Text(TEXT("from a hole"));
+			}
+			Builder.Int(Key.Key).Int(Key.Value);
 			Road.ParentEdge = Builder.Build();
 			Road.Recipe = Builder.Recipe();
 			Road.Class = Settings.Class;
@@ -1071,27 +1166,38 @@ FDreamCityFillResult FillGrid(const FDreamCityFillFrame& Frame, const FDreamCity
 			const FVector2D Origin = Frame.Anchor + Across * Offset;
 			const uint64 Stream = DreamCity::SeedFor(Frame.Seed, LineIdOf(AlleyAxis, Line));
 			const TArray<TPair<double, double>> Spans = InsideSpans(Region.Rings, Origin, Along);
+			TMap<int64, int32> MiddlesIn;
+			int32 Ordinal = 0;
 			for (int32 Span = 0; Span < Spans.Num(); ++Span)
 			{
 				const FVector2D Start = Origin + Along * Spans[Span].Key;
 				const FVector2D End = Origin + Along * Spans[Span].Value;
-				TArray<double> Stops = { 0.0, 1.0 };
+				// Each stop, and the street across there: each stretch named as a street's is (StretchKeyOf).
+				const bool bFromHole = FromHole(Start);
+				const int64 MiddleCell = bFromHole ? CellOf(AlleyAxis, FVector2D::DotProduct((Start + End) * 0.5 - Frame.Anchor, Along)) : 0;
+				const int32 MiddleOrdinal = bFromHole ? MiddlesIn.FindOrAdd(MiddleCell)++ : 0;
+				const int32 SpanOrdinal = bFromHole ? 0 : Ordinal++;
+				TArray<TPair<double, int64>> Stops = { TPair<double, int64>(0.0, 0) };
 				for (const FPiece& Piece : Pieces)
 				{
 					double T = 0;
 					double S = 0;
 					if (Piece.Axis != AlleyAxis && SegmentCross(Start, End, Piece.Start, Piece.End, T, S))
 					{
-						Stops.Add(T);
+						Stops.Emplace(T, Piece.Line);
 					}
 				}
-				Stops.Sort();
+				Stops.Sort([](const TPair<double, int64>& X, const TPair<double, int64>& Y) { return X.Key < Y.Key; });
+				Stops.Emplace(1.0, 0);
 				for (int32 Stretch = 0; Stretch + 1 < Stops.Num(); ++Stretch)
 				{
-					FDreamCityRandom Random(DreamCity::SeedFor(Stream, FString::Printf(TEXT("alley/%d/%d"), Span, Stretch)));
+					const TPair<int64, int32> Key = !bFromHole ? TPair<int64, int32>(SpanOrdinal, Stretch)
+						: Stops.Num() == 2 ? TPair<int64, int32>(MiddleCell, 2 + MiddleOrdinal)
+						: Stretch == 0 ? TPair<int64, int32>(Stops[1].Value, 1) : TPair<int64, int32>(Stops[Stretch].Value, 0);
+					FDreamCityRandom Random(DreamCity::SeedFor(Stream, FString::Printf(TEXT("alley/%s%lld/%d"), bFromHole ? TEXT("hole/") : TEXT(""), Key.Key, Key.Value)));
 					const bool bAlley = Random.Fraction() < Settings.Alley;
-					const FVector2D A = FMath::Lerp(Start, End, Stops[Stretch]);
-					const FVector2D B = FMath::Lerp(Start, End, Stops[Stretch + 1]);
+					const FVector2D A = FMath::Lerp(Start, End, Stops[Stretch].Key);
+					const FVector2D B = FMath::Lerp(Start, End, Stops[Stretch + 1].Key);
 					if (!bAlley || FVector2D::Distance(A, B) < 2.0 * Settings.AlleyWidth
 						|| Region.ToRoads((A + B) * 0.5) < 0.5 * Settings.MinGap * Spacing)
 					{
