@@ -62,7 +62,11 @@ districts:
   district. It draws its grammar from the landmark's weighted set and evaluates the landmark's height as a district's
   lot does; `lot.landmark` is 1. An edge is a front when a ground road's centreline lies outward of its middle within
   the setback, the road's half width and sidewalk, and two metres more; the polygon starts at the front facing the
-  road with the smallest identity.
+  road with the smallest identity, the longest of those. Of fronts as long as each other facing that one road -- a square
+  in a ring road round it -- it starts at the one facing where the road of the highest class `Priority` meets that road,
+  of those the one with the smallest identity, so the front does not turn with the order the footprint is drawn in.
+  `Facing = <road>` says which way the front faces: the edge facing most nearly the nearest point of that road, whether
+  or not it fronts it; `Facing = N` (`E`, `S`, `W`) a compass way, N up the world's Y. A road of the name comes first.
 - A landmark that says `Yard = Gardens;` has the ground of its footprint its building does not stand on laid out and
   dressed as a district's lot's is, with that yard grammar ([Yards](#yards)): a yard before its building, behind it, beside
   it, the courts it closes round and its ways out, all on its footprint. One that says none leaves that ground as it is.
@@ -547,7 +551,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near, Title }`; bus and tram lines, `bus Name { Title, Vehicles, Stop, StopBox, stop Name = (x, y) or stop Name { At, Title } ... }` and `tram Name { ... }` ([Transit.md](Transit.md#buses-and-trams)) |
 | `district Name` | `Where`, `Fill`, `Infill`, `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges` ([below](#skybridges)), `Spans` ([below](#ways-through-buildings)), `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `SignWords` (its own words for its signs, in place of the city's), `Shops` (what its shops sell, a word or a weighted set as `Grammar`: [below](#shops-and-brands)), `Title` (what direction signs call it: [Grammar.md](Grammar.md#direction-signs)), `Reserve`, `Party = Shared \| None`, a value for each of the city's fields, and `patch`es |
 | `patch Name` | the same but patches, and `Weight`; it starts from its district's `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges`, `Spans`, `Grammar`, `Use` and `Reserve`, each of which it may say again, and from its `Party` |
-| `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Yard` (a yard grammar, or `none`: [Yards](#yards)), `Height` (as a district's), `Setback`, `Arch` (how high it stands over the streets under it: [Landmarks](#landmarks)), `Use` (a word), `Title` (what direction signs call it: [Grammar.md](Grammar.md#direction-signs)) |
+| `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Yard` (a yard grammar, or `none`: [Yards](#yards)), `Height` (as a district's), `Setback`, `Arch` (how high it stands over the streets under it: [Landmarks](#landmarks)), `Use` (a word), `Title` (what direction signs call it: [Grammar.md](Grammar.md#direction-signs)), `Facing` (a road or `N`, `E`, `S`, `W`: [Landmarks](#landmarks)) |
 | `deck Name` | `Area = shape` (closed; the ground is its lowest point where the city stands on none of its own), `Height` (its floor over the ground; 6 m), `Spacing` (its columns'; 12 m) ([below](#raised-and-sunken-roads)) |
 | `megastructure Name` | `Footprint = shape`, `Podium` (its roof's height; 18 m), `Arch` (8 m), `Grammar`, `Towers = towers(Count, Size, Height, Grammar)` or `none`, `Stairs` (a class on foot), `Entrances` (60 m), `Use` ([below](#megastructures)) |
 | `skybridge Name` | `From = (x, y)` and `To = (x, y)`, a point in each of the two buildings' lots it joins; `Floor` (2), `FloorHeight` (3.5 m), `Width` (4 m), `Profile` (a street profile its floor is dressed with) ([below](#skybridges)) |

@@ -1700,9 +1700,12 @@ namespace DreamCityCityPrivate
 	/**
 	 * A landmark's lot: its footprint, starting at its front anchor. An edge is a front when a ground road's
 	 * centreline lies outward of its middle within the setback, the road's half width and sidewalk, and two metres
-	 * more; the anchor is the front facing the road with the smallest identity, the longest of those if several do.
+	 * more; the anchor is the front facing the road with the smallest identity, the longest of those if several do. Of fronts
+	 * as long as each other facing that one road -- a square in a ring round it -- the anchor is the one facing where the road
+	 * of the highest rank (Ranks, by class) meets it, the one with the smallest identity of those; and where the landmark says
+	 * which way it faces (FacingLines, FacingDirection), the anchor is the edge facing most nearly that way, whatever it faces.
 	 */
-	FDreamCityLot LandmarkLot(const FDreamCityLayout& Layout, const FDreamCityLandmark& Landmark, const FDreamCityId& Id)
+	FDreamCityLot LandmarkLot(const FDreamCityLayout& Layout, const FDreamCityLandmark& Landmark, const FDreamCityId& Id, const TMap<FName, int32>& Ranks)
 	{
 		constexpr double FrontReach = 200.0;
 		const double BackCos = FMath::Cos(FMath::DegreesToRadians(45.0));
@@ -1765,6 +1768,99 @@ namespace DreamCityCityPrivate
 				|| (Faces[Edge] == Faces[Anchor] && Length > FVector2D::Distance(Ring[Anchor], Ring[(Anchor + 1) % Count])))
 			{
 				Anchor = Edge;
+			}
+		}
+		const FVector2D Middle = DreamCityGeometry::Centroid(Ring);
+		const auto OutwardOf = [&Ring, Count](const int32 Edge)
+		{
+			const FVector2D Along = (Ring[(Edge + 1) % Count] - Ring[Edge]).GetSafeNormal();
+			return FVector2D(Along.Y, -Along.X);
+		};
+		// The edge whose outward way is nearest Way: of edges as near, the first in the ring.
+		const auto MostNearly = [&](const FVector2D& Way, const TArray<int32>& Edges)
+		{
+			int32 Best = INDEX_NONE;
+			double BestDot = -TNumericLimits<double>::Max();
+			for (const int32 Edge : Edges)
+			{
+				const double Dot = FVector2D::DotProduct(OutwardOf(Edge), Way);
+				if (Dot > BestDot + UE_KINDA_SMALL_NUMBER)
+				{
+					Best = Edge;
+					BestDot = Dot;
+				}
+			}
+			return Best;
+		};
+		FVector2D Way = Landmark.FacingDirection;
+		if (!Landmark.FacingLines.IsEmpty())
+		{
+			double Nearest = TNumericLimits<double>::Max();
+			for (const TArray<FVector2D>& Line : Landmark.FacingLines)
+			{
+				for (int32 Point = 0; Point + 1 < Line.Num(); ++Point)
+				{
+					const FVector2D Closest = FMath::ClosestPointOnSegment2D(Middle, Line[Point], Line[Point + 1]);
+					if (FVector2D::DistSquared(Closest, Middle) < Nearest)
+					{
+						Nearest = FVector2D::DistSquared(Closest, Middle);
+						Way = Closest - Middle;
+					}
+				}
+			}
+		}
+		if (!Way.IsNearlyZero())
+		{
+			TArray<int32> Every;
+			for (int32 Edge = 0; Edge < Count; ++Edge)
+			{
+				Every.Add(Edge);
+			}
+			Anchor = MostNearly(Way.GetSafeNormal(), Every);
+		}
+		else if (Anchor != INDEX_NONE)
+		{
+			// Fronts as long as the anchor facing the road it faces: an even tie, settled by where the road of the highest rank
+			// meeting that road comes in.
+			const double Longest = FVector2D::Distance(Ring[Anchor], Ring[(Anchor + 1) % Count]);
+			TArray<int32> Tied;
+			for (int32 Edge = 0; Edge < Count; ++Edge)
+			{
+				if (Faces[Edge] == Faces[Anchor] && FVector2D::Distance(Ring[Edge], Ring[(Edge + 1) % Count]) >= Longest - 1.0)
+				{
+					Tied.Add(Edge);
+				}
+			}
+			const FDreamCityNode* Meeting = nullptr;
+			int32 MeetingRank = 0;
+			FDreamCityId MeetingRoad;
+			for (const FDreamCityNode& Node : Tied.Num() >= 2 ? TConstArrayView<FDreamCityNode>(Network.Nodes) : TConstArrayView<FDreamCityNode>())
+			{
+				if (Node.Layer != 0 || !Node.Parents.Contains(Faces[Anchor]))
+				{
+					continue;
+				}
+				for (const FDreamCityId& Parent : Node.Parents)
+				{
+					const int32 Index = Network.FindParentEdge(Parent);
+					if (Parent == Faces[Anchor] || Index == INDEX_NONE || Network.ParentEdges[Index].Kind != EDreamCityRoadKind::Road)
+					{
+						continue;
+					}
+					const int32* Found = Ranks.Find(Network.ParentEdges[Index].Class);
+					const int32 Rank = Found ? *Found : 0;
+					const bool bNearer = Meeting && FVector2D::DistSquared(FVector2D(Node.Position), Middle) < FVector2D::DistSquared(FVector2D(Meeting->Position), Middle);
+					if (!Meeting || Rank > MeetingRank || (Rank == MeetingRank && (Parent < MeetingRoad || (Parent == MeetingRoad && bNearer))))
+					{
+						Meeting = &Node;
+						MeetingRank = Rank;
+						MeetingRoad = Parent;
+					}
+				}
+			}
+			if (Meeting)
+			{
+				Anchor = MostNearly((FVector2D(Meeting->Position) - Middle).GetSafeNormal(), Tied);
 			}
 		}
 		if (Anchor == INDEX_NONE)
@@ -3794,6 +3890,11 @@ namespace DreamCity
 		TArray<double> LandmarkArches;
 		TArray<bool> LandmarkUnderDeck;
 		TArray<bool> LandmarkUnderLine;
+		TMap<FName, int32> ClassRanks;
+		for (const FDreamCityRoadClass& Class : Definition.Classes)
+		{
+			ClassRanks.Add(Class.Name, Class.Street.Rank);
+		}
 		for (int32 Index = 0; Index < AllLandmarks.Num(); ++Index)
 		{
 			const FDreamCityLandmark& Landmark = AllLandmarks[Index];
@@ -3803,7 +3904,7 @@ namespace DreamCity
 			}
 			FString Recipe;
 			const FDreamCityId Id = LandmarkId(City, Landmark.Name, Definition.bRecordRecipes, &Recipe);
-			FDreamCityLot& Lot = Landmarks.Add_GetRef(LandmarkLot(Layout, Landmark, Id));
+			FDreamCityLot& Lot = Landmarks.Add_GetRef(LandmarkLot(Layout, Landmark, Id, ClassRanks));
 			Lot.Use = Landmark.Use;
 			Lot.Story = Landmark.Story;
 			Lot.Yard = Landmark.Yard;
