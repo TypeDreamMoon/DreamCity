@@ -142,6 +142,11 @@ struct FDreamCityFillRoad
 	/** Drawn by hand, a spline the city reads as a small road (DreamCityKeptStreets.h): the level's, so never kept. */
 	bool bDrawn = false;
 
+	/** Drawn new by hand, not a road a fill laid drawn as a spline (FDreamCityKeptStreet::bMeetsNear): its ends stay where
+	 *  the hand put them, and laid it is taken as a road drawn by hand (FDreamCityRoad::bDrawnNew). One a fill laid, drawn,
+	 *  is laid again as that fill laid it. */
+	bool bDrawnNew = false;
+
 	/** Bent by a hand (DreamCityRoadEdits.h): the pipeline holds it as it holds a road drawn by hand. */
 	bool bHeld = false;
 };
@@ -426,7 +431,8 @@ namespace DreamCity
 	 * two roads need side by side then meet halfway, on the nearest of them, the nearest two first; ends that meet already
 	 * are one junction and stay. Roads keep their identities, and the same fill gives the same result. A street along an
 	 * obstacle is MeetObstacles', laid after the fill's roads are joined: one kept with them is neither joined nor joined to,
-	 * so a block that takes its roads again joins them as its fill did.
+	 * so a block that takes its roads again joins them as its fill did. A road drawn new by hand ends where the hand put it, met to
+	 * the block's edge as kept roads are (FDreamCityFillRoad::bDrawnNew): it is joined to, but its ends never move.
 	 */
 	DREAMCITYELEMENTS_API void JoinFillEnds(const FDreamCityFillFrame& Frame, FDreamCityFillResult& Result, double Reach = 800.0);
 

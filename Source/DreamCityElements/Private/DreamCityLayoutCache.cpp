@@ -92,6 +92,7 @@ namespace DreamCityLayoutCachePrivate
 			Key.Put(Road.ParentEdge);
 			Key.Put(Road.ParentRecipe);
 			Key.Put(Road.bHeld);
+			Key.Put(Road.bDrawnNew);
 			Key.Put(Road.Points);
 			Key.Put(Road.bClosed);
 			Key.Put(Road.Class);

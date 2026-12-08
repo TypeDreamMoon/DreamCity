@@ -380,6 +380,40 @@ bool FDreamCityFillEndsStayJoinedTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFillDrawnEndsTest, "DreamCity.Fills.Obstacles.ARoadDrawnNewByHandEndsWhereTheHandPutIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityFillDrawnEndsTest::RunTest(const FString& Parameters)
+{
+	// Two roads stopping 40 cm short of the block's north road: one a fill laid, joined onto it; one drawn by hand, left
+	// where the hand put it. And two ends on the north road 6 m apart, one drawn by hand: neither is moved to meet the other.
+	FDreamCityFillFrame Frame = Block();
+	Frame.Room = 2000.0;
+	const auto Road = [](const TCHAR* Name, const TArray<FVector2D>& Points, const bool bDrawn)
+	{
+		FDreamCityFillRoad Out;
+		Out.ParentEdge = FDreamCityIdBuilder(EDreamCityIdKind::Edge).Text(Name).Build();
+		Out.Points = Points;
+		Out.bDrawn = bDrawn;
+		Out.bDrawnNew = bDrawn;
+		return Out;
+	};
+	FDreamCityFillResult Result;
+	Result.Roads = {
+		Road(TEXT("Laid"), { FVector2D(5000, 12000), FVector2D(5000, 23960) }, false),
+		Road(TEXT("Drawn"), { FVector2D(20000, 12000), FVector2D(20000, 23960) }, true),
+		Road(TEXT("Near"), { FVector2D(13000, 12000), FVector2D(9000, 24000) }, false),
+		Road(TEXT("Hand"), { FVector2D(13000, 6000), FVector2D(9600, 24000) }, true),
+	};
+	const FDreamCityFillResult Laid = Result;
+	DreamCity::JoinFillEnds(Frame, Result);
+	TestTrue(TEXT("the end a fill laid is joined onto the road"), Result.Roads[0].Points.Last().Equals(FVector2D(5000, 24000), 1.0));
+	TestTrue(TEXT("the end drawn by hand stays where it was put"), Result.Roads[1].Points == Laid.Roads[1].Points);
+	TestTrue(TEXT("the end a fill laid on the road stays, met by no other"), Result.Roads[2].Points == Laid.Roads[2].Points);
+	TestTrue(TEXT("the end drawn by hand on the road stays"), Result.Roads[3].Points == Laid.Roads[3].Points);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFillNarrowGapTest, "DreamCity.Fills.Obstacles.AGapTooNarrowForARoadIsKeptClearWithTheObstacle",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

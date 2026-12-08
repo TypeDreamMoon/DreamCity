@@ -2793,8 +2793,9 @@ void DreamCity::JoinFillEnds(const FDreamCityFillFrame& Frame, FDreamCityFillRes
 	{
 		for (const bool bLast : { false, true })
 		{
+			// A road drawn by hand ends where the hand put it, met to the block's edge as kept roads are (DreamCityKeptStreets.h).
 			TArray<FVector2D>& Points = Result.Roads[Road].Points;
-			if (Points.Num() < 2 || !Joins(Road) || (bLast ? Result.Roads[Road].bEndHeld : Result.Roads[Road].bStartHeld))
+			if (Points.Num() < 2 || !Joins(Road) || Result.Roads[Road].bDrawnNew || (bLast ? Result.Roads[Road].bEndHeld : Result.Roads[Road].bStartHeld))
 			{
 				continue;
 			}
@@ -2881,7 +2882,7 @@ void DreamCity::JoinFillEnds(const FDreamCityFillFrame& Frame, FDreamCityFillRes
 	TArray<FEnd> Ends;
 	for (int32 Road = 0; Road < Result.Roads.Num(); ++Road)
 	{
-		if (Result.Roads[Road].bClosed || Result.Roads[Road].Points.Num() < 2 || !Joins(Road))
+		if (Result.Roads[Road].bClosed || Result.Roads[Road].Points.Num() < 2 || !Joins(Road) || Result.Roads[Road].bDrawnNew)
 		{
 			continue;
 		}

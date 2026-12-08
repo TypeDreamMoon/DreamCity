@@ -148,6 +148,11 @@ struct DREAMCITYELEMENTS_API FDreamCityRoad
 	UPROPERTY()
 	bool bHeld = false;
 
+	/** A small road drawn new by hand, laid by its block's fill as a kept one is (FDreamCityFillRoad::bDrawnNew): it carries
+	 *  the identity the fill gave it, but the network and the pipeline take it as a road drawn by hand. */
+	UPROPERTY()
+	bool bDrawnNew = false;
+
 	UPROPERTY()
 	TArray<FVector> Points;
 

@@ -1513,9 +1513,10 @@ namespace DreamCityCityPrivate
 
 	/**
 	 * Blocks of a district that came out with no lot -- paved over by their streets, or too small to cut -- each give
-	 * up one side a fill laid, so they join a neighbour: the side of the lowest class, the longest of those. Blocks a
-	 * landmark stands in keep theirs, and so do those under a deck, their ground left open for its columns and the people
-	 * under it -- a megastructure's, whose streets run under its podium. The sides given up go into Drops.
+	 * up one side a fill laid, so they join a neighbour: the side of the lowest class, the longest of those -- never a small
+	 * road a hand drew new (FDreamCityRoad::bDrawnNew). Blocks a landmark stands in keep theirs, and so do those under a
+	 * deck, their ground left open for its columns and the people under it -- a megastructure's, whose streets run under its
+	 * podium. The sides given up go into Drops.
 	 */
 	void UnbuiltBlockDrops(const FDreamCityLayout& Layout, const TArray<int32>& DistrictOfBlock, const TArray<FDreamCityRoad>& Roads, TFunctionRef<int32(FName)> RankOf,
 		TConstArrayView<FKeepClear> Clears, TConstArrayView<FDreamCityDeck> Decks, FRoadDrops& Drops)
@@ -1559,7 +1560,7 @@ namespace DreamCityCityPrivate
 				}
 				const FDreamCitySubEdge& SubEdge = Network.SubEdges[Side.SubEdge];
 				const FDreamCityParentEdge& Parent = Network.ParentEdges[SubEdge.ParentIndex];
-				if (Parent.Kind != EDreamCityRoadKind::Road || !Roads.IsValidIndex(Parent.Road) || !Roads[Parent.Road].ParentEdge.IsValid())
+				if (Parent.Kind != EDreamCityRoadKind::Road || !Roads.IsValidIndex(Parent.Road) || !Roads[Parent.Road].ParentEdge.IsValid() || Roads[Parent.Road].bDrawnNew)
 				{
 					continue;
 				}
@@ -2217,6 +2218,7 @@ namespace DreamCity
 			Road.ParentEdge = Fill.ParentEdge;
 			Road.ParentRecipe = Fill.Recipe;
 			Road.bHeld = Fill.bHeld;
+			Road.bDrawnNew = Fill.bDrawnNew;
 			Road.Class = Fill.Class;
 			Road.bClosed = Fill.bClosed;
 			Road.Width = 800;

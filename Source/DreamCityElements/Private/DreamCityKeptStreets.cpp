@@ -264,6 +264,7 @@ namespace DreamCity::Kept
 				Road.bClosed = true;
 				Road.Along = Street.Along;
 				Road.bDrawn = Street.bDrawn;
+				Road.bDrawnNew = Street.bDrawn && Street.bMeetsNear;
 				continue;
 			}
 			int32 Kept = 0;
@@ -356,6 +357,7 @@ namespace DreamCity::Kept
 				Road.bStartHeld = Piece.bStartHeld;
 				Road.bEndHeld = Piece.bEndHeld;
 				Road.bDrawn = Street.bDrawn;
+				Road.bDrawnNew = Street.bDrawn && Street.bMeetsNear;
 				++Kept;
 			}
 		}
