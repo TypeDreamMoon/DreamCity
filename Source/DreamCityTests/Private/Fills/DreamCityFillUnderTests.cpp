@@ -147,10 +147,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGridSquareTest, "DreamCity.Fills.Grid
 bool FDreamCityGridSquareTest::RunTest(const FString& Parameters)
 {
 	// A block on a wide avenue along X, its other sides a narrow street along X and two slanting at 45 degrees: whichever its
-	// axis runs along, its grid's streets run along the avenue or square to it.
+	// axis runs along, its grid's streets run along the avenue or square to it. The city ends a strip too narrow for a street
+	// beyond its roads: a grid round it would count from the city's edge, and meeting the block's roads between this one's
+	// streets would drag their ends.
 	const FString Source = TEXT(R"DCT(city Square(Seed = 9)
 {
-    Boundary = rect(Size = (700m, 400m));
+    Boundary = polygon((-325m, -110m), (325m, -110m), (160m, 60m), (-160m, 60m));
 
     network {
         Front  = line((-300m, -100m), (300m, -100m), Class = Avenue);

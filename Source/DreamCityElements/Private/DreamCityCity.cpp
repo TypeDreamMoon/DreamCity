@@ -683,12 +683,25 @@ namespace DreamCityCityPrivate
 	 * by its chord from junction to junction -- and 0 where the axis runs within SquareSlack of that already. A grid's
 	 * streets then meet the road the block is on square, not slantwise.
 	 */
-	double SquareTurn(const FDreamCityBlock& Block, const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Streets, const FVector2D& Axis)
+	double SquareTurn(const FDreamCityBlock& Block, const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Streets, const FDreamCityFillFrame& Frame)
 	{
+		const FVector2D& Axis = Frame.Axis;
+		// Of a block with a hole or of several parts, the roads along the outline of the part filled alone: a ring round a square
+		// in it turns no grid round it, however large it grows.
+		const bool bOutlineOnly = (Block.Shape.Num() > 1 || (Block.Shape.Num() == 1 && !Block.Shape[0].Holes.IsEmpty())) && Frame.Polygon.Num() >= 3;
 		TArray<TPair<double, double>> Stretches;
 		for (const FDreamCityBlockSide& Side : Block.Sides)
 		{
 			const FDreamCitySubEdge& Edge = Network.SubEdges[Side.SubEdge];
+			if (bOutlineOnly && Edge.Points.Num() >= 2)
+			{
+				const int32 Middle = (Edge.Points.Num() - 1) / 2;
+				const FVector2D Probe = (FVector2D(Edge.Points[Middle]) + FVector2D(Edge.Points[Middle + 1])) * 0.5;
+				if (DreamCityGeometry::ClosestOnPolyline(Probe, Frame.Polygon, /*bClosed=*/true).Distance > 10.0)
+				{
+					continue;
+				}
+			}
 			const FDreamCityStreetClass* Class = Streets.Classes.Find(Edge.Class);
 			const double Wide = Class && Class->bFoot ? 0.0 : Edge.Width + 2.0 * FMath::Max(Edge.Sidewalk, 0.0);
 			// A road a hand bent, or whose junction a hand moved, runs for the block from its junction to its next: the stretches
@@ -2738,10 +2751,11 @@ namespace DreamCity
 					}
 				}
 			}
-			// A turn or an orientation asked of each block, at its centre, from a stream of the block's own.
-			const auto Ask = [&Definition, &Measures, &Frame, &Block](const int32 Expr, const TCHAR* What)
+			// A turn or an orientation asked of each block, at its centre -- its outline's, which no hole in it moves -- from a stream
+			// of the block's own.
+			const auto Ask = [&Definition, &Measures, &Frame](const int32 Expr, const TCHAR* What)
 			{
-				FHost Host(Measures, Block.Centroid, Block.Area, nullptr, SeedFor(SeedFor(Frame.Seed, Frame.Face), What));
+				FHost Host(Measures, Frame.Centroid, Frame.Area, nullptr, SeedFor(SeedFor(Frame.Seed, Frame.Face), What));
 				Host.FrameAxis = Frame.Axis.GetSafeNormal();
 				return FMath::DegreesToRadians(DreamCity::Evaluate(Definition.Expressions, Expr, Host));
 			};
@@ -2763,7 +2777,7 @@ namespace DreamCity
 				if (Rules.Grid.TurnExpr != INDEX_NONE || Rules.Grid.bSquare)
 				{
 					FDreamCityGridSettings Grid = Rules.Grid;
-					Grid.Turn = Grid.TurnExpr != INDEX_NONE ? Ask(Grid.TurnExpr, TEXT("fill/turn")) : SquareTurn(Block, Network, Streets, Frame.Axis);
+					Grid.Turn = Grid.TurnExpr != INDEX_NONE ? Ask(Grid.TurnExpr, TEXT("fill/turn")) : SquareTurn(Block, Network, Streets, Frame);
 					Result = FillGrid(Frame, Grid);
 					break;
 				}
@@ -2970,10 +2984,17 @@ namespace DreamCity
 			}
 			const FDreamCityDistrictRules& Rules = Definition.Districts[District];
 			const FDreamCityBlock& Block = PrimaryBlocks.Blocks[Index];
-			FDreamCityFillResult Patchwork;
-			Fill(District, Rules.Fill, 0, FillFrameOf(Primary.Network, Block, Ids[District], Seeds[District], Definition.bRecordRecipes), Primary.Network, Block, Filled,
-				&Patchwork);
-			for (const FDreamCityPatch& Patch : Patchwork.Patches)
+			// Each part of a block apart from the rest -- what a road crossing it alone, or touching it at a corner, cuts off -- filled
+			// in its own frame.
+			TArray<FDreamCityPatch> BlockPatches;
+			for (int32 Part = 0; Part < FMath::Max(1, Block.Shape.Num()); ++Part)
+			{
+				FDreamCityFillResult Patchwork;
+				Fill(District, Rules.Fill, 0, FillFrameOf(Primary.Network, Block, Ids[District], Seeds[District], Definition.bRecordRecipes, Part), Primary.Network, Block,
+					Filled, &Patchwork);
+				BlockPatches.Append(MoveTemp(Patchwork.Patches));
+			}
+			for (const FDreamCityPatch& Patch : BlockPatches)
 			{
 				FPatchOf& Of = Patches.AddDefaulted_GetRef();
 				Of.Patch = Patch;
@@ -3001,6 +3022,21 @@ namespace DreamCity
 					Of.District = Zoned;
 				}
 			}
+		}
+
+		{
+			int32 InParts = 0;
+			int32 Holed = 0;
+			for (int32 Index = 0; Index < PrimaryBlocks.Blocks.Num(); ++Index)
+			{
+				const FDreamCityBlock& Block = PrimaryBlocks.Blocks[Index];
+				if (DistrictOfPrimary[Index] != INDEX_NONE)
+				{
+					InParts += Block.Shape.Num() > 1 ? 1 : 0;
+					Holed += Block.Shape.ContainsByPredicate([](const FDreamCityArea& Part) { return !Part.Holes.IsEmpty(); }) ? 1 : 0;
+				}
+			}
+			UE_LOG(LogDreamCity, Display, TEXT("Filled the districts' blocks: %d in several parts, %d round a hole"), InParts, Holed);
 		}
 
 		// A district whose Where holds in none of the city's blocks, and that no zone names, is never chosen, and nothing of it
@@ -3091,8 +3127,11 @@ namespace DreamCity
 				const FPatchOf* Of = PatchOf(ContainingBlock(PrimaryBlocks.Blocks, Block), Block.Centroid);
 				if (Of && Of->District != DistrictOfPrimary[Of->Primary])
 				{
-					Fill(Of->District, Definition.Districts[Of->District].Fill, 1, FillFrameOf(Middle.Network, Block, Of->Patch.Id, Of->Patch.Seed, Definition.bRecordRecipes),
-						Middle.Network, Block, Streets2, nullptr);
+					for (int32 Part = 0; Part < FMath::Max(1, Block.Shape.Num()); ++Part)
+					{
+						Fill(Of->District, Definition.Districts[Of->District].Fill, 1, FillFrameOf(Middle.Network, Block, Of->Patch.Id, Of->Patch.Seed,
+							Definition.bRecordRecipes, Part), Middle.Network, Block, Streets2, nullptr);
+					}
 				}
 			}
 			Filled.Append(Streets2);
@@ -3108,6 +3147,7 @@ namespace DreamCity
 			const FDreamCityBlocksResult ClosedBlocks = FindBlocks(Closed.Network);
 			TArray<FDreamCityRoad> Lanes;
 			int32 Infilled = 0;
+			int32 InParts = 0;
 			for (const FDreamCityBlock& Block : ClosedBlocks.Blocks)
 			{
 				const int32 PrimaryIndex = ContainingBlock(PrimaryBlocks.Blocks, Block);
@@ -3123,11 +3163,16 @@ namespace DreamCity
 					continue;
 				}
 				const FDreamCityId Id = FDreamCityIdBuilder(EDreamCityIdKind::District, Of ? Of->Patch.Id : Ids[District]).Text(TEXT("infill")).Build();
-				Fill(District, Infill, 2, FillFrameOf(Closed.Network, Block, Id, SeedFor(Of ? Of->Patch.Seed : Seeds[District], TEXT("infill")), Definition.bRecordRecipes),
-					Closed.Network, Block, Lanes, nullptr);
+				for (int32 Part = 0; Part < FMath::Max(1, Block.Shape.Num()); ++Part)
+				{
+					Fill(District, Infill, 2, FillFrameOf(Closed.Network, Block, Id, SeedFor(Of ? Of->Patch.Seed : Seeds[District], TEXT("infill")),
+						Definition.bRecordRecipes, Part), Closed.Network, Block, Lanes, nullptr);
+				}
 				++Infilled;
+				InParts += Block.Shape.Num() > 1 ? 1 : 0;
 			}
-			UE_LOG(LogDreamCity, Display, TEXT("Laid the districts' infills: %d roads in %d of %d blocks"), Lanes.Num(), Infilled, ClosedBlocks.Blocks.Num());
+			UE_LOG(LogDreamCity, Display, TEXT("Laid the districts' infills: %d roads in %d of %d blocks, %d of them in several parts"), Lanes.Num(), Infilled,
+				ClosedBlocks.Blocks.Num(), InParts);
 			Filled.Append(Lanes);
 		}
 		// Every fill laid: what a hand moved of a road none of them laid is said.

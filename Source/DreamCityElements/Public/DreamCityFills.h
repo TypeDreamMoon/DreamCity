@@ -104,6 +104,11 @@ struct FDreamCityFillFrame
 	FVector2D Anchor = FVector2D::ZeroVector;
 	FVector2D Axis = FVector2D(1, 0);
 
+	/** Where what the fill asks of the block is asked, and how large it is, cm^2: the block's own centroid and area for a block
+	 *  of one part with no hole, else its part's outline's centroid and the part's area (DreamCity::FillFrameOf). */
+	FVector2D Centroid = FVector2D::ZeroVector;
+	double Area = 0;
+
 	/** The fill's own seed; every random stream derives from it and an identity. */
 	uint64 Seed = 0;
 
@@ -401,15 +406,16 @@ struct FDreamCityBlock;
 namespace DreamCity
 {
 	/**
-	 * The frame a fill counts from in a block: the block's outer outline and its other rings, its anchor -- the node on
-	 * its boundary with the smallest identity -- and its axis, the direction a boundary road leaves the anchor in, the
-	 * road with the smallest parent edge identity among those that do -- toward its next junction where a hand bent it or
-	 * moved a junction of it (FDreamCityParentEdge::bHeld); and its roads, as wide as each reaches. The seed is
-	 * H(seed, district seed, block). It keeps clear of nothing: what the block holds is the caller's to add
+	 * The frame a fill counts from in a part of a block (FDreamCityBlock::Shape, the first unless Part says): the part's
+	 * outline and its holes, its anchor -- the node on its outline with the smallest identity, a hole's left out -- and its
+	 * axis, the direction an outline road leaves the anchor in, the road with the smallest parent edge identity among those
+	 * that do -- toward its next junction where a hand bent it or moved a junction of it (FDreamCityParentEdge::bHeld); and
+	 * every road round the block, as wide as each reaches. The seed is H(seed, district seed, block); a part past the first
+	 * is its own face, H(block, "part", its anchor). It keeps clear of nothing: what the block holds is the caller's to add
 	 * (FDreamCityFillFrame::Obstacles).
 	 */
 	DREAMCITYELEMENTS_API FDreamCityFillFrame FillFrameOf(const FDreamCityNetwork& Network, const FDreamCityBlock& Block, const FDreamCityId& District,
-		uint64 DistrictSeed, bool bRecordRecipes = false);
+		uint64 DistrictSeed, bool bRecordRecipes = false, int32 Part = 0);
 
 	/**
 	 * Joins the ends of a fill's roads that stop short. An end that touches neither the block's outline nor another road of

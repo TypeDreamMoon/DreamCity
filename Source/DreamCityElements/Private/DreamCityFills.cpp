@@ -2550,19 +2550,33 @@ FDreamCityFillResult FillLoop(const FDreamCityFillFrame& Frame, const FDreamCity
 namespace DreamCity
 {
 	FDreamCityFillFrame FillFrameOf(const FDreamCityNetwork& Network, const FDreamCityBlock& Block, const FDreamCityId& District, const uint64 DistrictSeed,
-		const bool bRecordRecipes)
+		const bool bRecordRecipes, const int32 Part)
 	{
 		FDreamCityFillFrame Frame;
 		Frame.District = District;
 		Frame.Face = Block.Id;
 		Frame.Seed = SeedFor(DistrictSeed, Block.Id);
 		Frame.bRecordRecipes = bRecordRecipes;
-		if (!Block.Shape.IsEmpty())
+		Frame.Centroid = Block.Centroid;
+		Frame.Area = Block.Area;
+		if (Block.Shape.IsValidIndex(Part))
 		{
-			Frame.Polygon = Block.Shape[0].Outer.Points;
-			for (const FDreamCityRing& Hole : Block.Shape[0].Holes)
+			const FDreamCityArea& Shape = Block.Shape[Part];
+			Frame.Polygon = Shape.Outer.Points;
+			for (const FDreamCityRing& Hole : Shape.Holes)
 			{
 				Frame.Holes.Add(Hole.Points);
+			}
+			// A block of one part with no hole is asked at its own centroid, to the last bit; any other at its part's outline's,
+			// which no hole moves -- a ring round a square in it grown or shrunk turns no grid in it -- by its part's area.
+			if (Block.Shape.Num() > 1 || !Shape.Holes.IsEmpty())
+			{
+				Frame.Centroid = DreamCityGeometry::Centroid(Shape.Outer.Points);
+				Frame.Area = DreamCityGeometry::SignedArea(Shape.Outer.Points);
+				for (const FDreamCityRing& Hole : Shape.Holes)
+				{
+					Frame.Area -= FMath::Abs(DreamCityGeometry::SignedArea(Hole.Points));
+				}
 			}
 		}
 		for (const FDreamCityBlockSide& Side : Block.Sides)
@@ -2578,11 +2592,41 @@ namespace DreamCity
 			Street.Reach = bRoad ? Edge.Width * 0.5 + FMath::Max(Edge.Sidewalk, 0.0) : -1.0;
 		}
 
-		// The anchor: the boundary's node with the smallest identity.
-		int32 Anchor = INDEX_NONE;
-		for (const FDreamCityBlockSide& Side : Block.Sides)
+		// The sides the anchor and the axis are taken from: those along the part's outline. A ring of roads loose inside the block
+		// is a hole, and whatever a hand does to it -- a square grown or shrunk -- moves no grid round it; another part's sides
+		// are that part's. Where none is found along it, as a part the union moved off its roads would leave, every side.
+		TArray<const FDreamCityBlockSide*> Outline;
+		if (Frame.Polygon.Num() >= 3)
 		{
-			const FDreamCitySubEdge& Edge = Network.SubEdges[Side.SubEdge];
+			constexpr double OnOutline = 10.0;
+			for (const FDreamCityBlockSide& Side : Block.Sides)
+			{
+				const TArray<FVector>& Points = Network.SubEdges[Side.SubEdge].Points;
+				if (Points.Num() < 2)
+				{
+					continue;
+				}
+				const int32 Middle = (Points.Num() - 1) / 2;
+				const FVector2D Probe = (FVector2D(Points[Middle]) + FVector2D(Points[Middle + 1])) * 0.5;
+				if (DreamCityGeometry::ClosestOnPolyline(Probe, Frame.Polygon, /*bClosed=*/true).Distance <= OnOutline)
+				{
+					Outline.Add(&Side);
+				}
+			}
+		}
+		if (Outline.IsEmpty())
+		{
+			for (const FDreamCityBlockSide& Side : Block.Sides)
+			{
+				Outline.Add(&Side);
+			}
+		}
+
+		// The anchor: the outline's node with the smallest identity.
+		int32 Anchor = INDEX_NONE;
+		for (const FDreamCityBlockSide* Side : Outline)
+		{
+			const FDreamCitySubEdge& Edge = Network.SubEdges[Side->SubEdge];
 			for (const int32 Node : { Edge.StartNode, Edge.EndNode })
 			{
 				if (Anchor == INDEX_NONE || Network.Nodes[Node].Id < Network.Nodes[Anchor].Id)
@@ -2596,13 +2640,19 @@ namespace DreamCity
 			return Frame;
 		}
 		Frame.Anchor = FVector2D(Network.Nodes[Anchor].Position);
+		// A part past the first is a block of its own to its fill: its identity the block's and its anchor's, its seed from that.
+		if (Part > 0)
+		{
+			Frame.Face = FDreamCityIdBuilder(EDreamCityIdKind::Face).Id(Block.Id).Text(TEXT("part")).Id(Network.Nodes[Anchor].Id).Build();
+			Frame.Seed = SeedFor(DistrictSeed, Frame.Face);
+		}
 
-		// The axis: along the boundary road with the smallest parent edge leaving the anchor -- toward its next junction where a
+		// The axis: along the outline's road with the smallest parent edge leaving the anchor -- toward its next junction where a
 		// hand bent it or moved one of its junctions, not along the first stretch the hand gave it.
 		const FDreamCitySubEdge* Best = nullptr;
-		for (const FDreamCityBlockSide& Side : Block.Sides)
+		for (const FDreamCityBlockSide* Side : Outline)
 		{
-			const FDreamCitySubEdge& Edge = Network.SubEdges[Side.SubEdge];
+			const FDreamCitySubEdge& Edge = Network.SubEdges[Side->SubEdge];
 			if ((Edge.StartNode == Anchor || Edge.EndNode == Anchor) && (!Best || Edge.Parent < Best->Parent || (Edge.Parent == Best->Parent && Edge.Id < Best->Id)))
 			{
 				Best = &Edge;
